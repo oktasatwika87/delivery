@@ -120,15 +120,36 @@ interface IsiProps {
   amountText: string;
   /** Kalau true, centang digambar dari awal ke akhir. */
   animate: boolean;
+  /** TestID baris teks, supaya isi lama tidak bentrok dengan isi baru. */
+  testIDBaris: string;
 }
 
-function IsiKotak({ variant, amountText, animate }: IsiProps): React.JSX.Element {
+function IsiKotak({
+  variant,
+  amountText,
+  animate,
+  testIDBaris,
+}: IsiProps): React.JSX.Element {
   const { colors } = useTheme();
   // Status centang dibaca sekali saat lapisan ini dipasang, supaya centang
   // yang sedang digambar tidak melompat jadi utuh saat isi lama selesai keluar.
   const [gambarCentang] = useState(animate);
+  // Lebar baris teks, lebar label satu baris, dan lebar nominal.
+  const [lebarBaris, setLebarBaris] = useState<number | null>(null);
+  const [lebarLabel, setLebarLabel] = useState<number | null>(null);
+  const [lebarJumlah, setLebarJumlah] = useState<number | null>(null);
 
   const bentuk = bentukKotak(colors, variant);
+
+  // Susunan membungkus tidak bisa dipakai, Yoga menyempitkan label sampai
+  // terpotong di tengah kata. Jadi turun-tidaknya nominal dihitung sendiri
+  // dari ukuran: kalau label satu baris, jaraknya, dan nominal tidak muat,
+  // nominal turun ke baris sendiri di bawah label.
+  const turun =
+    lebarBaris !== null &&
+    lebarLabel !== null &&
+    lebarJumlah !== null &&
+    lebarLabel + JARAK_ISI + lebarJumlah > lebarBaris;
 
   return (
     <>
@@ -146,14 +167,51 @@ function IsiKotak({ variant, amountText, animate }: IsiProps): React.JSX.Element
       ) : (
         <Icon name="payments" size={size.icon} color={bentuk.warnaIkon} />
       )}
-      <Text
-        style={[styles.teks, GAYA_TEKS[variant], { color: bentuk.warnaTeks }]}
+      <View
+        testID={testIDBaris}
+        onLayout={(kejadian) => setLebarBaris(kejadian.nativeEvent.layout.width)}
+        style={[styles.barisTeks, turun ? styles.barisTurun : styles.barisSebar]}
       >
-        {TEKS[variant]}
-      </Text>
-      <Text style={[GAYA_JUMLAH[variant], { color: bentuk.warnaJumlah }]}>
-        {amountText}
-      </Text>
+        <Text
+          style={[
+            styles.teks,
+            GAYA_TEKS[variant],
+            { color: bentuk.warnaTeks },
+            turun ? styles.teksTurun : null,
+          ]}
+        >
+          {TEKS[variant]}
+        </Text>
+        <Text
+          testID={`${testIDBaris}-jumlah`}
+          numberOfLines={1}
+          onLayout={(kejadian) =>
+            setLebarJumlah(kejadian.nativeEvent.layout.width)
+          }
+          style={[
+            GAYA_JUMLAH[variant],
+            styles.jumlah,
+            { color: bentuk.warnaJumlah },
+          ]}
+        >
+          {amountText}
+        </Text>
+        {/* Pengukur label: mengukur lebar label satu baris tanpa tampil. */}
+        <View
+          testID={`${testIDBaris}-pengukur`}
+          onLayout={(kejadian) =>
+            setLebarLabel(kejadian.nativeEvent.layout.width)
+          }
+          style={styles.pengukur}
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Text numberOfLines={1} style={GAYA_TEKS[variant]}>
+            {TEKS[variant]}
+          </Text>
+        </View>
+      </View>
     </>
   );
 }
@@ -206,7 +264,12 @@ function LapisanLama({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <IsiKotak variant={variant} amountText={amountText} animate={false} />
+      <IsiKotak
+        variant={variant}
+        amountText={amountText}
+        animate={false}
+        testIDBaris="baris-teks-lama"
+      />
     </Animated.View>
   );
 }
@@ -235,6 +298,7 @@ export function CashBox({ variant, amountText }: CashBoxProps): React.JSX.Elemen
     >
       <Animated.View
         key={ganti.nomor}
+        testID="isi-kotak"
         entering={ganti.nomor > 0 ? MASUK_ISI : undefined}
         style={styles.lapisan}
       >
@@ -242,6 +306,7 @@ export function CashBox({ variant, amountText }: CashBoxProps): React.JSX.Elemen
           variant={variant}
           amountText={amountText}
           animate={dariTagih || dariSiapkan}
+          testIDBaris="baris-teks"
         />
       </Animated.View>
       {ganti.lama ? (
@@ -274,6 +339,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: JARAK_ISI,
   },
+  barisTeks: {
+    flex: 1,
+  },
+  barisSebar: {
+    // Susunan mendatar: label di kiri, nominal di sampingnya.
+    flexDirection: 'row',
+    alignItems: 'center',
+    columnGap: JARAK_ISI,
+  },
+  barisTurun: {
+    // Susunan menurun: nominal turun ke baris sendiri, mulai sejajar dengan
+    // awal label.
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    rowGap: space[2],
+  },
   lapisanLama: {
     position: 'absolute',
     top: -stroke.hairline,
@@ -289,6 +370,28 @@ const styles = StyleSheet.create({
     gap: JARAK_ISI,
   },
   teks: {
-    flex: 1,
+    // Lebar dasar sama dengan lebar teksnya, jadi label tidak pernah
+    // menyempit lebih kecil dari kata terpanjangnya.
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 'auto',
+  },
+  teksTurun: {
+    // Baris menurun: label selebar baris teks, jadi bisa berbaris sendiri
+    // tanpa terpotong di tengah kata.
+    flexGrow: 0,
+    flexShrink: 0,
+    alignSelf: 'stretch',
+  },
+  jumlah: {
+    flexShrink: 0,
+  },
+  pengukur: {
+    // Ditempel di kiri atas baris teks, tidak menambah tinggi baris.
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    opacity: 0,
+    alignItems: 'flex-start',
   },
 });

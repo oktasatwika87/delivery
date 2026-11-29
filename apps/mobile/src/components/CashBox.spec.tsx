@@ -7,7 +7,7 @@
 
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render, within } from '@testing-library/react-native';
 import { Circle, Path } from 'react-native-svg';
 import * as reanimated from 'react-native-reanimated';
 
@@ -32,6 +32,28 @@ function kotakTerang(variant: CashBoxVariant): React.JSX.Element {
       <CashBox variant={variant} amountText={JUMLAH} />
     </ThemeProvider>
   );
+}
+
+type Pohon = ReturnType<typeof render>;
+
+/** Suntik lebar hasil tata letak, karena jest tidak menghitung tata letak. */
+function suntikLebar(pohon: Pohon, testID: string, lebar: number): void {
+  const elemen = pohon.getByTestId(testID, { includeHiddenElements: true });
+  fireEvent(elemen, 'layout', {
+    nativeEvent: { layout: { x: 0, y: 0, width: lebar, height: 20 } },
+  });
+}
+
+/** Isi semua ukuran yang dipakai untuk menentukan nominal turun atau tidak. */
+function suntikUkuran(
+  pohon: Pohon,
+  lebarBaris: number,
+  lebarLabel: number,
+  lebarJumlah: number,
+): void {
+  suntikLebar(pohon, 'baris-teks', lebarBaris);
+  suntikLebar(pohon, 'baris-teks-pengukur', lebarLabel);
+  suntikLebar(pohon, 'baris-teks-jumlah', lebarJumlah);
 }
 
 describe('CashBox', () => {
@@ -119,6 +141,115 @@ describe('CashBox', () => {
     expect(gaya.minHeight).toBe(size.cashbox);
     expect(gaya.paddingVertical).toBe(space[2]);
     expect(gaya.height).toBeUndefined();
+  });
+
+  it('isi kotak memakai susunan baris sebelum ukuran lengkap', () => {
+    const pohon = render(kotak('tagih'));
+
+    const lapisan = StyleSheet.flatten(pohon.getByTestId('isi-kotak').props.style);
+    expect(lapisan.flexDirection).toBe('row');
+    expect(lapisan.gap).toBe(space[3]);
+
+    const baris = StyleSheet.flatten(pohon.getByTestId('baris-teks').props.style);
+    expect(baris.flexDirection).toBe('row');
+    expect(baris.alignItems).toBe('center');
+    expect(baris.columnGap).toBe(space[3]);
+    expect(baris.flexWrap).toBeUndefined();
+
+    const teks = StyleSheet.flatten(
+      pohon.getByText('Tagih tunai ke customer').props.style,
+    );
+    expect(teks.flexGrow).toBe(1);
+    expect(teks.flexShrink).toBe(1);
+    expect(teks.flexBasis).toBe('auto');
+
+    const jumlah = StyleSheet.flatten(pohon.getByText(JUMLAH).props.style);
+    expect(jumlah.flexShrink).toBe(0);
+    expect(pohon.getByText(JUMLAH).props.numberOfLines).toBe(1);
+  });
+
+  it('lebar cukup, nominal tetap di samping label', () => {
+    const pohon = render(kotak('tagih'));
+    suntikUkuran(pohon, 400, 150, 100);
+
+    const baris = StyleSheet.flatten(pohon.getByTestId('baris-teks').props.style);
+    expect(baris.flexDirection).toBe('row');
+
+    const isi = within(pohon.getByTestId('baris-teks'));
+    expect(isi.getByText('Tagih tunai ke customer')).toBeTruthy();
+    expect(isi.getByText(JUMLAH)).toBeTruthy();
+  });
+
+  it('lebar tidak cukup, nominal turun ke baris sendiri di bawah label', () => {
+    const pohon = render(kotak('tagih'));
+    suntikUkuran(pohon, 200, 150, 100);
+
+    const baris = StyleSheet.flatten(pohon.getByTestId('baris-teks').props.style);
+    expect(baris.flexDirection).toBe('column');
+    expect(baris.alignItems).toBe('flex-start');
+    expect(baris.rowGap).toBe(space[2]);
+
+    const isi = within(pohon.getByTestId('baris-teks'));
+    expect(isi.getByText('Tagih tunai ke customer')).toBeTruthy();
+    expect(isi.getByText(JUMLAH)).toBeTruthy();
+  });
+
+  it('ukuran belum lengkap, susunan tetap baris', () => {
+    const pohon = render(kotak('tagih'));
+    suntikLebar(pohon, 'baris-teks', 200);
+    suntikLebar(pohon, 'baris-teks-pengukur', 150);
+
+    const baris = StyleSheet.flatten(pohon.getByTestId('baris-teks').props.style);
+    expect(baris.flexDirection).toBe('row');
+  });
+
+  it('pengukur tersembunyi tidak terbaca pembaca layar', () => {
+    const pohon = render(kotak('tagih'));
+
+    const pengukur = pohon.getByTestId('baris-teks-pengukur', {
+      includeHiddenElements: true,
+    });
+    expect(pengukur.props.accessibilityElementsHidden).toBe(true);
+    expect(pengukur.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(pengukur.props.pointerEvents).toBe('none');
+
+    // Label yang terbaca cuma teks yang terlihat, pengukur tidak ikut.
+    expect(pohon.queryAllByText('Tagih tunai ke customer')).toHaveLength(1);
+  });
+
+  it('label dan nominal ada di baris yang sama, di sebelah ikon', () => {
+    const pohon = render(kotak('tagih'));
+
+    const lapisan = within(pohon.getByTestId('isi-kotak'));
+    const baris = within(lapisan.getByTestId('baris-teks'));
+    expect(baris.getByText('Tagih tunai ke customer')).toBeTruthy();
+    expect(baris.getByText(JUMLAH)).toBeTruthy();
+  });
+
+  it('isi lama juga pakai baris teks yang sama', () => {
+    const tahan = jest
+      .spyOn(reanimated, 'withTiming')
+      .mockImplementation((nilaiAkhir) => nilaiAkhir);
+
+    const pohon = render(kotak('tagih'));
+    pohon.rerender(kotak('diterima'));
+
+    expect(
+      pohon.getByTestId('isi-kotak-lama', { includeHiddenElements: true }),
+    ).toBeTruthy();
+
+    const baris = within(
+      pohon.getByTestId('baris-teks-lama', { includeHiddenElements: true }),
+    );
+    // Labelnya muncul dua kali, yang terlihat dan pengukur tersembunyi.
+    expect(
+      baris.getAllByText('Tagih tunai ke customer', { includeHiddenElements: true }),
+    ).toHaveLength(2);
+    expect(
+      baris.getAllByText(JUMLAH, { includeHiddenElements: true }),
+    ).toHaveLength(1);
+
+    tahan.mockRestore();
   });
 
   it('pergantian isi tidak memunculkan peringatan console', () => {
