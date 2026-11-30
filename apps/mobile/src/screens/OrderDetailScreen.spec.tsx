@@ -3,7 +3,7 @@
  */
 
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Text } from 'react-native';
 import { render, fireEvent, waitFor, act, within } from '@testing-library/react-native';
 
 import { OrderDetailScreen } from './OrderDetailScreen';
@@ -25,6 +25,8 @@ import type {
 
 // Tanda kali di baris barang, ditulis lewat kode karakter supaya sumber tetap ASCII.
 const TANDA_KALI = String.fromCharCode(0xd7);
+// Spasi tak-putus antara tanda kali dan jumlah di baris barang.
+const SPASI_TAK_PUTUS = String.fromCharCode(0xa0);
 
 // Client mocks
 const mockUpdateOrderStatus = jest.fn();
@@ -373,6 +375,18 @@ beforeEach(() => {
   pendingActionsListeners.length = 0;
   mockFindAndObservePerilaku = 'kirim';
 });
+
+/** Isi teks mentah yang memuat tanda kali, buat memeriksa pemisah spasinya. */
+function teksTandaKali(
+  elemen: Array<{ props: { children?: unknown } }>,
+): string[] {
+  return elemen
+    .map((satu) => satu.props.children)
+    .filter(
+      (isi): isi is string =>
+        typeof isi === 'string' && isi.includes(TANDA_KALI),
+    );
+}
 
 // Tests: Visibility
 
@@ -1219,11 +1233,17 @@ describe('Item price display', () => {
     ];
     mockOrder.totalCents = 23000;
 
-    const { getByText, getAllByText } = renderScreen();
+    const { getByText, getAllByText, UNSAFE_getAllByType } = renderScreen();
 
     await waitFor(() => {
-      expect(getByText(`Mie Goreng ${TANDA_KALI} 1`)).toBeTruthy();
+      expect(
+        getByText(`Mie Goreng ${TANDA_KALI}${SPASI_TAK_PUTUS}1`),
+      ).toBeTruthy();
     });
+    // Pemisah tanda kali dan jumlah tidak boleh putus baris.
+    expect(teksTandaKali(UNSAFE_getAllByType(Text))).toEqual([
+      `${TANDA_KALI}${SPASI_TAK_PUTUS}1`,
+    ]);
 
     // Item price, Rp 23.000 (bukan 230)
     const priceEls = getAllByText(/Rp\s23\.000/);
@@ -2585,10 +2605,16 @@ describe('detail order versi 2', () => {
       currency: 'IDR',
       createdAt: new Date(),
     });
-    const { getByText } = renderScreen();
+    const { getByText, UNSAFE_getAllByType } = renderScreen();
     await waitFor(() => {
-      expect(getByText(`Mie Goreng ${TANDA_KALI} 2`)).toBeTruthy();
+      expect(
+        getByText(`Mie Goreng ${TANDA_KALI}${SPASI_TAK_PUTUS}2`),
+      ).toBeTruthy();
     });
+    // Pemisah tanda kali dan jumlah tidak boleh putus baris.
+    expect(teksTandaKali(UNSAFE_getAllByType(Text))).toEqual([
+      `${TANDA_KALI}${SPASI_TAK_PUTUS}2`,
+    ]);
     expect(getByText(/Rp\s46\.000/)).toBeTruthy();
     expect(getByText('Total')).toBeTruthy();
     expect(getByText(/^Dibuat \d{2}\.\d{2}$/)).toBeTruthy();

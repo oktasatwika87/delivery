@@ -58,6 +58,13 @@ import type { AsalPerubahan } from './useCustomerOrder';
 
 /** Tanda kali di rincian barang. */
 const TANDA_KALI = '\u00d7';
+/**
+ * Spasi tak-putus di rincian barang.
+ *
+ * Spasi biasa di antara tanda kali dan jumlah bisa jadi pemenggalan baris,
+ * jadi pemisah itu dikunci supaya tetap satu baris.
+ */
+const SPASI_TAK_PUTUS = '\u00a0';
 /** Titik tengah di baris nama penerima. */
 const TITIK_TENGAH = '\u00b7';
 /**
@@ -113,6 +120,16 @@ const LABEL_LANGKAH = [
   'Terkirim',
 ] as const;
 
+/**
+ * Semua kata dari label langkah, satu kata per baris.
+ *
+ * Dipakai untuk mengukur lebar kata terlebar, jadi tahu apakah label masih
+ * muat di kolomnya.
+ */
+const KATA_LANGKAH = Array.from(
+  new Set(LABEL_LANGKAH.flatMap((label) => label.split(' '))),
+).join('\n');
+
 /** Keadaan satu label langkah di kepala. */
 type StatusLangkah = 'sekarang' | 'selesai' | 'belum';
 
@@ -146,6 +163,32 @@ const GAYA_LABEL: Record<StatusLangkah, TextStyle> = {
   selesai: type.bodyXs,
   belum: type.bodyXs,
 };
+
+/**
+ * Faktor perkecil huruf label langkah.
+ *
+ * Kalau kata yang terlebar tidak muat di kolomnya, huruf label dikecilkan
+ * sesuai faktor ini. Hasilnya dibulatkan ke bawah dua desimal, jadi hurufnya
+ * tidak pernah lebih besar dari ukuran aslinya. Selama salah satu ukuran
+ * belum diketahui, hurufnya dibiarkan apa adanya.
+ */
+export function faktorSkalaLabel(
+  lebarKolom: number | null,
+  lebarKata: number | null,
+): number {
+  if (lebarKolom === null || lebarKata === null) return 1;
+  if (lebarKolom <= 0 || lebarKata <= 0) return 1;
+  const faktor = Math.min(1, Math.floor(((lebarKolom - 2) / lebarKata) * 100) / 100);
+  return faktor > 0 ? faktor : 1;
+}
+
+/** Gaya teks dengan ukuran hurufnya dikecilkan sesuai faktor. */
+function gayaTerskala(gaya: TextStyle, faktor: number): TextStyle {
+  const skala: TextStyle = {};
+  if (gaya.fontSize !== undefined) skala.fontSize = gaya.fontSize * faktor;
+  if (gaya.lineHeight !== undefined) skala.lineHeight = gaya.lineHeight * faktor;
+  return skala;
+}
 
 /** Id gradasi dibuat unik supaya dua kepala tidak saling menimpa. */
 let hitunganGradasi = 0;
@@ -298,6 +341,22 @@ function IsiKepala({
   const { colors } = useTheme();
   const dalamJendela = useInitialWindow();
   const ganti = useGantiIsi(view.judul, view.judul);
+  /** Lebar kolom label langkah, dipakai untuk mengukur kelayakannya. */
+  const [lebarKolom, setLebarKolom] = useState<number | null>(null);
+  /** Lebar kata terlebar dari label langkah. */
+  const [lebarKata, setLebarKata] = useState<number | null>(null);
+
+  const ukurKolom = useCallback((peristiwa: LayoutChangeEvent) => {
+    const lebar = peristiwa.nativeEvent.layout.width;
+    setLebarKolom((sebelumnya) => (sebelumnya === lebar ? sebelumnya : lebar));
+  }, []);
+
+  const ukurKata = useCallback((peristiwa: LayoutChangeEvent) => {
+    const lebar = peristiwa.nativeEvent.layout.width;
+    setLebarKata((sebelumnya) => (sebelumnya === lebar ? sebelumnya : lebar));
+  }, []);
+
+  const faktor = faktorSkalaLabel(lebarKolom, lebarKata);
 
   return (
     <>
@@ -343,6 +402,17 @@ function IsiKepala({
         style={styles.barisLangkah}
         layout={dalamJendela ? undefined : GESER_TINGGI}
       >
+        <View style={styles.pengukur} pointerEvents="none">
+          <Text
+            testID="pengukur-kata-langkah"
+            onLayout={ukurKata}
+            style={type.labelSm}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            {KATA_LANGKAH}
+          </Text>
+        </View>
         {LABEL_LANGKAH.map((label, urutan) => {
           const nomor = urutan + 1;
           const status = statusLangkah(nomor, view.langkah);
@@ -354,12 +424,31 @@ function IsiKepala({
                 : colors.textSubtle;
 
           return (
-            <View key={label} style={styles.satuLangkah}>
-              <Text style={[GAYA_LABEL[status], styles.teksLangkah, { color: warna }]}>
+            <View
+              key={label}
+              testID={nomor === 1 ? 'kolom-langkah-1' : undefined}
+              onLayout={nomor === 1 ? ukurKolom : undefined}
+              style={styles.satuLangkah}
+            >
+              <Text
+                style={[
+                  GAYA_LABEL[status],
+                  styles.teksLangkah,
+                  gayaTerskala(GAYA_LABEL[status], faktor),
+                  { color: warna },
+                ]}
+              >
                 {label}
               </Text>
               {nomor === 1 ? (
-                <Text style={[GAYA_LABEL[status], styles.jamDibuat, { color: warna }]}>
+                <Text
+                  style={[
+                    GAYA_LABEL[status],
+                    styles.jamDibuat,
+                    gayaTerskala(GAYA_LABEL[status], faktor),
+                    { color: warna },
+                  ]}
+                >
                   {view.jamDibuat}
                 </Text>
               ) : null}
@@ -764,7 +853,7 @@ function Rincian({ order }: { order: Order }): React.JSX.Element {
             <Text style={[styles.namaBarang, { color: colors.text }]}>
               {item.name}{' '}
               <Text style={{ color: colors.textSubtle }}>
-                {`${TANDA_KALI} ${item.quantity}`}
+                {`${TANDA_KALI}${SPASI_TAK_PUTUS}${item.quantity}`}
               </Text>
             </Text>
             <Text style={[styles.hargaBarang, { color: colors.text }]}>
@@ -1150,6 +1239,12 @@ const styles = StyleSheet.create({
   satuLangkah: {
     flex: 1,
     alignItems: 'center',
+  },
+  pengukur: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    opacity: 0,
   },
   teksLangkah: {
     textAlign: 'center',

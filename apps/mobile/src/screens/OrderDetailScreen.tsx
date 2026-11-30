@@ -119,6 +119,14 @@ const TAHAN_BATAL_MS = 3000;
 /** Tanda kali di baris barang, ditulis lewat kode karakter supaya sumber tetap ASCII. */
 const TANDA_KALI = String.fromCharCode(0xd7);
 
+/**
+ * Spasi tak-putus di baris barang.
+ *
+ * Spasi biasa di antara tanda kali dan jumlah bisa jadi pemenggalan baris,
+ * jadi pemisah itu dikunci supaya tetap satu baris.
+ */
+const SPASI_TAK_PUTUS = String.fromCharCode(0xa0);
+
 // Teks banner
 
 /** Teks banner konflik dari kejadian sinkron. */
@@ -1018,7 +1026,7 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
                   <Text style={[type.bodyMd, { color: colors.text, flex: 1 }]}>
                     {item.name}{' '}
                     <Text style={{ color: colors.textSubtle }}>
-                      {TANDA_KALI} {item.quantity}
+                      {`${TANDA_KALI}${SPASI_TAK_PUTUS}${item.quantity}`}
                     </Text>
                   </Text>
                   <Text

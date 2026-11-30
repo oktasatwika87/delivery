@@ -23,7 +23,7 @@ import type {
 } from '@delivery/shared';
 
 import { OrderTrackingScreen } from './OrderTrackingScreen';
-import { BATAS_TAHAN_MS } from './OrderTrackingScreen';
+import { BATAS_TAHAN_MS, faktorSkalaLabel } from './OrderTrackingScreen';
 import { Banner } from '../components/Banner';
 import { DrawnStroke } from '../components/motion/DrawnPath';
 import { orderStatusLabel } from '../orderStatusLabel';
@@ -687,7 +687,16 @@ describe('layar status order customer', () => {
 
     const rincian = within(screen.getByTestId('rincian'));
     expect(rincian.getByText('Rincian')).toBeTruthy();
-    expect(rincian.getByText('Mie Goreng \u00d7 1')).toBeTruthy();
+    expect(rincian.getByText('Mie Goreng \u00d7\u00a01')).toBeTruthy();
+    // Pemisah tanda kali dan jumlah tidak boleh putus baris.
+    const isiTandaKali = rincian
+      .UNSAFE_getAllByType(Text)
+      .map((elemen) => elemen.props.children)
+      .filter(
+        (isi): isi is string =>
+          typeof isi === 'string' && isi.includes('\u00d7'),
+      );
+    expect(isiTandaKali).toEqual(['\u00d7\u00a01']);
     expect(rincian.getByText(/Rp\s23\.000/)).toBeTruthy();
     expect(rincian.getByText('Tolong dibungkus rapi')).toBeTruthy();
     expect(screen.queryByText('Total')).toBeNull();
@@ -2094,5 +2103,109 @@ describe('layar status order customer', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('huruf label langkah', () => {
+  it('salah satu ukuran belum ada, hurufnya dibiarkan apa adanya', () => {
+    expect(faktorSkalaLabel(null, null)).toBe(1);
+    expect(faktorSkalaLabel(78, null)).toBe(1);
+    expect(faktorSkalaLabel(null, 96)).toBe(1);
+  });
+
+  it('kata terlebar muat di kolom, hurufnya dibiarkan apa adanya', () => {
+    expect(faktorSkalaLabel(120, 60)).toBe(1);
+  });
+
+  it('kata terlebar tidak muat, hurufnya dikecilkan dan dibulatkan ke bawah', () => {
+    const faktor = faktorSkalaLabel(78, 96);
+
+    expect(faktor).toBeLessThan(1);
+    expect(faktor).toBe(0.79);
+  });
+
+  it('label langkah dikecilkan kalau kata terlebar tidak muat di kolom', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    await act(async () => {
+      fireEvent(screen.getByTestId('kolom-langkah-1'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 78, height: 40 } },
+      });
+    });
+    await act(async () => {
+      fireEvent(
+        screen.getByTestId('pengukur-kata-langkah', { includeHiddenElements: true }),
+        'layout',
+        {
+          nativeEvent: { layout: { x: 0, y: 0, width: 96, height: 180 } },
+        },
+      );
+    });
+
+    const gaya = gayaTeks(labelLangkah('Order dibuat'));
+    expect(gaya.fontSize).toBeLessThan(13);
+    expect(gaya.fontSize).toBeCloseTo(13 * 0.79, 5);
+  });
+
+  it('jam order dibuat ikut dikecilkan', async () => {
+    jest.useFakeTimers({ now: new Date('2026-08-30T00:05:00.000Z') });
+    try {
+      await tampilkan({ status: 'ASSIGNED' });
+
+      await act(async () => {
+        fireEvent(screen.getByTestId('kolom-langkah-1'), 'layout', {
+          nativeEvent: { layout: { x: 0, y: 0, width: 78, height: 40 } },
+        });
+      });
+      await act(async () => {
+        fireEvent(
+          screen.getByTestId('pengukur-kata-langkah', { includeHiddenElements: true }),
+          'layout',
+          {
+            nativeEvent: { layout: { x: 0, y: 0, width: 96, height: 180 } },
+          },
+        );
+      });
+
+      expect(gayaTeks(jamDibuat()).fontSize).toBeCloseTo(13 * 0.79, 5);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('tanpa ukuran kolom, huruf label langkah tetap ukuran aslinya', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    expect(gayaTeks(labelLangkah('Order dibuat')).fontSize).toBe(13);
+  });
+
+  it('kolomnya lebar, huruf label langkah tetap ukuran aslinya', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    await act(async () => {
+      fireEvent(screen.getByTestId('kolom-langkah-1'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 40 } },
+      });
+    });
+    await act(async () => {
+      fireEvent(
+        screen.getByTestId('pengukur-kata-langkah', { includeHiddenElements: true }),
+        'layout',
+        {
+          nativeEvent: { layout: { x: 0, y: 0, width: 60, height: 180 } },
+        },
+      );
+    });
+
+    expect(gayaTeks(labelLangkah('Order dibuat')).fontSize).toBe(13);
+  });
+
+  it('teks pengukur tidak ikut cocok dengan pencarian label langkah', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    expect(screen.getByText('Order dibuat')).toBeTruthy();
+    expect(screen.getByText('Driver ditemukan')).toBeTruthy();
+    expect(screen.getByText('Dalam perjalanan')).toBeTruthy();
+    expect(screen.getByText('Terkirim')).toBeTruthy();
   });
 });
