@@ -848,8 +848,10 @@ function Rincian({ order }: { order: Order }): React.JSX.Element {
         >
           Rincian
         </Text>
-        {order.items.map((item) => (
-          <View key={item.id} style={styles.barisItem}>
+        {/* Id barang dari server selalu kosong, jadi kunci baris pakai
+            urutan dan id produk. */}
+        {order.items.map((item, urutan) => (
+          <View key={`${urutan}-${item.productId}`} style={styles.barisItem}>
             <Text style={[styles.namaBarang, { color: colors.text }]}>
               {item.name}{' '}
               <Text style={{ color: colors.textSubtle }}>

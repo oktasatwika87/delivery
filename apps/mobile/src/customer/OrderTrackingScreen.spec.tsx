@@ -702,6 +702,40 @@ describe('layar status order customer', () => {
     expect(screen.queryByText('Total')).toBeNull();
   });
 
+  it('rincian: dua barang tanpa id tidak bikin kunci bentrok', async () => {
+    const galat = jest.spyOn(console, 'error');
+
+    await tampilkan({
+      status: 'PREPARING',
+      driverId: 'driver-1',
+      items: [
+        {
+          id: '',
+          productId: 'produk-1',
+          name: 'Mie Goreng',
+          quantity: 1,
+          unitPriceCents: 23000,
+        },
+        {
+          id: '',
+          productId: 'produk-2',
+          name: 'Nasi Goreng',
+          quantity: 1,
+          unitPriceCents: 20000,
+        },
+      ],
+    });
+
+    // Kunci baris barang tidak boleh sama antar barang, soalnya server
+    // memang tidak pernah mengirim id barang.
+    const pesanKunci = galat.mock.calls.filter((panggilan) =>
+      String(panggilan[0]).includes('key'),
+    );
+    expect(pesanKunci).toEqual([]);
+
+    galat.mockRestore();
+  });
+
   it('banner terputus muncul setelah socket terus putus dan hilang setelah tersambung', async () => {
     jest.useFakeTimers();
     try {
