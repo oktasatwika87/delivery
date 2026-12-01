@@ -12,17 +12,15 @@ import {
   useReducedMotion,
   useSharedValue,
   withDelay,
-  withSequence,
-  withTiming,
 } from 'react-native-reanimated';
 
-import { ayunEasing } from './presets';
+import { ayunEasing, deretTitik } from './presets';
 import { motion } from '../../theme/tokens';
 
 /** Titik waktu ayunan dalam persen dari durasi ayun, beserta sudutnya. */
 interface Titik {
   persen: number;
-  sudut: number;
+  nilai: number;
 }
 
 /**
@@ -32,12 +30,12 @@ interface Titik {
  * lalu berbalik pelan-pelan sampai diam di tengah.
  */
 const TITIK_AYUN: Titik[] = [
-  { persen: 0, sudut: -22 },
-  { persen: 24, sudut: 14 },
-  { persen: 46, sudut: -8 },
-  { persen: 66, sudut: 4 },
-  { persen: 84, sudut: -1.5 },
-  { persen: 100, sudut: 0 },
+  { persen: 0, nilai: -22 },
+  { persen: 24, nilai: 14 },
+  { persen: 46, nilai: -8 },
+  { persen: 66, nilai: 4 },
+  { persen: 84, nilai: -1.5 },
+  { persen: 100, nilai: 0 },
 ];
 
 export function useAyunHelm() {
@@ -53,17 +51,10 @@ export function useAyunHelm() {
 
       cancelAnimation(sudut);
 
-      const bagian = TITIK_AYUN.map((titik, index) => {
-        const durasi =
-          index === 0
-            ? 0
-            : ((titik.persen - TITIK_AYUN[index - 1].persen) *
-                motion.duration.ayunHelm) /
-              100;
-        return withTiming(titik.sudut, { duration: durasi, easing: ayunEasing });
-      });
-
-      sudut.value = withDelay(jeda, withSequence(...bagian));
+      sudut.value = withDelay(
+        jeda,
+        deretTitik(TITIK_AYUN, motion.duration.ayunHelm, ayunEasing),
+      );
     },
     [kurangiGerak, sudut],
   );

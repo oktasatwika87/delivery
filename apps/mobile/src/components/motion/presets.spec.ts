@@ -4,6 +4,7 @@
 
 import {
   collapseOut,
+  deretTitik,
   enterFromAbove,
   enterFromBelow,
   exitDown,
@@ -13,6 +14,7 @@ import {
   expandIn,
   fadeIn,
   fadeOut,
+  KONFIGURASI_GERAK,
   motorEasing,
   pantulEasing,
   shift,
@@ -244,5 +246,66 @@ describe('pola gerak', () => {
     expect(pantulEasing).toBeDefined();
     expect(pantulEasing).not.toBe(standardEasing);
     expect(pantulEasing).not.toBe(exitEasing);
+  });
+});
+
+describe('deretan titik waktu', () => {
+  /** Titik waktu yang dipakai di beberapa tes. */
+  const TITIK = [
+    { persen: 0, nilai: 0 },
+    { persen: 40, nilai: 9 },
+    { persen: 72, nilai: -3 },
+    { persen: 100, nilai: 0 },
+  ];
+
+  it('tiap titik jadi satu timing dengan durasi menurut selisih persennya', () => {
+    const timing = jest.spyOn(reanimated, 'withTiming');
+
+    try {
+      deretTitik(TITIK, 380, standardEasing);
+
+      const nilai = timing.mock.calls.map((panggil) => panggil[0]);
+      expect(nilai).toEqual([0, 9, -3, 0]);
+
+      const durasi = timing.mock.calls.map((panggil) => panggil[1]?.duration);
+      expect(durasi[0]).toBeCloseTo(0);
+      expect(durasi[1]).toBeCloseTo(152);
+      expect(durasi[2]).toBeCloseTo(121.6);
+      expect(durasi[3]).toBeCloseTo(106.4);
+    } finally {
+      timing.mockRestore();
+    }
+  });
+
+  it('tiap titik memakai kurva yang diberikan', () => {
+    const timing = jest.spyOn(reanimated, 'withTiming');
+
+    try {
+      deretTitik(TITIK, 380, standardEasing);
+
+      expect(timing).toHaveBeenCalledWith(
+        9,
+        expect.objectContaining({ easing: standardEasing }),
+      );
+    } finally {
+      timing.mockRestore();
+    }
+  });
+
+  it('konfigurasi yang diberikan disebar ke tiap titik', () => {
+    const timing = jest.spyOn(reanimated, 'withTiming');
+
+    try {
+      deretTitik(TITIK, 380, standardEasing, KONFIGURASI_GERAK);
+
+      expect(timing.mock.calls.length).toBe(4);
+      timing.mock.calls.forEach((panggil) => {
+        expect(panggil[1]).toEqual(
+          expect.objectContaining({ reduceMotion: KONFIGURASI_GERAK.reduceMotion }),
+        );
+      });
+    } finally {
+      timing.mockRestore();
+    }
   });
 });

@@ -16,6 +16,7 @@ import {
   ReduceMotion,
   SlideOutRight,
   withDelay,
+  withSequence,
   withTiming,
   ZoomOut,
 } from 'react-native-reanimated';
@@ -23,6 +24,7 @@ import type {
   EntryAnimationsValues,
   ExitAnimationsValues,
   LayoutAnimation,
+  WithTimingConfig,
 } from 'react-native-reanimated';
 
 import { motion } from '../../theme/tokens';
@@ -45,6 +47,46 @@ export const ayunEasing = Easing.bezier(...motion.curve.ayun);
  * mengurangi gerakan, geraknya langsung selesai tanpa jalan.
  */
 export const KONFIGURASI_GERAK = { reduceMotion: ReduceMotion.System } as const;
+
+/**
+ * Titik waktu satu gerakan.
+ *
+ * Persen menandai LETAK titik itu dalam satu siklus, dan nilai menandai
+ * besaran gerakannya di titik itu.
+ */
+export interface TitikWaktu {
+  /** Letak titik dalam siklus, dalam persen. */
+  persen: number;
+  /** Besaran gerakan di titik ini. */
+  nilai: number;
+}
+
+/**
+ * Deretan gerak dari titik waktu yang diberikan.
+ *
+ * Setiap titik jadi satu bagian yang durasinya menurut selisih persennya ke
+ * titik sebelumnya. Titik pertama jadi lompatan seketika, karena durasinya
+ * nol, jadi geraknya langsung mulai dari nilai titik itu.
+ *
+ * Kurvanya sama untuk semua bagian, dan konfigurasi opsionalnya disebar ke
+ * tiap bagian.
+ */
+export function deretTitik(
+  titik: readonly TitikWaktu[],
+  durasi: number,
+  kurva: NonNullable<WithTimingConfig['easing']>,
+  konfigurasi?: WithTimingConfig,
+): number {
+  const bagian = titik.map((sekarang, index) => {
+    const sebelumnya = index === 0 ? 0 : titik[index - 1].persen;
+    return withTiming(sekarang.nilai, {
+      duration: ((sekarang.persen - sebelumnya) * durasi) / 100,
+      easing: kurva,
+      ...konfigurasi,
+    });
+  });
+  return withSequence(...bagian);
+}
 
 /** Masuk dari bawah: opacity naik sambil naik 25 dp ke posisi akhir. */
 export function enterFromBelow(delay = 0) {

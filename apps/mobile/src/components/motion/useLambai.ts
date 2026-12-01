@@ -17,54 +17,36 @@ import {
 } from 'react-native-reanimated';
 
 import { SUDUT_LENGAN_TURUN } from '../RiderArt';
-import { bolakBalikEasing, exitEasing, KONFIGURASI_GERAK } from './presets';
+import { bolakBalikEasing, deretTitik, exitEasing, KONFIGURASI_GERAK } from './presets';
 import { motion } from '../../theme/tokens';
 
 /** Titik waktu gerakan dalam satu siklus, dalam persen dari siklus. */
 interface Titik {
   persen: number;
-  sudut: number;
+  nilai: number;
 }
 
 /** Titik waktu gerakan lengan dalam satu siklus. */
 const TITIK_LENGAN: Titik[] = [
-  { persen: 0, sudut: SUDUT_LENGAN_TURUN },
-  { persen: 10, sudut: 0 },
-  { persen: 70, sudut: 0 },
-  { persen: 80, sudut: SUDUT_LENGAN_TURUN },
-  { persen: 100, sudut: SUDUT_LENGAN_TURUN },
+  { persen: 0, nilai: SUDUT_LENGAN_TURUN },
+  { persen: 10, nilai: 0 },
+  { persen: 70, nilai: 0 },
+  { persen: 80, nilai: SUDUT_LENGAN_TURUN },
+  { persen: 100, nilai: SUDUT_LENGAN_TURUN },
 ];
 
 /** Titik waktu gerakan tangan dalam satu siklus. */
 const TITIK_TANGAN: Titik[] = [
-  { persen: 0, sudut: 0 },
-  { persen: 12, sudut: 0 },
-  { persen: 20, sudut: -24 },
-  { persen: 30, sudut: 14 },
-  { persen: 40, sudut: -24 },
-  { persen: 50, sudut: 14 },
-  { persen: 60, sudut: -10 },
-  { persen: 68, sudut: 0 },
-  { persen: 100, sudut: 0 },
+  { persen: 0, nilai: 0 },
+  { persen: 12, nilai: 0 },
+  { persen: 20, nilai: -24 },
+  { persen: 30, nilai: 14 },
+  { persen: 40, nilai: -24 },
+  { persen: 50, nilai: 14 },
+  { persen: 60, nilai: -10 },
+  { persen: 68, nilai: 0 },
+  { persen: 100, nilai: 0 },
 ];
-
-/**
- * Deretan gerakan dari titik waktu yang diberikan.
- *
- * Setiap bagian memakai kurva bolak balik, jadi gerakan mulai dan selesai
- * pelan.
- */
-function gerakan(titik: Titik[], durasiSiklus: number): number {
-  const bagian = titik.slice(1).map((akhir, index) => {
-    const awal = titik[index];
-    return withTiming(akhir.sudut, {
-      duration: ((akhir.persen - awal.persen) * durasiSiklus) / 100,
-      easing: bolakBalikEasing,
-      ...KONFIGURASI_GERAK,
-    });
-  });
-  return withSequence(...bagian);
-}
 
 export function useLambai(aktif: boolean) {
   const lengan = useSharedValue(SUDUT_LENGAN_TURUN);
@@ -108,12 +90,12 @@ export function useLambai(aktif: boolean) {
     }
 
     lengan.value = withRepeat(
-      gerakan(TITIK_LENGAN, motion.duration.lambai),
+      deretTitik(TITIK_LENGAN, motion.duration.lambai, bolakBalikEasing, KONFIGURASI_GERAK),
       -1,
       false,
     );
     tangan.value = withRepeat(
-      gerakan(TITIK_TANGAN, motion.duration.lambai),
+      deretTitik(TITIK_TANGAN, motion.duration.lambai, bolakBalikEasing, KONFIGURASI_GERAK),
       -1,
       false,
     );
