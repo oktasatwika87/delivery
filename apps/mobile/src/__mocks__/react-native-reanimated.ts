@@ -101,6 +101,53 @@ function cancelAnimation(_animasi: unknown): void {
   // Tidak ada apa-apa.
 }
 
+/** Peristiwa gulir, dipakai penangan gulir. */
+interface PeristiwaGulir {
+  nativeEvent: { contentOffset: { x: number; y: number } };
+}
+
+/**
+ * Penangan gulir.
+ *
+ * Fungsinya dikembalikan apa adanya, jadi pemanggil bisa memanggilnya
+ * seperti penangan gulir sungguhan. Isi nativeEvent diteruskan, seperti
+ * reanimated aslinya.
+ */
+function useAnimatedScrollHandler(
+  onScroll: (peristiwa: { contentOffset: { x: number; y: number } }) => void,
+): (peristiwa: PeristiwaGulir) => void {
+  return (peristiwa: PeristiwaGulir) => {
+    onScroll(peristiwa.nativeEvent);
+  };
+}
+
+/**
+ * Reaksi terhadap nilai yang berubah.
+ *
+ * Persiapan dipanggil sekali, lalu reaksinya dipanggil dengan hasilnya.
+ */
+function useAnimatedReaction(
+  prepare: () => unknown,
+  react: (hasil: unknown) => void,
+  _dependensi?: unknown[],
+): void {
+  react(prepare());
+}
+
+/**
+ * Nilai turunan.
+ *
+ * Nilainya dihitung ulang tiap kali dibaca, jadi nilainya selalu yang
+ * terbaru.
+ */
+function useDerivedValue(fungsi: () => unknown): { value: unknown } {
+  return {
+    get value(): unknown {
+      return fungsi();
+    },
+  };
+}
+
 /**
  * Pembangun entering/exiting/layout. Semua method mengembalikan pembangun itu
  * sendiri supaya bisa dirangkai, dan pembangun dipakai apa adanya kalau
@@ -214,7 +261,10 @@ const isi = {
   createAnimatedComponent: Animated.createAnimatedComponent,
   runOnJS,
   useAnimatedProps,
+  useAnimatedReaction,
+  useAnimatedScrollHandler,
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
   withDelay,

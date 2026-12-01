@@ -7,18 +7,21 @@
  * berisi rincian order.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent, TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { LinearGradient, Rect, Stop } from 'react-native-svg';
 import Animated, {
   runOnJS,
+  useAnimatedScrollHandler,
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
   withDelay,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
 
 import type { Order } from '@delivery/shared';
@@ -33,7 +36,7 @@ import { ConfirmSheet } from '../components/ConfirmSheet';
 import { ScreenFrame } from '../components/ScreenFrame';
 import { StatusLabel } from '../components/StatusLabel';
 import { TrackRoute } from '../components/TrackRoute';
-import type { LangkahRute } from '../components/TrackRoute';
+import type { KeadaanMotor, LangkahRute } from '../components/TrackRoute';
 import { InitialWindowProvider, useInitialWindow } from '../components/motion/InitialWindow';
 import { DrawnStroke } from '../components/motion/DrawnPath';
 import {
@@ -58,6 +61,8 @@ import { ThemeProvider, useTheme } from '../theme/ThemeProvider';
 import { motion, radius, size, space, stroke, type } from '../theme/tokens';
 import { customerTrackView, teksHasilCariDriverLain } from './customerTrackView';
 import type { CustomerTrackView } from './customerTrackView';
+import { GarisBilah, MotorBilah } from './BilahStatus';
+import { nilaiGulir } from './gerakGulir';
 import { useCustomerOrder } from './useCustomerOrder';
 import type { AsalPerubahan } from './useCustomerOrder';
 
@@ -232,6 +237,27 @@ function gayaTerskala(gaya: TextStyle, faktor: number): TextStyle {
 /** Id gradasi dibuat unik supaya dua kepala tidak saling menimpa. */
 let hitunganGradasi = 0;
 
+/**
+ * Nilai bersama yang ikut berubah waktu layar digulir.
+ *
+ * Semuanya dibuat di layar dan diteruskan ke bagian yang memakainya, jadi
+ * bar app dan isi layar ikut bergerak dari nilai yang sama.
+ */
+interface GerakGulir {
+  /** Jarak gulir layar. */
+  gulir: SharedValue<number>;
+  /** Kemajuan badge judul di bar app. */
+  pil: SharedValue<number>;
+  /** Kemajuan garis bilah status. */
+  garis: SharedValue<number>;
+  /** Opasitas motor di rute, jadi motor memudar waktu badge bilah muncul. */
+  opasitasMotor: SharedValue<number>;
+  /** Keadaan motor di rute, dipakai badge motor di bilah. */
+  keadaanMotor: SharedValue<KeadaanMotor>;
+  /** Posisi rute di dalam isi gulir. */
+  ruteY: SharedValue<number>;
+}
+
 export interface OrderTrackingScreenProps {
   orderId: string;
   /** True kalau layar sedang terlihat, dipakai untuk mengatur ambil ulang. */
@@ -276,11 +302,17 @@ function KepalaStatus({
   order,
   view,
   goyang,
+  gerak,
+  ukurRute,
 }: {
   order: Order;
   view: CustomerTrackView;
   /** True kalau motor di rute harus goyang. */
   goyang: boolean;
+  /** Nilai bersama yang ikut berubah waktu layar digulir. */
+  gerak: GerakGulir;
+  /** Penukur posisi rute di dalam isi gulir. */
+  ukurRute: (peristiwa: LayoutChangeEvent) => void;
 }): React.JSX.Element {
   const { colors } = useTheme();
   const [idGradasi] = useState(() => `gradasi-kepala-${hitunganGradasi++}`);
@@ -319,7 +351,13 @@ function KepalaStatus({
         </Svg>
       ) : null}
       <ThemeProvider name="gelap">
-        <IsiKepala order={order} view={view} goyang={goyang} />
+        <IsiKepala
+          order={order}
+          view={view}
+          goyang={goyang}
+          gerak={gerak}
+          ukurRute={ukurRute}
+        />
       </ThemeProvider>
     </View>
   );
@@ -377,19 +415,39 @@ function IsiKepala({
   order,
   view,
   goyang,
+  gerak,
+  ukurRute,
 }: {
   order: Order;
   view: CustomerTrackView;
   /** True kalau motor di rute harus goyang. */
   goyang: boolean;
+  /** Nilai bersama yang ikut berubah waktu layar digulir. */
+  gerak: GerakGulir;
+  /** Penukur posisi rute di dalam isi gulir. */
+  ukurRute: (peristiwa: LayoutChangeEvent) => void;
 }): React.JSX.Element {
   const { colors } = useTheme();
   const dalamJendela = useInitialWindow();
+  const kurangiGerak = useReducedMotion();
   const ganti = useGantiIsi(view.judul, view.judul);
   /** Lebar kolom label langkah, dipakai untuk mengukur kelayakannya. */
   const [lebarKolom, setLebarKolom] = useState<number | null>(null);
   /** Lebar kata terlebar dari label langkah. */
   const [lebarKata, setLebarKata] = useState<number | null>(null);
+
+  /**
+   * Keadaan gerak kepala dari jarak gulir sekarang.
+   *
+   * Nilainya dipakai bagian status untuk geser dan memudar, jadi rute dan
+   * label langkah tetap diam.
+   */
+  const nilaiKepala = useDerivedValue(() => nilaiGulir(gerak.gulir.value, kurangiGerak));
+
+  const gayaParalaks = useAnimatedStyle(() => ({
+    opacity: nilaiKepala.value.judulOpasitas,
+    transform: [{ translateY: nilaiKepala.value.judulGeser }],
+  }));
 
   const ukurKolom = useCallback((peristiwa: LayoutChangeEvent) => {
     const lebar = peristiwa.nativeEvent.layout.width;
@@ -405,7 +463,11 @@ function IsiKepala({
 
   return (
     <>
-      <View style={styles.bagianStatus} accessibilityLiveRegion="polite">
+      <Animated.View
+        testID="paralaks-kepala"
+        style={[styles.bagianStatus, gayaParalaks]}
+        accessibilityLiveRegion="polite"
+      >
         <StatusLabel
           status={order.status}
           label={orderStatusLabel(order.status)}
@@ -434,13 +496,19 @@ function IsiKepala({
             />
           ) : null}
         </Animated.View>
-      </View>
+      </Animated.View>
       <Animated.View
         testID="wadah-rute"
+        onLayout={ukurRute}
         style={styles.rute}
         layout={dalamJendela ? undefined : GESER_TINGGI}
       >
-        <TrackRoute langkah={view.langkah} goyang={goyang} />
+        <TrackRoute
+          langkah={view.langkah}
+          goyang={goyang}
+          keluaranMotor={gerak.keadaanMotor}
+          opasitasMotor={gerak.opasitasMotor}
+        />
       </Animated.View>
       <Animated.View
         testID="baris-label-langkah"
@@ -1002,6 +1070,10 @@ interface IsiOrderProps {
   terlihat: boolean;
   /** True kalau aplikasi sedang di depan, bukan di latar. */
   appAktif: boolean;
+  /** Nilai bersama yang ikut berubah waktu layar digulir. */
+  gerak: GerakGulir;
+  /** Penukur posisi rute di dalam isi gulir. */
+  ukurRute: (peristiwa: LayoutChangeEvent) => void;
 }
 
 function IsiOrder({
@@ -1015,6 +1087,8 @@ function IsiOrder({
   memintaDriverLain,
   terlihat,
   appAktif,
+  gerak,
+  ukurRute,
 }: IsiOrderProps): React.JSX.Element {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -1099,8 +1173,27 @@ function IsiOrder({
     },
   ];
 
+  /**
+   * Penangan gulir layar.
+   *
+   * Jarak gulir dipakai bersama oleh bar app dan kepala, jadi semua nilainya
+   * ditulis di sini dari satu sumber.
+   */
+  const onGulir = useAnimatedScrollHandler((peristiwa) => {
+    'worklet';
+    const jarak = peristiwa.contentOffset.y;
+    const nilai = nilaiGulir(jarak, kurangiGerak);
+    gerak.gulir.value = jarak;
+    gerak.pil.value = nilai.pil;
+    gerak.garis.value = nilai.garis;
+    gerak.opasitasMotor.value = 1 - nilai.motorBilah;
+  });
+
   return (
-    <ScrollView
+    <Animated.ScrollView
+      testID="gulir-layar"
+      onScroll={onGulir}
+      scrollEventThrottle={16}
       style={[styles.gulir, { backgroundColor: colors.header }]}
       contentContainerStyle={styles.konten}
     >
@@ -1109,7 +1202,13 @@ function IsiOrder({
         pointerEvents="none"
         style={[styles.pantulan, { backgroundColor: colors.header }]}
       />
-      <KepalaStatus order={order} view={view} goyang={goyang} />
+      <KepalaStatus
+        order={order}
+        view={view}
+        goyang={goyang}
+        gerak={gerak}
+        ukurRute={ukurRute}
+      />
       <Animated.View
         testID="lembar-status"
         layout={dalamJendela ? undefined : GESER_TINGGI}
@@ -1213,7 +1312,7 @@ function IsiOrder({
         pointerEvents="none"
         style={[styles.pantulanBawah, { backgroundColor: colors.surface }]}
       />
-    </ScrollView>
+    </Animated.ScrollView>
   );
 }
 
@@ -1234,6 +1333,49 @@ export function OrderTrackingScreen({
     appAktif,
   } = useCustomerOrder(orderId, terlihat);
   const statusJaringan = useNetworkStatus();
+
+  /** Jarak gulir layar, dipakai bar app dan kepala. */
+  const gulir = useSharedValue(0);
+  /** Kemajuan badge judul di bar app. */
+  const pil = useSharedValue(0);
+  /** Kemajuan garis bilah status. */
+  const garis = useSharedValue(0);
+  /** Opasitas motor di rute, jadi motor memudar waktu badge bilah muncul. */
+  const opasitasMotor = useSharedValue(1);
+  /** Keadaan motor di rute, dipakai badge motor di bilah. */
+  const keadaanMotor = useSharedValue<KeadaanMotor>({
+    x: 0,
+    y: 0,
+    miring: 0,
+    angguk: 0,
+    goyangNaik: 0,
+    goyangSudut: 0,
+  });
+  /** Posisi rute di dalam isi gulir. */
+  const ruteY = useSharedValue(0);
+
+  /** Nilai bersama yang dipakai bar app, kepala, dan badge motor. */
+  const gerak = useMemo<GerakGulir>(
+    () => ({ gulir, pil, garis, opasitasMotor, keadaanMotor, ruteY }),
+    [gulir, pil, garis, opasitasMotor, keadaanMotor, ruteY],
+  );
+
+  /** Lebar area gulir, dipakai badge motor di bilah. */
+  const [lebarGulir, setLebarGulir] = useState(0);
+
+  /** Mengukur lebar area gulir. */
+  const ukurLebar = useCallback((peristiwa: LayoutChangeEvent) => {
+    const lebar = peristiwa.nativeEvent.layout.width;
+    setLebarGulir((sebelumnya) => (sebelumnya === lebar ? sebelumnya : lebar));
+  }, []);
+
+  /** Mencatat posisi rute di dalam isi gulir. */
+  const ukurRute = useCallback(
+    (peristiwa: LayoutChangeEvent) => {
+      ruteY.value = peristiwa.nativeEvent.layout.y;
+    },
+    [ruteY],
+  );
 
   const [lembarCari, setLembarCari] = useState(false);
   const [hasilCari, setHasilCari] = useState<HasilCari | null>(null);
@@ -1358,6 +1500,25 @@ export function OrderTrackingScreen({
           title="Status order"
           subtitle={formatOrderNumber(orderId)}
           onBack={onBack}
+          judulGanti={
+            orderTampil !== null && viewTampil !== null
+              ? {
+                  isi: (
+                    <StatusLabel
+                      status={orderTampil.status}
+                      label={orderStatusLabel(orderTampil.status)}
+                      peran="customer"
+                    />
+                  ),
+                  kemajuan: pil,
+                }
+              : undefined
+          }
+          bawah={
+            orderTampil !== null && viewTampil !== null ? (
+              <GarisBilah langkah={viewTampil.langkah} garis={garis} />
+            ) : undefined
+          }
         />
       }
       connection={{ status: statusJaringan, pendingCount: 0, failedCount: 0 }}
@@ -1365,18 +1526,35 @@ export function OrderTrackingScreen({
     >
       {orderTampil !== null && viewTampil !== null ? (
         <InitialWindowProvider>
-          <IsiOrder
-            order={orderTampil}
-            view={viewTampil}
-            asalPerubahan={asalTampil}
-            onOpenChat={onOpenChat}
-            hasilCari={hasilTampil}
-            onTutupHasilCari={tutupHasilCari}
-            onBukaCariDriverLain={bukaLembarCari}
-            memintaDriverLain={memintaDriverLain}
-            terlihat={terlihat}
-            appAktif={appAktif}
-          />
+          <View
+            testID="wadah-gulir"
+            style={styles.wadahGulir}
+            onLayout={ukurLebar}
+          >
+            <IsiOrder
+              order={orderTampil}
+              view={viewTampil}
+              asalPerubahan={asalTampil}
+              onOpenChat={onOpenChat}
+              hasilCari={hasilTampil}
+              onTutupHasilCari={tutupHasilCari}
+              onBukaCariDriverLain={bukaLembarCari}
+              memintaDriverLain={memintaDriverLain}
+              terlihat={terlihat}
+              appAktif={appAktif}
+              gerak={gerak}
+              ukurRute={ukurRute}
+            />
+            {viewTampil.langkah !== null && viewTampil.langkah >= 2 ? (
+              <MotorBilah
+                keadaan={keadaanMotor}
+                gulir={gulir}
+                ruteY={ruteY}
+                lebar={lebarGulir}
+                langkah={viewTampil.langkah}
+              />
+            ) : null}
+          </View>
         </InitialWindowProvider>
       ) : gagalMemuat ? (
         <IsiGalat onCobaLagi={cobaLagi} />
@@ -1399,6 +1577,9 @@ export function OrderTrackingScreen({
 
 const styles = StyleSheet.create({
   gulir: {
+    flex: 1,
+  },
+  wadahGulir: {
     flex: 1,
   },
   konten: {

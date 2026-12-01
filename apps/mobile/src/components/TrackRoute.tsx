@@ -14,6 +14,7 @@ import Animated, {
   Easing,
   cancelAnimation,
   useAnimatedProps,
+  useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -39,6 +40,27 @@ import {
 
 /** Langkah order di rute. Null berarti order dibatalkan. */
 export type LangkahRute = 1 | 2 | 3 | 4 | null;
+
+/**
+ * Keadaan motor di rute.
+ *
+ * Posisinya adalah pusat motor dalam piksel lokal di dalam gambar rute, jadi
+ * caller bisa memakai posisi itu di tempat lain.
+ */
+export interface KeadaanMotor {
+  /** Posisi mendatar pusat motor. */
+  x: number;
+  /** Posisi vertikal pusat motor. */
+  y: number;
+  /** Sudut miring motor, dalam derajat. */
+  miring: number;
+  /** Sudut angguk ikon motor, dalam derajat. */
+  angguk: number;
+  /** Kenaikan ikon motor dari goyang, dalam dp. */
+  goyangNaik: number;
+  /** Sudut miring ikon motor dari goyang, dalam derajat. */
+  goyangSudut: number;
+}
 
 interface Titik {
   x: number;
@@ -290,6 +312,33 @@ export function sudutMotor(k: number, t: number): number {
 }
 
 /**
+ * Posisi dan kemiringan motor di rute.
+ *
+ * Fungsi ini dipakai gaya motor dan juga reaksi yang menulis keadaan motor,
+ * jadi keduanya selalu memakai angka yang sama.
+ */
+export function posisiMotorRute(
+  ikutProgres: SharedValue<number>,
+  panjang: SharedValue<number>,
+  kurva: SharedValue<number>,
+  t: SharedValue<number>,
+  skala: number,
+): { x: number; y: number; miring: number } {
+  'worklet';
+  let titik: Titik;
+  let miring: number;
+  if (ikutProgres.value === 1) {
+    titik = titikPadaJarak(panjang.value);
+    miring = 0;
+  } else {
+    const nomorKurva = kurva.value;
+    titik = posisiMotor(nomorKurva, t.value);
+    miring = Math.round(sudutMotor(nomorKurva, t.value) * 100) / 100;
+  }
+  return { x: titik.x * skala, y: titik.y * skala, miring };
+}
+
+/**
  * Panjang garis progres yang diam untuk suatu langkah.
  *
  * Langkah satu dan order yang dibatalkan belum punya progres, jadi
@@ -345,6 +394,15 @@ export interface TrackRouteProps {
   langkah: LangkahRute;
   /** True kalau motor harus goyang, dipakai selama order dalam perjalanan. */
   goyang?: boolean;
+  /**
+   * Keadaan motor ditulis ke sini.
+   *
+   * Dipakai supaya badge motor di bar app bisa mengikuti posisi motor yang
+   * sedang di rute.
+   */
+  keluaranMotor?: SharedValue<KeadaanMotor>;
+  /** Opasitas badge motor di rute, bawaannya satu. */
+  opasitasMotor?: SharedValue<number>;
 }
 
 /**
@@ -475,6 +533,8 @@ interface MotorRuteProps {
   naik: SharedValue<number>;
   /** Sudut miring ikon motor dari goyang, dalam derajat. */
   sudut: SharedValue<number>;
+  /** Opasitas badge motor, jadi motor bisa memudar. */
+  opasitas: SharedValue<number>;
   /** True kalau motor ini baru masuk, jadi pakai gerak pudar. */
   masuk: boolean;
   /** True kalau motor ini keluar, jadi pakai gerak pudar. */
@@ -498,6 +558,7 @@ function MotorRute({
   angguk,
   naik,
   sudut,
+  opasitas,
   masuk,
   keluar,
   warna,
@@ -512,21 +573,13 @@ function MotorRute({
    */
   const gaya = useAnimatedStyle(() => {
     'worklet';
-    let titik: Titik;
-    let sudut: number;
-    if (ikutProgres.value === 1) {
-      titik = titikPadaJarak(panjang.value);
-      sudut = 0;
-    } else {
-      const nomorKurva = kurva.value;
-      titik = posisiMotor(nomorKurva, t.value);
-      sudut = Math.round(sudutMotor(nomorKurva, t.value) * 100) / 100;
-    }
+    const posisi = posisiMotorRute(ikutProgres, panjang, kurva, t, skala);
     return {
+      opacity: opasitas.value,
       transform: [
-        { translateX: titik.x * skala - UKURAN_MOTOR / 2 },
-        { translateY: titik.y * skala - UKURAN_MOTOR / 2 },
-        { rotate: `${sudut}deg` },
+        { translateX: posisi.x - UKURAN_MOTOR / 2 },
+        { translateY: posisi.y - UKURAN_MOTOR / 2 },
+        { rotate: `${posisi.miring}deg` },
       ],
     };
   }, [skala]);
@@ -582,11 +635,32 @@ interface RiwayatGerak {
   motorMasuk: boolean;
 }
 
-export function TrackRoute({ langkah, goyang = false }: TrackRouteProps): React.JSX.Element {
+export function TrackRoute({
+  langkah,
+  goyang = false,
+  keluaranMotor,
+  opasitasMotor,
+}: TrackRouteProps): React.JSX.Element {
   const { colors } = useTheme();
   const [lebar, setLebar] = useState(0);
   const dalamJendela = useInitialWindow();
   const kurangiGerak = useReducedMotion();
+
+  /** Keadaan motor yang ditulis kalau pemanggil tidak meminta keadaan itu. */
+  const keadaanLokal = useSharedValue<KeadaanMotor>({
+    x: 0,
+    y: 0,
+    miring: 0,
+    angguk: 0,
+    goyangNaik: 0,
+    goyangSudut: 0,
+  });
+  /** Opasitas motor kalau pemanggil tidak menetapkannya. */
+  const opasitasLokal = useSharedValue(1);
+  /** Keadaan motor yang ditulis, sesuai permintaan pemanggil. */
+  const targetMotor = keluaranMotor ?? keadaanLokal;
+  /** Opasitas motor yang dipakai badge motor rute. */
+  const opasitas = opasitasMotor ?? opasitasLokal;
 
   /**
    * True kalau motor harus datang dari titik awal ke titik langkah.
@@ -807,6 +881,32 @@ export function TrackRoute({ langkah, goyang = false }: TrackRouteProps): React.
 
   const skala = lebar / LEBAR_VB;
   const tinggi = (lebar * TINGGI_VB) / LEBAR_VB;
+
+  /**
+   * Keadaan motor ditulis ke nilai pemanggil.
+   *
+   * Angkanya diambil dari fungsi yang sama dengan gaya motor, jadi posisi
+   * motor di rute dan badge motor di bar app tidak pernah berbeda.
+   */
+  useAnimatedReaction(
+    () => {
+      'worklet';
+      const posisi = posisiMotorRute(ikutProgres, panjang, kurvaMotor, tMotor, skala);
+      return {
+        x: posisi.x,
+        y: posisi.y,
+        miring: posisi.miring,
+        angguk: angguk.value,
+        goyangNaik: naik.value,
+        goyangSudut: sudut.value,
+      };
+    },
+    (hasil) => {
+      targetMotor.value = hasil;
+    },
+    [skala],
+  );
+
   const langkahMotor = langkah !== null && langkah >= 2 ? langkah : null;
   const titikMotor = langkahMotor ? TITIK[langkahMotor - 1] : null;
   const motorKiri = titikMotor ? titikMotor.x * skala - UKURAN_MOTOR / 2 : 0;
@@ -873,6 +973,7 @@ export function TrackRoute({ langkah, goyang = false }: TrackRouteProps): React.
                 angguk={angguk}
                 naik={naik}
                 sudut={sudut}
+                opasitas={opasitas}
                 masuk={riwayat.motorMasuk}
                 keluar={bolehGerak}
                 warna={colors.info}

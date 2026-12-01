@@ -10,6 +10,7 @@ import { StyleSheet } from 'react-native';
 import { fireEvent, render, within } from '@testing-library/react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import * as reanimated from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 
 import {
   JALUR,
@@ -24,6 +25,7 @@ import {
   sudutIkonMotor,
   sudutMotor,
   titikPadaJarak,
+  type KeadaanMotor,
   type LangkahRute,
 } from './TrackRoute';
 import { InitialWindowProvider } from './motion/InitialWindow';
@@ -168,6 +170,41 @@ function bagianTransform(
 /** Gaya ini gaya motor, kalau transformnya berisi kemiringan. */
 function punyaKemiringan(gaya: unknown): boolean {
   return transformGaya(gaya).some((item) => adaProperti(item, 'rotate'));
+}
+
+/** Keadaan motor yang terakhir dibuat, supaya tes bisa membacanya. */
+let keadaanMotorRute: SharedValue<KeadaanMotor> | null = null;
+
+/**
+ * Rute yang menyimpan keadaan motornya di luar komponen.
+ *
+ * Keadaannya ditulis ke nilai bersama, jadi tes bisa membacanya setelah
+ * motornya diam di titik langkah.
+ */
+function RuteDenganKeluaran({
+  langkah,
+  opasitas,
+}: {
+  langkah: LangkahRute;
+  opasitas?: number;
+}): React.JSX.Element {
+  const keluaran = reanimated.useSharedValue<KeadaanMotor>({
+    x: 0,
+    y: 0,
+    miring: 0,
+    angguk: 0,
+    goyangNaik: 0,
+    goyangSudut: 0,
+  });
+  const nilaiOpasitas = reanimated.useSharedValue(opasitas ?? 1);
+  keadaanMotorRute = keluaran;
+  return (
+    <TrackRoute
+      langkah={langkah}
+      keluaranMotor={keluaran}
+      opasitasMotor={nilaiOpasitas}
+    />
+  );
 }
 
 describe('TrackRoute', () => {
@@ -985,5 +1022,27 @@ describe('TrackRoute', () => {
     expect(sudutIkonMotor(0, 0)).toBe('0deg');
     expect(sudutIkonMotor(4, 2)).toBe('6deg');
     expect(sudutIkonMotor(-3, 1)).toBe('-2deg');
+  });
+
+  it('keadaan motor ditulis ke nilai pemanggil, posisinya di titik langkah', () => {
+    const pohon = render(<RuteDenganKeluaran langkah={2} />);
+    ukur(pohon);
+
+    expect(keadaanMotorRute?.value).toEqual({
+      x: 135,
+      y: 32,
+      miring: 0,
+      angguk: 0,
+      goyangNaik: 0,
+      goyangSudut: 0,
+    });
+  });
+
+  it('opasitas motor ikut nilai yang diberikan pemanggil', () => {
+    const pohon = render(<RuteDenganKeluaran langkah={2} opasitas={0.4} />);
+    ukur(pohon);
+
+    const gaya = StyleSheet.flatten(motor(pohon).props.style);
+    expect(gaya.opacity).toBe(0.4);
   });
 });

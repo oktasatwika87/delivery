@@ -144,6 +144,7 @@ jest.mock('../components/TrackRoute', () => {
       mockGoyangRute = props.goyang;
       return ReactLokal.createElement(ReactNative.View, { testID: 'rute-status' });
     },
+    sudutIkonMotor: (angguk: number, sudut: number): string => `${angguk + sudut}deg`,
   };
 });
 
@@ -2326,6 +2327,83 @@ describe('gerak pembuka lembar status', () => {
     } finally {
       spyGerak.mockRestore();
     }
+  });
+});
+
+describe('kepala status ikut digulir', () => {
+  it('bar app punya label status pengganti yang disembunyikan dari pembaca layar', async () => {
+    await tampilkan({ status: 'OUT_FOR_DELIVERY', driverId: 'driver-1' });
+
+    const ganti = screen.getByTestId('judul-ganti', { includeHiddenElements: true });
+    expect(
+      within(ganti).getByText('Dalam perjalanan', { includeHiddenElements: true }),
+    ).toBeTruthy();
+    expect(ganti.props.accessibilityElementsHidden).toBe(true);
+    expect(ganti.props.importantForAccessibility).toBe('no-hide-descendants');
+  });
+
+  it('garis bilah status ada untuk langkah satu sampai empat', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+    expect(screen.getByTestId('wadah-garis-bilah')).toBeTruthy();
+
+    await tampilkan({ status: 'PREPARING', driverId: 'driver-1' });
+    expect(screen.getByTestId('wadah-garis-bilah')).toBeTruthy();
+
+    await tampilkan({ status: 'OUT_FOR_DELIVERY', driverId: 'driver-1' });
+    expect(screen.getByTestId('wadah-garis-bilah')).toBeTruthy();
+
+    await tampilkan({ status: 'DELIVERED', driverId: 'driver-1' });
+    expect(screen.getByTestId('wadah-garis-bilah')).toBeTruthy();
+  });
+
+  it('garis bilah status tidak ada untuk order yang dibatalkan', async () => {
+    await tampilkan({ status: 'CANCELLED' });
+
+    expect(screen.queryByTestId('wadah-garis-bilah')).toBeNull();
+  });
+
+  it('motor bilah tidak ada untuk langkah satu', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    expect(screen.queryByTestId('motor-bilah', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('motor bilah ada untuk langkah dua sampai empat', async () => {
+    await tampilkan({ status: 'PREPARING', driverId: 'driver-1' });
+    expect(screen.getByTestId('motor-bilah', { includeHiddenElements: true })).toBeTruthy();
+
+    await tampilkan({ status: 'OUT_FOR_DELIVERY', driverId: 'driver-1' });
+    expect(screen.getByTestId('motor-bilah', { includeHiddenElements: true })).toBeTruthy();
+
+    await tampilkan({ status: 'DELIVERED', driverId: 'driver-1' });
+    expect(screen.getByTestId('motor-bilah', { includeHiddenElements: true })).toBeTruthy();
+  });
+
+  it('layar digulir dengan penangan gulir dan detak enam belas milidetik', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    const gulir = screen.getByTestId('gulir-layar');
+    expect(typeof gulir.props.onScroll).toBe('function');
+    expect(gulir.props.scrollEventThrottle).toBe(16);
+  });
+
+  it('bagian status kepala digeser dan memudar sesuai jarak gulir', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    await act(async () => {
+      fireEvent(screen.getByTestId('gulir-layar'), 'scroll', {
+        nativeEvent: { contentOffset: { x: 0, y: 150 } },
+      });
+    });
+    await act(async () => {
+      fireEvent(screen.getByTestId('kepala-status'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 240 } },
+      });
+    });
+
+    const gaya = StyleSheet.flatten(screen.getByTestId('paralaks-kepala').props.style);
+    expect(gaya.opacity).toBe(0);
+    expect(gaya.transform).toEqual([{ translateY: 67.5 }]);
   });
 });
 
