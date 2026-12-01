@@ -8,6 +8,7 @@ import {
   halus,
   jepit,
   fraksiLangkah,
+  JARAK_CIUT,
   nilaiGulir,
   posisiMotorBilah,
   xBilah,
@@ -52,6 +53,17 @@ describe('gerak guiir', () => {
     expect(nilai.garis).toBe(1);
     const posisi = posisiMotorBilah({ x: 10, y: 20 }, { x: 100, y: 5 }, nilai.garis, false);
     expect(posisi.skala).toBeCloseTo(2 / 3, 5);
+  });
+
+  it('jarak ciut sama dengan ambang garis plus jarak garis', () => {
+    expect(JARAK_CIUT).toBe(200);
+  });
+
+  it('di jarak ciut badge, garis, dan judul lama sudah penuh', () => {
+    const nilai = nilaiGulir(JARAK_CIUT, false);
+    expect(nilai.pil).toBe(1);
+    expect(nilai.garis).toBe(1);
+    expect(nilai.judulOpasitas).toBe(0);
   });
 
   it('judul lama tidak digeser ke atas sebelum digulir', () => {

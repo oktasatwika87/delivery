@@ -62,7 +62,7 @@ import { motion, radius, size, space, stroke, type } from '../theme/tokens';
 import { customerTrackView, teksHasilCariDriverLain } from './customerTrackView';
 import type { CustomerTrackView } from './customerTrackView';
 import { GarisBilah, MotorBilah } from './BilahStatus';
-import { nilaiGulir } from './gerakGulir';
+import { JARAK_CIUT, nilaiGulir } from './gerakGulir';
 import { useCustomerOrder } from './useCustomerOrder';
 import type { AsalPerubahan } from './useCustomerOrder';
 
@@ -1189,13 +1189,32 @@ function IsiOrder({
     gerak.opasitasMotor.value = 1 - nilai.motorBilah;
   });
 
+  /**
+   * Tinggi area gulir, dipakai menambah ruang isinya.
+   *
+   * Ruangnya ditambah sebesar jarak ciut, jadi keadaan ciut tetap bisa
+   * dicapai walau isi lembarnya pendek.
+   */
+  const [tinggiGulir, setTinggiGulir] = useState<number | null>(null);
+
+  const ukurGulir = useCallback((peristiwa: LayoutChangeEvent) => {
+    const tinggi = peristiwa.nativeEvent.layout.height;
+    setTinggiGulir((sebelumnya) => (sebelumnya === tinggi ? sebelumnya : tinggi));
+  }, []);
+
   return (
     <Animated.ScrollView
       testID="gulir-layar"
       onScroll={onGulir}
+      onLayout={ukurGulir}
       scrollEventThrottle={16}
+      snapToOffsets={[0, JARAK_CIUT]}
+      snapToEnd={false}
       style={[styles.gulir, { backgroundColor: colors.header }]}
-      contentContainerStyle={styles.konten}
+      contentContainerStyle={[
+        styles.konten,
+        tinggiGulir === null ? null : { minHeight: tinggiGulir + JARAK_CIUT },
+      ]}
     >
       <View
         testID="pantulan-kepala"

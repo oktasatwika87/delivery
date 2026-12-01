@@ -2387,6 +2387,41 @@ describe('kepala status ikut digulir', () => {
     expect(gulir.props.scrollEventThrottle).toBe(16);
   });
 
+  it('gulir punya titik jepit di nol dan dua ratus, tanpa jepit di ujung', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    const gulir = screen.getByTestId('gulir-layar');
+    expect(gulir.props.snapToOffsets).toEqual([0, 200]);
+    expect(gulir.props.snapToEnd).toBe(false);
+  });
+
+  it('ruang isi ditambah sesuai tinggi layar, biar keadaan ciut tercapai', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    const sebelum = StyleSheet.flatten(
+      screen.getByTestId('gulir-layar').props.contentContainerStyle,
+    );
+    expect(sebelum?.minHeight).toBeUndefined();
+
+    await act(async () => {
+      fireEvent(screen.getByTestId('gulir-layar'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 700 } },
+      });
+    });
+
+    const sesudah = StyleSheet.flatten(
+      screen.getByTestId('gulir-layar').props.contentContainerStyle,
+    );
+    expect(sesudah?.minHeight).toBe(900);
+  });
+
+  it('lembar status tetap bisa bertambah ruang', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    const gaya = StyleSheet.flatten(screen.getByTestId('lembar-status').props.style);
+    expect(gaya?.flexGrow).toBe(1);
+  });
+
   it('bagian status kepala digeser dan memudar sesuai jarak gulir', async () => {
     await tampilkan({ status: 'ASSIGNED' });
 

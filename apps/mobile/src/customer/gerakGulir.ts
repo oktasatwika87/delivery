@@ -34,6 +34,14 @@ const LEBAR_BILAH = 32;
 /** Ketinggian pusat garis di AppBar, diukur dari tepi atas area gulir. */
 export const Y_BILAH = -3.5;
 
+/**
+ * Jarak gulir sampai keadaan ciut, waktu garis bilah jadi penuh.
+ *
+ * Keadaan ini dipakai sebagai titik jepit gulir, jadi harus selalu bisa
+ * dicapai walau isinya pendek.
+ */
+export const JARAK_CIUT = AMBANG_GARIS + JARAK_GARIS;
+
 /** Nilai yang dipakai layar dari satu keadaan gulir. */
 export interface NilaiGulir {
   /** Kemajuan badge judul, nol sampai satu. */
