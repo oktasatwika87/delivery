@@ -22,6 +22,7 @@ import {
   posisiMotor,
   skalaCahaya,
   sudutMotor,
+  titikPadaJarak,
   type LangkahRute,
 } from './TrackRoute';
 import { InitialWindowProvider } from './motion/InitialWindow';
@@ -66,6 +67,8 @@ const DURASI_CAHAYA = 700;
 const DURASI_GARIS = 320;
 /** Lama motor meluncur ke titik berikutnya. */
 const DURASI_MOTOR = 900;
+/** Jeda motor mulai datang ke titik yang sedang berjalan. */
+const JEDA_DATANG = 150;
 /** Jeda masuknya motor, supaya selesai bersama garis progres. */
 const JEDA_MOTOR = 140;
 
@@ -628,7 +631,7 @@ describe('TrackRoute', () => {
   });
 
   it('fungsi yang dipanggil di UI thread ditandai worklet', () => {
-    const fungsi = [posisiMotor, sudutMotor, opasitasCahaya, skalaCahaya];
+    const fungsi = [posisiMotor, sudutMotor, opasitasCahaya, skalaCahaya, titikPadaJarak];
     fungsi.forEach((fn) => {
       expect(fn.toString()).toMatch(/['"]worklet['"]/);
     });
@@ -765,5 +768,149 @@ describe('TrackRoute', () => {
     const skala = LEBAR / LEBAR_VB;
     expect(geserX?.translateX).toBe(135 * skala - UKURAN_MOTOR / 2);
     expect(geserY?.translateY).toBe(32 * skala - UKURAN_MOTOR / 2);
+  });
+
+  it('titik pada jarak nol sama dengan titik pertama', () => {
+    expect(titikPadaJarak(0)).toEqual({ x: 45, y: 52 });
+  });
+
+  it('titik pada jarak tiap titik sama dengan titik itu', () => {
+    expect(titikPadaJarak(PANJANG_SAMPAI[0]).x).toBeCloseTo(135, 1);
+    expect(titikPadaJarak(PANJANG_SAMPAI[0]).y).toBeCloseTo(32, 1);
+    expect(titikPadaJarak(PANJANG_SAMPAI[1]).x).toBeCloseTo(225, 1);
+    expect(titikPadaJarak(PANJANG_SAMPAI[1]).y).toBeCloseTo(60, 1);
+    expect(titikPadaJarak(PANJANG_SAMPAI[2]).x).toBeCloseTo(315, 1);
+    expect(titikPadaJarak(PANJANG_SAMPAI[2]).y).toBeCloseTo(38, 1);
+  });
+
+  it('jarak dijepit supaya motor tidak keluar dari rute', () => {
+    expect(titikPadaJarak(-50)).toEqual(titikPadaJarak(0));
+    expect(titikPadaJarak(PANJANG_TOTAL + 50)).toEqual(
+      titikPadaJarak(PANJANG_TOTAL),
+    );
+  });
+
+  it('titik maju terus sepanjang jarak', () => {
+    let sebelumnya = titikPadaJarak(0).x;
+    for (let jarak = 5; jarak <= PANJANG_TOTAL; jarak += 5) {
+      const x = titikPadaJarak(jarak).x;
+      expect(x).toBeGreaterThan(sebelumnya);
+      sebelumnya = x;
+    }
+  });
+
+  it('motor datang dari titik awal setelah lebar terukur', () => {
+    jest.restoreAllMocks();
+    const spyTiming = jest.spyOn(reanimated, 'withTiming');
+    const spyJeda = jest.spyOn(reanimated, 'withDelay');
+
+    const pohon = render(rute(2));
+    ukur(pohon);
+
+    expect(spyJeda).toHaveBeenCalledWith(JEDA_DATANG, expect.anything());
+    const datang = spyTiming.mock.calls.filter(
+      (panggilan) => panggilan[0] === PANJANG_SAMPAI[0],
+    );
+    expect(datang).toHaveLength(1);
+    expect(datang[0][1]).toEqual({
+      duration: DURASI_MOTOR,
+      easing: presets.motorEasing,
+    });
+  });
+
+  it('langkah awal satu tidak datang', () => {
+    jest.restoreAllMocks();
+    const spyJeda = jest.spyOn(reanimated, 'withDelay');
+
+    const pohon = render(rute(1));
+    ukur(pohon);
+
+    expect(spyJeda).not.toHaveBeenCalledWith(JEDA_DATANG, expect.anything());
+  });
+
+  it('dengan kurangi gerakan motor tidak datang dan panjang langsung target', () => {
+    jest.restoreAllMocks();
+    jest.spyOn(reanimated, 'useReducedMotion').mockReturnValue(true);
+    const spyJeda = jest.spyOn(reanimated, 'withDelay');
+
+    const pohon = render(rute(2));
+    ukur(pohon);
+
+    expect(spyJeda).not.toHaveBeenCalledWith(JEDA_DATANG, expect.anything());
+    expect(panjangProgres(pohon)).toBeCloseTo(92.9, 1);
+  });
+
+  it('motor yang datang tegak di titik yang dicapai', () => {
+    const pohon = render(rute(2));
+    ukur(pohon);
+
+    const gaya = transformMotor(pohon);
+    const titik = titikPadaJarak(PANJANG_SAMPAI[0]);
+    const skala = LEBAR / LEBAR_VB;
+    expect(gaya.translateX).toBeCloseTo(titik.x * skala - UKURAN_MOTOR / 2, 5);
+    expect(gaya.translateY).toBeCloseTo(titik.y * skala - UKURAN_MOTOR / 2, 5);
+    expect(gaya.rotate).toBe('0deg');
+  });
+
+  it('motor mengangguk sesudah datang', () => {
+    jest.restoreAllMocks();
+    const spyTiming = jest.spyOn(reanimated, 'withTiming');
+    const spyJeda = jest.spyOn(reanimated, 'withDelay');
+
+    const pohon = render(rute(2));
+    ukur(pohon);
+
+    expect(spyJeda).toHaveBeenCalledWith(
+      JEDA_DATANG + DURASI_MOTOR,
+      expect.anything(),
+    );
+    const angguk = spyTiming.mock.calls.filter((panggilan) => panggilan[0] === 9);
+    expect(angguk).toHaveLength(1);
+    expect(angguk[0][1]?.duration).toBeCloseTo(152, 5);
+    expect(angguk[0][1]?.easing).toBe(presets.standardEasing);
+    const turun = spyTiming.mock.calls.filter((panggilan) => panggilan[0] === -3);
+    expect(turun).toHaveLength(1);
+    expect(turun[0][1]?.duration).toBeCloseTo(121.6, 5);
+  });
+
+  it('motor mengangguk sesudah meluncur', () => {
+    jest.restoreAllMocks();
+    const spyTiming = jest.spyOn(reanimated, 'withTiming');
+
+    const pohon = render(rute(2));
+    ukur(pohon);
+    spyTiming.mockClear();
+
+    pohon.rerender(rute(3));
+    pohon.rerender(rute(3));
+
+    const angguk = spyTiming.mock.calls.filter((panggilan) => panggilan[0] === 9);
+    expect(angguk).toHaveLength(1);
+    expect(angguk[0][1]?.duration).toBeCloseTo(152, 5);
+  });
+
+  it('tanpa angguk saat motor baru muncul', () => {
+    jest.restoreAllMocks();
+    const spyTiming = jest.spyOn(reanimated, 'withTiming');
+
+    const pohon = render(rute(1));
+    ukur(pohon);
+    spyTiming.mockClear();
+
+    pohon.rerender(rute(2));
+    pohon.rerender(rute(2));
+
+    const angguk = spyTiming.mock.calls.filter((panggilan) => panggilan[0] === 9);
+    expect(angguk).toHaveLength(0);
+  });
+
+  it('ikon motor punya lapisan sendiri untuk angguk', () => {
+    const pohon = render(rute(2));
+    ukur(pohon);
+
+    const ikon = pohon.getByTestId('ikon-motor', { includeHiddenElements: true });
+    const gaya = StyleSheet.flatten(ikon.props.style);
+    const miring = bagianTransform(transformGaya(gaya), 'rotate');
+    expect(miring?.rotate).toBe('0deg');
   });
 });

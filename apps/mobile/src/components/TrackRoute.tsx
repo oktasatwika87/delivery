@@ -7,7 +7,7 @@
  * motor muncul atau meluncur ke titik langkah yang sedang berjalan.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { Circle, Path, type CircleProps, type PathProps } from 'react-native-svg';
 import Animated, {
@@ -27,7 +27,14 @@ import { Icon } from '../theme/Icon';
 import { useTheme } from '../theme/ThemeProvider';
 import { motion, size, stroke, type ThemeColors } from '../theme/tokens';
 import { useInitialWindow } from './motion/InitialWindow';
-import { fadeIn, fadeOut, motorEasing, standardEasing } from './motion/presets';
+import {
+  ANGGUK_IKON,
+  deretTitik,
+  fadeIn,
+  fadeOut,
+  motorEasing,
+  standardEasing,
+} from './motion/presets';
 
 /** Langkah order di rute. Null berarti order dibatalkan. */
 export type LangkahRute = 1 | 2 | 3 | 4 | null;
@@ -83,8 +90,14 @@ function titikKubik(
   };
 }
 
-/** Panjang satu lengkung, dihitung dari potong garis lurus. */
-function panjangLengkung(lengkung: Titik[]): number {
+/**
+ * Panjang kumulatif tiap sampel per lengkung.
+ *
+ * Tabel ini dihitung sekali saat modul dimuat, jadi cari titik pada jarak
+ * tertentu tidak perlu menghitung ulang.
+ */
+const PANJANG_SAMPEL: number[][] = LENGKUNG.map((lengkung) => {
+  const daftar: number[] = [0];
   let total = 0;
   let sebelumnya = titikKubik(
     lengkung[0],
@@ -102,13 +115,16 @@ function panjangLengkung(lengkung: Titik[]): number {
       i / POTONG,
     );
     total += Math.hypot(sekarang.x - sebelumnya.x, sekarang.y - sebelumnya.y);
+    daftar.push(total);
     sebelumnya = sekarang;
   }
-  return total;
-}
+  return daftar;
+});
 
-/** Panjang tiap lengkung, dihitung sekali saat modul dimuat. */
-export const PANJANG_LENGKUNG = LENGKUNG.map(panjangLengkung);
+/** Panjang tiap lengkung, diambil dari tabel panjang kumulatif. */
+export const PANJANG_LENGKUNG = PANJANG_SAMPEL.map(
+  (daftar) => daftar[daftar.length - 1],
+);
 
 /** Panjang dari titik pertama sampai tiap titik berikutnya. */
 export const PANJANG_SAMPAI = PANJANG_LENGKUNG.reduce<number[]>(
@@ -158,6 +174,8 @@ const CAHAYA_SKALA = 0.8;
 const DURASI_CAHAYA = 700;
 /** Batas miring motor, supaya motor tidak miring terlalu jauh. */
 const BATAS_SUDUT = 15;
+/** Jeda motor mulai datang ke titik langkah yang sedang berjalan. */
+const JEDA_DATANG = 150;
 
 /** Lingkaran riak yang bisa dianimasikan. */
 const LingkaranRiak = Animated.createAnimatedComponent(Circle);
@@ -195,6 +213,48 @@ export function jenisGerakRute(lama: LangkahRute, baru: LangkahRute): JenisGerak
 export function posisiMotor(k: number, t: number): Titik {
   'worklet';
   const lengkung = LENGKUNG[k];
+  return titikKubik(lengkung[0], lengkung[1], lengkung[2], lengkung[3], t);
+}
+
+/**
+ * Titik pada rute pada jarak tertentu dari titik pertama.
+ *
+ * Jarak diukur sepanjang rute, jadi motor yang datang mengikuti panjang
+ * rute, bukan kelengkungnya. Jarak dijepit supaya motor tidak keluar dari rute.
+ */
+export function titikPadaJarak(d: number): Titik {
+  'worklet';
+  const jarak = Math.min(PANJANG_TOTAL, Math.max(0, d));
+
+  // Cari lengkung yang memuat jarak ini.
+  let nomor = 0;
+  while (nomor < PANJANG_SAMPAI.length && jarak > PANJANG_SAMPAI[nomor]) {
+    nomor += 1;
+  }
+  if (nomor >= PANJANG_SAMPAI.length) {
+    nomor = PANJANG_SAMPAI.length - 1;
+  }
+
+  const lengkung = LENGKUNG[nomor];
+
+  // Ujung lengkung, jadi titiknya persis di titik langkah.
+  if (jarak >= PANJANG_SAMPAI[nomor]) {
+    return titikKubik(lengkung[0], lengkung[1], lengkung[2], lengkung[3], 1);
+  }
+
+  // Cari dua sampel yang memuat jarak ini, lalu interpolasi t di antaranya.
+  const awal = nomor === 0 ? 0 : PANJANG_SAMPAI[nomor - 1];
+  const daftar = PANJANG_SAMPEL[nomor];
+  const lokal = jarak - awal;
+  let indeks = 0;
+  while (indeks < POTONG - 1 && daftar[indeks + 1] < lokal) {
+    indeks += 1;
+  }
+  const panjangSegmen = daftar[indeks + 1] - daftar[indeks];
+  const rasio =
+    panjangSegmen > 0 ? (lokal - daftar[indeks]) / panjangSegmen : 0;
+  const t = Math.min(1, Math.max(0, (indeks + rasio) / POTONG));
+
   return titikKubik(lengkung[0], lengkung[1], lengkung[2], lengkung[3], t);
 }
 
@@ -389,6 +449,12 @@ interface MotorRuteProps {
   kurva: SharedValue<number>;
   /** Posisi motor di lengkung, 1 kalau motor sudah diam di titik. */
   t: SharedValue<number>;
+  /** Panjang progres yang sudah ditempuh. */
+  panjang: SharedValue<number>;
+  /** 1 kalau motor mengikuti ujung progres, bukan lengkung. */
+  ikutProgres: SharedValue<number>;
+  /** Sudut angguk ikon motor, dalam derajat. */
+  angguk: SharedValue<number>;
   /** True kalau motor ini baru masuk, jadi pakai gerak pudar. */
   masuk: boolean;
   /** True kalau motor ini keluar, jadi pakai gerak pudar. */
@@ -407,6 +473,9 @@ function MotorRute({
   skala,
   kurva,
   t,
+  panjang,
+  ikutProgres,
+  angguk,
   masuk,
   keluar,
   warna,
@@ -417,12 +486,20 @@ function MotorRute({
    * Gaya motor: posisi dan kemiringannya mengikuti lengkung yang dilalui.
    *
    * Motor diam di t 1, jadi posisinya tepat di titik langkah dan tegak.
+   * Selama motor datang, posisinya mengikuti ujung progres dan tetap tegak.
    */
   const gaya = useAnimatedStyle(() => {
     'worklet';
-    const nomorKurva = kurva.value;
-    const titik = posisiMotor(nomorKurva, t.value);
-    const sudut = Math.round(sudutMotor(nomorKurva, t.value) * 100) / 100;
+    let titik: Titik;
+    let sudut: number;
+    if (ikutProgres.value === 1) {
+      titik = titikPadaJarak(panjang.value);
+      sudut = 0;
+    } else {
+      const nomorKurva = kurva.value;
+      titik = posisiMotor(nomorKurva, t.value);
+      sudut = Math.round(sudutMotor(nomorKurva, t.value) * 100) / 100;
+    }
     return {
       transform: [
         { translateX: titik.x * skala - UKURAN_MOTOR / 2 },
@@ -431,6 +508,16 @@ function MotorRute({
       ],
     };
   }, [skala]);
+
+  /**
+   * Gaya ikon motor.
+   *
+   * Ikonnya dikedipkan sendiri, jadi motor bisa mengangguk tanpa ikut miring
+   * mengikuti lengkung.
+   */
+  const gayaIkon = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${angguk.value}deg` }],
+  }));
 
   return (
     <Animated.View
@@ -447,7 +534,9 @@ function MotorRute({
         gaya,
       ]}
     >
-      <Icon name="two_wheeler" size={size.iconMd} color={colors.onInfoFill} />
+      <Animated.View testID="ikon-motor" style={gayaIkon}>
+        <Icon name="two_wheeler" size={size.iconMd} color={colors.onInfoFill} />
+      </Animated.View>
     </Animated.View>
   );
 }
@@ -474,7 +563,19 @@ export function TrackRoute({ langkah }: TrackRouteProps): React.JSX.Element {
   const dalamJendela = useInitialWindow();
   const kurangiGerak = useReducedMotion();
 
-  const panjang = useSharedValue(panjangDiam(langkah));
+  /**
+   * True kalau motor harus datang dari titik awal ke titik langkah.
+   *
+   * Putusan ini diambil di render pertama, jadi motor datang sekali saja
+   * waktu layar dibuka.
+   */
+  const [akanDatang] = useState(
+    () => langkah !== null && langkah >= 2 && !kurangiGerak,
+  );
+
+  // Panjang progres diawali nol kalau motor datang, supaya tidak ada
+  // bingkai yang sudah menunjukkan progres penuh.
+  const panjang = useSharedValue(akanDatang ? 0 : panjangDiam(langkah));
   const cahaya = useSharedValue(1);
   const [riwayat, setRiwayat] = useState<RiwayatGerak>({
     lama: langkah,
@@ -494,10 +595,68 @@ export function TrackRoute({ langkah }: TrackRouteProps): React.JSX.Element {
   const kurvaMotor = useSharedValue(kurvaMotorAwal(langkah));
   /** Posisi motor di lengkung, 1 kalau motor sudah diam di titik. */
   const tMotor = useSharedValue(1);
+  /** 1 kalau motor mengikuti ujung progres, dipakai waktu motor datang. */
+  const ikutProgres = useSharedValue(0);
+  /** Sudut angguk ikon motor, dalam derajat. */
+  const angguk = useSharedValue(0);
 
-  const ukur = useCallback((event: LayoutChangeEvent) => {
-    setLebar(event.nativeEvent.layout.width);
-  }, []);
+  /** True kalau gerak datang sudah dimulai, jadi jalan sekali saja. */
+  const datangMulai = useRef(false);
+  /** True kalau gerak datang sedang jalan. */
+  const datangJalan = useRef(false);
+  /**
+   * Waktu motor selesai bergerak, dipakai untuk menjeda goyang.
+   *
+   * Nilainya waktu selesai, dihitung dari waktu sekarang ditambah sisa
+   * durasi gerak yang baru dimulai. Nol berarti tidak ada gerak motor.
+   */
+  const selesaiMotor = useRef(0);
+
+  /**
+   * Motor datang dari titik awal ke titik langkah yang sedang berjalan.
+   *
+   * Geraknya mulai begitu lebar terukur pertama kali. Selama datang motor
+   * mengikuti ujung progres dan tetap tegak, lalu berhenti di titik langkah.
+   */
+  const mulaiDatang = useCallback(() => {
+    const target = panjangDiam(langkah);
+    datangJalan.current = true;
+    ikutProgres.value = 1;
+    panjang.value = withDelay(
+      JEDA_DATANG,
+      withTiming(
+        target,
+        { duration: motion.duration.motorStep, easing: motorEasing },
+        (habis) => {
+          if (!habis) return;
+          datangJalan.current = false;
+          ikutProgres.value = 0;
+          kurvaMotor.value = kurvaMotorAwal(langkah);
+          tMotor.value = 1;
+        },
+      ),
+    );
+    // Ikon motor mengangguk begitu motornya beristirahat di titik langkah.
+    angguk.value = withDelay(
+      JEDA_DATANG + motion.duration.motorStep,
+      deretTitik(ANGGUK_IKON, motion.duration.angguk, standardEasing),
+    );
+    selesaiMotor.current =
+      Date.now() +
+      JEDA_DATANG +
+      motion.duration.motorStep +
+      motion.duration.angguk;
+  }, [langkah, panjang, ikutProgres, kurvaMotor, tMotor, angguk]);
+
+  const ukur = useCallback(
+    (event: LayoutChangeEvent) => {
+      setLebar(event.nativeEvent.layout.width);
+      if (!akanDatang || datangMulai.current) return;
+      datangMulai.current = true;
+      mulaiDatang();
+    },
+    [akanDatang, mulaiDatang],
+  );
 
   // Gerak boleh jalan kalau layar sudah lama terbuka, gerakan tidak dikurangi,
   // dan gambar sudah diukur. Selama salah satu belum terpenuhi, perubahan
@@ -522,6 +681,21 @@ export function TrackRoute({ langkah }: TrackRouteProps): React.JSX.Element {
 
   useEffect(() => {
     const target = panjangDiam(riwayat.baru);
+    const berubah = riwayat.lama !== riwayat.baru;
+
+    // Datang yang baru dimulai tidak ditimpa, karena datang yang akan
+    // mengatur panjang progresnya sendiri.
+    if (akanDatang && !berubah) {
+      return;
+    }
+
+    // Datang yang masih jalan dibatalkan, lalu aturan perubahan yang berlaku.
+    if (datangJalan.current) {
+      datangJalan.current = false;
+      ikutProgres.value = 0;
+      cancelAnimation(panjang);
+      selesaiMotor.current = 0;
+    }
 
     kurvaMotor.value = kurvaMotorAwal(riwayat.baru);
 
@@ -547,6 +721,13 @@ export function TrackRoute({ langkah }: TrackRouteProps): React.JSX.Element {
         motion.duration.motorStep,
         withTiming(1, { duration: DURASI_CAHAYA, easing: standardEasing }),
       );
+      // Ikon motor mengangguk begitu motornya beristirahat di titik baru.
+      angguk.value = withDelay(
+        motion.duration.motorStep,
+        deretTitik(ANGGUK_IKON, motion.duration.angguk, standardEasing),
+      );
+      selesaiMotor.current =
+        Date.now() + motion.duration.motorStep + motion.duration.angguk;
       return;
     }
 
@@ -570,7 +751,7 @@ export function TrackRoute({ langkah }: TrackRouteProps): React.JSX.Element {
     });
     cahaya.value = 1;
     tMotor.value = 1;
-  }, [cahaya, kurvaMotor, panjang, riwayat, tMotor]);
+  }, [cahaya, kurvaMotor, panjang, riwayat, tMotor, angguk, ikutProgres, akanDatang]);
 
   const propsProgres = useAnimatedProps<PathProps>(() => ({
     strokeDashoffset: PANJANG_TOTAL - panjang.value,
@@ -639,6 +820,9 @@ export function TrackRoute({ langkah }: TrackRouteProps): React.JSX.Element {
                 skala={skala}
                 kurva={kurvaMotor}
                 t={tMotor}
+                panjang={panjang}
+                ikutProgres={ikutProgres}
+                angguk={angguk}
                 masuk={riwayat.motorMasuk}
                 keluar={bolehGerak}
                 warna={colors.info}
