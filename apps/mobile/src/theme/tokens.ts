@@ -262,6 +262,8 @@ export const motion = {
     holdDone: 700,
     highlight: 1400,
     motorStep: 900,
+    tepiKolom: 180,
+    tandaBenar: 260,
   },
   stagger: {
     enter: 50,
@@ -273,6 +275,7 @@ export const motion = {
     standard: [0.22, 1, 0.36, 1],
     exit: [0.64, 0, 0.78, 0],
     motor: [0.45, 0, 0.2, 1],
+    pantul: [0.34, 1.56, 0.64, 1],
   },
   pressScale: 0.95,
   pressDrop: 1,

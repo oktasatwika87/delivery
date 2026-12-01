@@ -31,6 +31,8 @@ export const standardEasing = Easing.bezier(...motion.curve.standard);
 export const exitEasing = Easing.bezier(...motion.curve.exit);
 /** Kurva motor meluncur: pelan di awal, lalu lancar ke titik berikutnya. */
 export const motorEasing = Easing.bezier(...motion.curve.motor);
+/** Kurva pantul: sedikit lewat target, lalu diam. */
+export const pantulEasing = Easing.bezier(...motion.curve.pantul);
 
 /**
  * Konfigurasi gerak yang dipakai semua animasi.
@@ -97,6 +99,40 @@ export function masukSkala(
             scale: withTiming(1, {
               duration: motion.duration.fadeIn,
               easing: standardEasing,
+            }),
+          },
+        ],
+      },
+    };
+  };
+}
+
+/**
+ * Masuk tanda benar: pudar masuk dan skala melompat dari kecil ke satu.
+ *
+ * Skalanya melompat sedikit lewat satu, lalu diam, jadi tandanya kelihatan
+ * hidup tapi tidak berlebihan.
+ */
+export function tandaBenarMasuk(
+  dari = 0.4,
+): (values: EntryAnimationsValues) => LayoutAnimation {
+  return () => {
+    'worklet';
+    return {
+      initialValues: {
+        opacity: 0,
+        transform: [{ scale: dari }],
+      },
+      animations: {
+        opacity: withTiming(1, {
+          duration: motion.duration.fadeIn,
+          easing: standardEasing,
+        }),
+        transform: [
+          {
+            scale: withTiming(1, {
+              duration: motion.duration.tandaBenar,
+              easing: pantulEasing,
             }),
           },
         ],

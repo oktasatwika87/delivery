@@ -2,19 +2,26 @@
  * Kolom isian teks.
  *
  * Dipakai untuk formulir, misalnya kota tujuan, alamat, atau sandi. Kotaknya
- * berubah warna tepi saat difokus dan kalau ada pesan galat.
+ * berubah warna tepi saat difokus dan kalau ada pesan galat. Kalau isinya
+ * sudah benar, tepinya berubah dan muncul tanda centang di kanan isian.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { TextInputProps, TextStyle, ViewStyle } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 
 import { Icon } from '../theme/Icon';
 import type { IconName } from '../theme/icons';
 import { perTema, useTheme } from '../theme/ThemeProvider';
-import { radius, size, space, stroke, type } from '../theme/tokens';
-import { enterFromAbove, fadeOut } from './motion/presets';
+import { motion, radius, size, space, stroke, type } from '../theme/tokens';
+import {
+  enterFromAbove,
+  fadeOut,
+  KONFIGURASI_GERAK,
+  standardEasing,
+  tandaBenarMasuk,
+} from './motion/presets';
 import { useInitialWindow } from './motion/InitialWindow';
 import { useFieldShake } from './motion/useFieldShake';
 
@@ -24,6 +31,8 @@ const TINGGI_MULTILINE = 88;
 const MASUK = enterFromAbove();
 /** Keluar pesan galat. */
 const KELUAR = fadeOut();
+/** Masuk tanda benar: pudar masuk dan skala melompat sekali. */
+const MASUK_TANDA = tandaBenarMasuk();
 
 export interface TextFieldRightIcon {
   name: IconName;
@@ -44,6 +53,10 @@ export interface TextFieldProps {
   secureTextEntry?: boolean;
   rightIcon?: TextFieldRightIcon;
   editable?: boolean;
+  /** Kalau true, isinya dianggap benar dan muncul tanda centang. */
+  valid?: boolean;
+  /** Dipanggil saat kolom ditinggalkan. */
+  onBlur?: () => void;
   /** Naik setiap kali pengiriman gagal, dipakai untuk menggetarkan kotak. */
   submitCount?: number;
   testID?: string;
@@ -100,6 +113,12 @@ const gaya = perTema((c) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
+    kotakTanda: {
+      width: size.iconMd,
+      height: size.iconMd,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     barisGalat: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -127,6 +146,8 @@ export function TextField({
   secureTextEntry,
   rightIcon,
   editable = true,
+  valid = false,
+  onBlur,
   submitCount,
   testID,
 }: TextFieldProps): React.JSX.Element {
@@ -149,15 +170,35 @@ export function TextField({
     }
   }, [submitCount, error, shake]);
 
+  // Warna tepi ikut aturan: kolom yang mati selalu paling lemah, lalu galat,
+  // lalu fokus, lalu isi yang sudah benar.
+  const warnaTepi = !editable
+    ? colors.line
+    : error
+      ? colors.danger
+      : fokus
+        ? colors.focus
+        : valid
+          ? colors.info
+          : colors.lineStrong;
+
+  // Tepi kotak digerakkan pelan saat warnanya berubah. Selama jendela awal
+  // warnanya langsung dipakai, supaya layar yang baru dibuka tidak ramai.
+  const gayaTepi = useAnimatedStyle(() => ({
+    borderColor: dalamJendela
+      ? warnaTepi
+      : withTiming(warnaTepi, {
+          duration: motion.duration.tepiKolom,
+          easing: standardEasing,
+          ...KONFIGURASI_GERAK,
+        }),
+  }));
+
   const gayaKotak: ViewStyle[] = [s.kotak];
   const gayaInput: TextStyle[] = [s.input];
 
   if (!editable) {
     gayaKotak.push(s.kotakNonaktif);
-  } else if (error) {
-    gayaKotak.push({ borderColor: colors.danger });
-  } else if (fokus) {
-    gayaKotak.push({ borderColor: colors.focus });
   }
 
   if (multiline) {
@@ -165,13 +206,17 @@ export function TextField({
     gayaInput.push(s.inputMultiline);
   }
 
+  // Tanda benar muncul kalau isinya benar, tidak ada galat, dan kolomnya
+  // masih bisa diisi.
+  const tampilTanda = valid && !error && editable;
+
   return (
     <View style={s.wadah}>
       <Text style={s.label}>
         {label}
         {optional ? <Text style={s.opsional}> (opsional)</Text> : null}
       </Text>
-      <Animated.View style={[...gayaKotak, gayaGetar]}>
+      <Animated.View style={[...gayaKotak, gayaGetar, gayaTepi]}>
         {prefix ? <Text style={s.awalan}>{prefix}</Text> : null}
         <TextInput
           testID={testID}
@@ -185,9 +230,24 @@ export function TextField({
           multiline={multiline}
           accessibilityLabel={label}
           onFocus={() => setFokus(true)}
-          onBlur={() => setFokus(false)}
+          onBlur={() => {
+            setFokus(false);
+            onBlur?.();
+          }}
           style={gayaInput}
         />
+        {tampilTanda ? (
+          <Animated.View
+            testID="tanda-benar"
+            entering={dalamJendela ? undefined : MASUK_TANDA}
+            exiting={dalamJendela ? undefined : KELUAR}
+            style={s.kotakTanda}
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
+          >
+            <Icon name="check_circle" size={size.iconMd} color={colors.info} />
+          </Animated.View>
+        ) : null}
         {rightIcon ? (
           <Pressable
             onPress={rightIcon.onPress}

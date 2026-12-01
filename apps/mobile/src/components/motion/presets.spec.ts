@@ -14,10 +14,12 @@ import {
   fadeIn,
   fadeOut,
   motorEasing,
+  pantulEasing,
   shift,
   shrinkOut,
   staggerDelay,
   standardEasing,
+  tandaBenarMasuk,
 } from './presets';
 import { motion } from '../../theme/tokens';
 import { FadeIn, SlideOutRight } from 'react-native-reanimated';
@@ -213,5 +215,34 @@ describe('pola gerak', () => {
     } finally {
       timing.mockRestore();
     }
+  });
+
+  it('tanda benar masuk: pudar masuk dan skala melompat dari kecil ke satu', () => {
+    const timing = jest.spyOn(reanimated, 'withTiming');
+
+    try {
+      const hasil = tandaBenarMasuk()(nilaiMasuk());
+
+      expect(hasil.initialValues.opacity).toBe(0);
+      expect(hasil.initialValues.transform).toEqual([{ scale: 0.4 }]);
+      expect(hasil.animations.opacity).toBe(1);
+      expect(hasil.animations.transform).toEqual([{ scale: 1 }]);
+      expect(timing).toHaveBeenCalledWith(1, {
+        duration: motion.duration.fadeIn,
+        easing: standardEasing,
+      });
+      expect(timing).toHaveBeenCalledWith(1, {
+        duration: motion.duration.tandaBenar,
+        easing: pantulEasing,
+      });
+    } finally {
+      timing.mockRestore();
+    }
+  });
+
+  it('kurva pantul melompat sekali lalu diam', () => {
+    expect(pantulEasing).toBeDefined();
+    expect(pantulEasing).not.toBe(standardEasing);
+    expect(pantulEasing).not.toBe(exitEasing);
   });
 });
