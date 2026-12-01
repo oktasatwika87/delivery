@@ -5,13 +5,14 @@
  * warna, ukuran menentukan tinggi dan padding.
  */
 
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import {
   ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
   View,
+  type LayoutChangeEvent,
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
@@ -26,7 +27,7 @@ import { HelpLine } from './HelpLine';
 import { CheckMark } from './motion/CheckMark';
 import { enterFromBelow, exitEasing } from './motion/presets';
 import { useGantiIsi } from './motion/useGantiIsi';
-import { usePressScale } from './motion/usePressScale';
+import { useTekanTombol } from './motion/useTekanTombol';
 import { Icon } from '../theme/Icon';
 import type { IconName } from '../theme/icons';
 import { perTema, useTheme } from '../theme/ThemeProvider';
@@ -102,9 +103,6 @@ const gaya = perTema((c) =>
     isiPrimer: {
       backgroundColor: c.action,
     },
-    isiPrimerDitekan: {
-      backgroundColor: c.actionPressed,
-    },
     isiKedua: {
       backgroundColor: c.actionSecondary,
       borderWidth: stroke.hairline,
@@ -136,6 +134,9 @@ const gaya = perTema((c) =>
       ...StyleSheet.absoluteFillObject,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+    lapisanSapu: {
+      ...StyleSheet.absoluteFillObject,
     },
   }),
 );
@@ -208,8 +209,8 @@ export function Button({
 }: ButtonProps): React.JSX.Element {
   const { name, colors } = useTheme();
   const s = gaya[name];
-  const skala = usePressScale(!disabled && !loading);
   const mati = disabled || loading || success;
+  const tombol = useTekanTombol(!mati);
 
   const gayaUkuran =
     size === 'lg'
@@ -267,28 +268,48 @@ export function Button({
 
   const ganti = useGantiIsi({ title, icon }, `${icon ?? ''}|${title}`);
 
+  // Warna sapu mengikuti isi tombol, jadi sapu kelihatan sebagai penanda
+  // ditekan dan bukan sebagai tombol yang berubah warna.
+  const warnaSapu =
+    variant === 'primary'
+      ? colors.actionPressed
+      : variant === 'dangerFill'
+        ? colors.pressShade
+        : colors.fillNeutral;
+
+  // Sapu butuh lebar tombol, jadi lebar diambil dari pengukuran tata letak.
+  const ukurTombol = useCallback(
+    (peristiwa: LayoutChangeEvent) => {
+      tombol.uraiLebar(peristiwa.nativeEvent.layout.width);
+    },
+    [tombol],
+  );
+
   return (
     <View>
-      <Animated.View style={skala.style}>
+      <Animated.View style={tombol.gayaTombol}>
         <Pressable
           testID={testID}
           onPress={mati ? undefined : onPress}
-          onPressIn={mati ? undefined : skala.onPressIn}
-          onPressOut={mati ? undefined : skala.onPressOut}
+          onPressIn={mati ? undefined : tombol.onPressIn}
+          onPressOut={mati ? undefined : tombol.onPressOut}
+          onLayout={ukurTombol}
           disabled={mati}
           accessibilityRole="button"
           accessibilityLabel={title}
           accessibilityState={{ disabled: mati, busy: loading && !success }}
-          android_ripple={variant === 'primary' ? { color: colors.actionPressed } : undefined}
           hitSlop={size === 'sm' ? SENTUH_SM : undefined}
-          style={({ pressed }) => [
-            s.tombol,
-            gayaUkuran,
-            ...gayaIsi,
-            pressed && !disabled && variant === 'primary' ? s.isiPrimerDitekan : null,
-            { overflow: 'hidden' },
-          ]}
+          style={[s.tombol, gayaUkuran, ...gayaIsi, { overflow: 'hidden' }]}
         >
+          {tombol.siapSapu ? (
+            <Animated.View
+              testID="sapu-tombol"
+              style={[s.lapisanSapu, { backgroundColor: warnaSapu }, tombol.gayaSapu]}
+              pointerEvents="none"
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            />
+          ) : null}
           <View
             testID="judul-tombol"
             style={[s.lapisanJudul, { opacity: loading || success ? 0 : 1 }]}

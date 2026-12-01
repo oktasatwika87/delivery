@@ -13,6 +13,7 @@ import {
   FadeOut,
   FadeOutUp,
   LinearTransition,
+  ReduceMotion,
   SlideOutRight,
   withDelay,
   withTiming,
@@ -30,6 +31,14 @@ export const standardEasing = Easing.bezier(...motion.curve.standard);
 export const exitEasing = Easing.bezier(...motion.curve.exit);
 /** Kurva motor meluncur: pelan di awal, lalu lancar ke titik berikutnya. */
 export const motorEasing = Easing.bezier(...motion.curve.motor);
+
+/**
+ * Konfigurasi gerak yang dipakai semua animasi.
+ *
+ * Reduce motion diserahkan ke reanimated, jadi kalau perangkat meminta
+ * mengurangi gerakan, geraknya langsung selesai tanpa jalan.
+ */
+export const KONFIGURASI_GERAK = { reduceMotion: ReduceMotion.System } as const;
 
 /** Masuk dari bawah: opacity naik sambil naik 25 dp ke posisi akhir. */
 export function enterFromBelow(delay = 0) {

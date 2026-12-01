@@ -20,9 +20,9 @@ describe('token tema', () => {
     expect(Object.keys(themes.gelap).sort()).toEqual(Object.keys(themes.terang).sort());
   });
 
-  it('jumlah nama warna di tiap tema 60', () => {
-    expect(Object.keys(themes.gelap)).toHaveLength(60);
-    expect(Object.keys(themes.terang)).toHaveLength(60);
+  it('jumlah nama warna di tiap tema 61', () => {
+    expect(Object.keys(themes.gelap)).toHaveLength(61);
+    expect(Object.keys(themes.terang)).toHaveLength(61);
   });
 
   it('semua nilai warna tema berupa hex 6 atau 8 digit', () => {
@@ -77,7 +77,9 @@ describe('token gerak', () => {
   it('durasi tiap gerakan', () => {
     expect(motion.duration).toEqual({
       press: 120,
-      release: 180,
+      release: 420,
+      sapuMasuk: 140,
+      sapuKeluar: 240,
       enter: 380,
       exit: 260,
       shift: 300,
@@ -104,8 +106,14 @@ describe('token gerak', () => {
   });
 
   it('skala ditekan, jarak goyang, dan panjang jendela awal', () => {
-    expect(motion.pressScale).toBe(0.97);
+    expect(motion.pressScale).toBe(0.95);
+    expect(motion.pressDrop).toBe(1);
     expect(motion.shakeDistance).toBe(6);
     expect(motion.initialWindow).toBe(500);
+  });
+
+  it('warna tekan baru ada di kedua tema', () => {
+    expect(themes.gelap.pressShade).toBe('#00000026');
+    expect(themes.terang.pressShade).toBe('#00000026');
   });
 });

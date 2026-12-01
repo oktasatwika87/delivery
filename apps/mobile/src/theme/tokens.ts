@@ -56,6 +56,7 @@ const gelap = {
   edgeHighlight: '#F2F3F71C',
   action: '#FE8500',
   actionPressed: '#EA7A00',
+  pressShade: '#00000026',
   onAction: '#21232E',
   actionDisabled: '#2B2E3B',
   onActionDisabled: '#9499AC',
@@ -122,6 +123,7 @@ const terang: ThemeColors = {
   edgeHighlight: '#21232E0F',
   action: '#105BFF',
   actionPressed: '#0F54EB',
+  pressShade: '#00000026',
   onAction: '#FFFFFF',
   actionDisabled: '#EEF0F4',
   onActionDisabled: '#646A7D',
@@ -245,7 +247,9 @@ export type FontFamilyName = (typeof fontFamily)[keyof typeof fontFamily];
 export const motion = {
   duration: {
     press: 120,
-    release: 180,
+    release: 420,
+    sapuMasuk: 140,
+    sapuKeluar: 240,
     enter: 380,
     exit: 260,
     shift: 300,
@@ -270,7 +274,8 @@ export const motion = {
     exit: [0.64, 0, 0.78, 0],
     motor: [0.45, 0, 0.2, 1],
   },
-  pressScale: 0.97,
+  pressScale: 0.95,
+  pressDrop: 1,
   shakeDistance: 6,
   initialWindow: 500,
 } as const;

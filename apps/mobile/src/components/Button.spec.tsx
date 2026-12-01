@@ -273,4 +273,109 @@ describe('Button', () => {
     const gaya = StyleSheet.flatten(pohon.getByTestId('judul-tombol').props.style);
     expect(gaya.opacity).toBe(0);
   });
+
+  it('sapu belum tampil sebelum lebar tombol diketahui', () => {
+    const { queryByTestId } = render(
+      <Button title="Simpan" onPress={() => {}} testID="tombol" />,
+    );
+
+    expect(queryByTestId('sapu-tombol', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('sapu tampil setelah tombol diukur', () => {
+    const { getByTestId } = render(
+      <Button title="Simpan" onPress={() => {}} testID="tombol" />,
+    );
+
+    fireEvent(getByTestId('tombol'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 200, height: 48 } },
+    });
+
+    expect(getByTestId('sapu-tombol', { includeHiddenElements: true })).toBeTruthy();
+  });
+
+  it('sapu disembunyikan dari pembaca layar dan tidak menangkap sentuhan', () => {
+    const { getByTestId } = render(
+      <Button title="Simpan" onPress={() => {}} testID="tombol" />,
+    );
+
+    fireEvent(getByTestId('tombol'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 200, height: 48 } },
+    });
+
+    const sapu = getByTestId('sapu-tombol', { includeHiddenElements: true });
+    expect(sapu.props.pointerEvents).toBe('none');
+    expect(sapu.props.accessibilityElementsHidden).toBe(true);
+    expect(sapu.props.importantForAccessibility).toBe('no-hide-descendants');
+  });
+
+  it('sapu digambar di bawah judul tombol', () => {
+    const { getByTestId } = render(
+      <Button title="Simpan" onPress={() => {}} testID="tombol" />,
+    );
+
+    fireEvent(getByTestId('tombol'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 200, height: 48 } },
+    });
+
+    const anak = getByTestId('tombol').props.children as React.ReactElement[];
+    expect(anak[0].props.testID).toBe('sapu-tombol');
+  });
+
+  it('warna sapu tombol utama memakai warna aksi ditekan', () => {
+    const { getByTestId } = render(
+      <Button title="Simpan" onPress={() => {}} testID="tombol" />,
+    );
+
+    fireEvent(getByTestId('tombol'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 200, height: 48 } },
+    });
+
+    const gaya = StyleSheet.flatten(getByTestId('sapu-tombol', { includeHiddenElements: true }).props.style);
+    expect(gaya.backgroundColor).toBe(themes.gelap.actionPressed);
+  });
+
+  it('warna sapu tombol isi galat memakai warna tekan', () => {
+    const { getByTestId } = render(
+      <Button
+        title="Hapus"
+        onPress={() => {}}
+        variant="dangerFill"
+        testID="tombol"
+      />,
+    );
+
+    fireEvent(getByTestId('tombol'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 200, height: 48 } },
+    });
+
+    const gaya = StyleSheet.flatten(getByTestId('sapu-tombol', { includeHiddenElements: true }).props.style);
+    expect(gaya.backgroundColor).toBe(themes.gelap.pressShade);
+  });
+
+  it('warna sapu tombol kedua memakai warna netral', () => {
+    const { getByTestId } = render(
+      <Button
+        title="Simpan"
+        onPress={() => {}}
+        variant="secondary"
+        testID="tombol"
+      />,
+    );
+
+    fireEvent(getByTestId('tombol'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 200, height: 48 } },
+    });
+
+    const gaya = StyleSheet.flatten(getByTestId('sapu-tombol', { includeHiddenElements: true }).props.style);
+    expect(gaya.backgroundColor).toBe(themes.gelap.fillNeutral);
+  });
+
+  it('tombol tidak pakai riak android dan tidak berganti warna saat ditekan', () => {
+    const { getByTestId } = render(
+      <Button title="Simpan" onPress={() => {}} testID="tombol" />,
+    );
+
+    expect(getByTestId('tombol').props.android_ripple).toBeUndefined();
+  });
 });
