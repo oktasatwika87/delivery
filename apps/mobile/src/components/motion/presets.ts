@@ -88,6 +88,57 @@ export function deretTitik(
   return withSequence(...bagian);
 }
 
+/**
+ * Titik waktu angguk ikon motor di rute.
+ *
+ * Angsudutnya dalam derajat, jadi ikon motor miring ke depan lalu kembali
+ * tegak.
+ */
+export const ANGGUK_IKON: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 40, nilai: 9 },
+  { persen: 72, nilai: -3 },
+  { persen: 100, nilai: 0 },
+];
+
+/**
+ * Titik waktu angguk gambar pengendara.
+ *
+ * Sudutnya dalam derajat, dan positif berarti condong ke depan.
+ */
+export const ANGGUK_RIDER: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 40, nilai: 4 },
+  { persen: 72, nilai: -1.5 },
+  { persen: 100, nilai: 0 },
+];
+
+/**
+ * Titik waktu goyang ke atas.
+ *
+ * Nilainya dalam dp, dan negatif berarti naik.
+ */
+export const GOYANG_NAIK: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 25, nilai: -1.5 },
+  { persen: 50, nilai: 0 },
+  { persen: 75, nilai: -1 },
+  { persen: 100, nilai: 0 },
+];
+
+/**
+ * Titik waktu goyang miring.
+ *
+ * Sudutnya dalam derajat.
+ */
+export const GOYANG_SUDUT: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 25, nilai: -2 },
+  { persen: 50, nilai: 0 },
+  { persen: 75, nilai: 1.5 },
+  { persen: 100, nilai: 0 },
+];
+
 /** Masuk dari bawah: opacity naik sambil naik 25 dp ke posisi akhir. */
 export function enterFromBelow(delay = 0) {
   return FadeInDown.duration(motion.duration.enter)

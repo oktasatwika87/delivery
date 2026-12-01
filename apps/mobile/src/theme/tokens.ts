@@ -267,6 +267,11 @@ export const motion = {
     lambai: 2400,
     anggukBadan: 600,
     ayunHelm: 1000,
+    angguk: 380,
+    goyang: 900,
+    lembarNaik: 420,
+    cincin: 520,
+    pinJatuh: 460,
   },
   stagger: {
     enter: 50,
@@ -286,6 +291,8 @@ export const motion = {
   pressDrop: 1,
   shakeDistance: 6,
   initialWindow: 500,
+  /** Jarak lembar status saat naik dari bawah, dalam dp. */
+  jarakLembarNaik: 56,
 } as const;
 
 /**

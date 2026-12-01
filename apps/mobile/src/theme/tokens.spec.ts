@@ -97,7 +97,16 @@ describe('token gerak', () => {
       lambai: 2400,
       anggukBadan: 600,
       ayunHelm: 1000,
+      angguk: 380,
+      goyang: 900,
+      lembarNaik: 420,
+      cincin: 520,
+      pinJatuh: 460,
     });
+  });
+
+  it('jarak lembar saat naik', () => {
+    expect(motion.jarakLembarNaik).toBe(56);
   });
 
   it('jeda antarbaris dan batas jeda', () => {
