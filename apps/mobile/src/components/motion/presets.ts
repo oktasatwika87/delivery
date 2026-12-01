@@ -33,6 +33,8 @@ export const exitEasing = Easing.bezier(...motion.curve.exit);
 export const motorEasing = Easing.bezier(...motion.curve.motor);
 /** Kurva pantul: sedikit lewat target, lalu diam. */
 export const pantulEasing = Easing.bezier(...motion.curve.pantul);
+/** Kurva bolak balik: pelan di awal dan di akhir, cepat di tengah. */
+export const bolakBalikEasing = Easing.bezier(...motion.curve.bolakBalik);
 
 /**
  * Konfigurasi gerak yang dipakai semua animasi.

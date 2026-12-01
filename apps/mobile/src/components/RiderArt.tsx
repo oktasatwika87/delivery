@@ -70,7 +70,7 @@ const PIVOT_TANGAN = { x: 90, y: 12 };
 /** Sisi kotak gambar lengan dalam satuan viewBox. */
 const SISI_LENGAN = 40;
 /** Sudut lengan saat lengan sudah turun sepenuhnya. */
-const SUDUT_LENGAN_TURUN = 50;
+export const SUDUT_LENGAN_TURUN = 50;
 /** Titik condong gambar, yaitu di bawah roda depan. */
 const PIVOT_CONDONG = { x: 124, y: 88 };
 
