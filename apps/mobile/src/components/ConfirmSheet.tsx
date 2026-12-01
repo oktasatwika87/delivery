@@ -16,6 +16,7 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import Animated, {
+  cancelAnimation,
   runOnJS,
   useAnimatedStyle,
   useReducedMotion,
@@ -27,7 +28,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from './Button';
 import { RiderArt, UKURAN_RIDER } from './RiderArt';
-import { exitEasing, standardEasing } from './motion/presets';
+import { ANGGUK_RIDER, deretTitik, exitEasing, standardEasing } from './motion/presets';
 import { useTheme } from '../theme/ThemeProvider';
 import { elevation, motion, radius, space, type } from '../theme/tokens';
 
@@ -117,6 +118,8 @@ export function ConfirmSheet({
   const geser = useSharedValue(0);
   const arah = useSharedValue(1);
   const opasitasLembar = useSharedValue(0);
+  /** Condong gambar orang, jadi orangnya mengangguk saat motor berhenti. */
+  const condong = useSharedValue(0);
 
   const [terpasang, setTerpasang] = useState(visible);
   const [lebarLembar, setLebarLembar] = useState(0);
@@ -139,6 +142,10 @@ export function ConfirmSheet({
   /** Keluar karena Tidak: motor berbalik lalu jalan ke kiri. */
   const keluarTidak = useCallback(() => {
     sedangKeluar.current = true;
+
+    // Orangnya mengangguk, jadi condongnya dibatalkan dan dikembalikan tegak.
+    cancelAnimation(condong);
+    condong.value = 0;
 
     if (kurangiGerak) {
       lepas();
@@ -173,12 +180,16 @@ export function ConfirmSheet({
         },
       ),
     );
-  }, [arah, geser, latar, naik, tinggiLembar, lepas, kurangiGerak]);
+  }, [arah, geser, latar, naik, tinggiLembar, lepas, kurangiGerak, condong]);
 
   /** Keluar karena Ya: motor jalan ke kanan sampai keluar dari tepi lembar. */
   const keluarYa = useCallback(() => {
     if (sedangKeluar.current) return;
     sedangKeluar.current = true;
+
+    // Orangnya mengangguk, jadi condongnya dibatalkan dan dikembalikan tegak.
+    cancelAnimation(condong);
+    condong.value = 0;
 
     if (kurangiGerak) {
       lepas();
@@ -210,7 +221,7 @@ export function ConfirmSheet({
         },
       ),
     );
-  }, [geser, latar, naik, lebarLembar, tinggiLembar, lepas, kurangiGerak, onMulaiKeluar]);
+  }, [geser, latar, naik, lebarLembar, tinggiLembar, lepas, kurangiGerak, onMulaiKeluar, condong]);
 
   /**
    * Membuka lembar: latar pudar masuk, lembar naik, motor menghadap kanan lalu
@@ -226,6 +237,7 @@ export function ConfirmSheet({
       naik.value = 0;
       geser.value = 0;
       arah.value = 1;
+      condong.value = 0;
       return;
     }
     latar.value = withTiming(1, {
@@ -247,7 +259,12 @@ export function ConfirmSheet({
         easing: standardEasing,
       }),
     );
-  }, [arah, geser, latar, naik, kurangiGerak]);
+    // Orangnya mengangguk begitu motornya berhenti di tempatnya.
+    condong.value = withDelay(
+      JEDA_MASUK_GESER + DURASI_MASUK_GESER,
+      deretTitik(ANGGUK_RIDER, motion.duration.angguk, standardEasing),
+    );
+  }, [arah, geser, latar, naik, kurangiGerak, condong]);
 
   const pilihYa = useCallback(() => {
     if (sudahPilih.current || sedangKeluar.current) return;
@@ -400,7 +417,7 @@ export function ConfirmSheet({
               ]}
             />
             <View style={styles.gambar}>
-              <RiderArt geser={geser} arah={arah} />
+              <RiderArt geser={geser} arah={arah} condong={condong} />
             </View>
           </View>
           <Text

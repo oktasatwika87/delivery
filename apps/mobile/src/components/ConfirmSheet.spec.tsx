@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from './Button';
 import { ConfirmSheet } from './ConfirmSheet';
+import { RiderArt } from './RiderArt';
 import { exitEasing, standardEasing } from './motion/presets';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { elevation, themes } from '../theme/tokens';
@@ -538,7 +539,9 @@ describe('ConfirmSheet', () => {
       pohon.getByTestId('gambar-motor', { includeHiddenElements: true }).props
         .style,
     );
-    expect(motor.transform).toEqual([{ translateX: 0 }, { scaleX: 1 }]);
+    expect(motor.transform[0]).toEqual({ translateX: 0 });
+    expect(motor.transform).toContainEqual({ rotate: '0deg' });
+    expect(motor.transform).toContainEqual({ scaleX: 1 });
 
     const durasi = timing.mock.calls.map((panggilan) => panggilan[1]?.duration);
     expect(durasi).not.toContain(180);
@@ -784,7 +787,9 @@ describe('ConfirmSheet', () => {
       pohon.getByTestId('gambar-motor', { includeHiddenElements: true }).props
         .style,
     );
-    expect(motor.transform).toEqual([{ translateX: 0 }, { scaleX: 1 }]);
+    expect(motor.transform[0]).toEqual({ translateX: 0 });
+    expect(motor.transform).toContainEqual({ rotate: '0deg' });
+    expect(motor.transform).toContainEqual({ scaleX: 1 });
 
     expect(timing).toHaveBeenCalledWith(1, {
       duration: 180,
@@ -934,5 +939,42 @@ describe('ConfirmSheet', () => {
       easing: exitEasing,
     });
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('orang di lembar mengangguk setelah motornya berhenti', () => {
+    const timing = jest.spyOn(reanimated, 'withTiming');
+    const tunda = jest.spyOn(reanimated, 'withDelay');
+    const pohon = render(lembar());
+
+    ukur(pohon);
+
+    expect(timing).toHaveBeenCalledWith(4, {
+      duration: 152,
+      easing: standardEasing,
+    });
+    expect(timing).toHaveBeenCalledWith(-1.5, {
+      duration: 121.6,
+      easing: standardEasing,
+    });
+    expect(tunda).toHaveBeenCalledWith(510, expect.anything());
+  });
+
+  it('dengan kurangi gerakan orang di lembar tidak mengangguk', () => {
+    jest.spyOn(reanimated, 'useReducedMotion').mockReturnValue(true);
+    const timing = jest.spyOn(reanimated, 'withTiming');
+    const pohon = render(lembar());
+
+    ukur(pohon);
+
+    expect(timing).not.toHaveBeenCalledWith(4, expect.anything());
+    expect(timing).not.toHaveBeenCalledWith(-1.5, expect.anything());
+  });
+
+  it('gambar orang menerima nilai condong', () => {
+    const pohon = render(lembar());
+
+    const gambar = pohon.UNSAFE_getByType(RiderArt);
+    expect(gambar.props.condong).toBeDefined();
+    expect(gambar.props.condong?.value).toBe(0);
   });
 });
