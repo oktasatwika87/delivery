@@ -120,6 +120,8 @@ export interface MotorBilahProps {
   gulir: SharedValue<number>;
   /** Posisi rute di dalam isi gulir. */
   ruteY: SharedValue<number>;
+  /** Jarak gulir sampai keadaan ciut, dipakai menghitung garis. */
+  ciut: SharedValue<number>;
   /** Lebar area gulir. */
   lebar: number;
   /** Langkah order sekarang. */
@@ -136,6 +138,7 @@ export function MotorBilah({
   keadaan,
   gulir,
   ruteY,
+  ciut,
   lebar,
   langkah,
 }: MotorBilahProps): React.JSX.Element {
@@ -145,7 +148,7 @@ export function MotorBilah({
   const gaya = useAnimatedStyle(
     () => {
       'worklet';
-      const nilai = nilaiGulir(gulir.value, kurangiGerak);
+      const nilai = nilaiGulir(gulir.value, kurangiGerak, ruteY.value, ciut.value);
       const fraksi = fraksiLangkah(langkah) ?? 0;
       const rute = {
         x: keadaan.value.x,

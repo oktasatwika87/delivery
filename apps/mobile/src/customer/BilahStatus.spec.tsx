@@ -11,6 +11,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { useSharedValue } from 'react-native-reanimated';
 
 import { GarisBilah, MotorBilah } from './BilahStatus';
+import { JARAK_CIUT } from './gerakGulir';
 import type { KeadaanMotor, LangkahRute } from '../components/TrackRoute';
 
 /** Garis bilah dengan nilai garis yang sudah ditentukan. */
@@ -42,21 +43,25 @@ function MotorDenganNilai({
   ruteY,
   lebar,
   langkah,
+  ciut = JARAK_CIUT,
 }: {
   keadaan: KeadaanMotor;
   gulir: number;
   ruteY: number;
   lebar: number;
   langkah: LangkahRute;
+  ciut?: number;
 }): React.JSX.Element {
   const nilaiKeadaan = useSharedValue(keadaan);
   const nilaiGulir = useSharedValue(gulir);
   const nilaiRuteY = useSharedValue(ruteY);
+  const nilaiCiut = useSharedValue(ciut);
   return (
     <MotorBilah
       keadaan={nilaiKeadaan}
       gulir={nilaiGulir}
       ruteY={nilaiRuteY}
+      ciut={nilaiCiut}
       lebar={lebar}
       langkah={langkah}
     />

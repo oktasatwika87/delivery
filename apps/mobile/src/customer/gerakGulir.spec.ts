@@ -15,6 +15,11 @@ import {
   Y_BILAH,
 } from './gerakGulir';
 
+/** Posisi rute di dalam isi gulir, dipakai tes garis. */
+const RUTE_Y = 180;
+/** Jarak gulir sampai keadaan ciut, dipakai tes garis. */
+const CIUT = 330;
+
 describe('gerak guiir', () => {
   it('nilai dijepit ke rentang nol sampai satu', () => {
     expect(jepit(-2)).toBe(0);
@@ -44,42 +49,57 @@ describe('gerak guiir', () => {
     expect(nilaiGulir(110, false).judulOpasitas).toBe(0);
   });
 
-  it('garis tumbuh di tengah jalan', () => {
-    expect(nilaiGulir(150, false).garis).toBe(0.5);
+  it('garis nol saat digulir sama dengan posisi rute', () => {
+    expect(nilaiGulir(RUTE_Y, false, RUTE_Y, CIUT).garis).toBe(0);
   });
 
-  it('garis penuh saat digulir paling jauh', () => {
-    const nilai = nilaiGulir(200, false);
+  it('garis tumbuh di tengah jalan antara rute dan titik ciut', () => {
+    expect(nilaiGulir(255, false, RUTE_Y, CIUT).garis).toBe(0.5);
+  });
+
+  it('garis penuh saat digulir sampai titik ciut', () => {
+    const nilai = nilaiGulir(CIUT, false, RUTE_Y, CIUT);
     expect(nilai.garis).toBe(1);
     const posisi = posisiMotorBilah({ x: 10, y: 20 }, { x: 100, y: 5 }, nilai.garis, false);
     expect(posisi.skala).toBeCloseTo(2 / 3, 5);
   });
 
-  it('jarak ciut sama dengan ambang garis plus jarak garis', () => {
+  it('jarak ciut awal dua ratus', () => {
     expect(JARAK_CIUT).toBe(200);
   });
 
-  it('di jarak ciut badge, garis, dan judul lama sudah penuh', () => {
-    const nilai = nilaiGulir(JARAK_CIUT, false);
+  it('di titik ciut badge, garis, dan judul lama sudah penuh', () => {
+    const nilai = nilaiGulir(CIUT, false, RUTE_Y, CIUT);
     expect(nilai.pil).toBe(1);
     expect(nilai.garis).toBe(1);
     expect(nilai.judulOpasitas).toBe(0);
+  });
+
+  it('pil tidak ikut berubah oleh posisi rute dan titik ciut', () => {
+    expect(nilaiGulir(95, false, RUTE_Y, CIUT).pil).toBe(0.5);
   });
 
   it('judul lama tidak digeser ke atas sebelum digulir', () => {
     expect(nilaiGulir(-20, false).judulGeser).toBe(0);
   });
 
-  it('dengan kurangi gerakan garis langsung penuh setelah ambang', () => {
-    expect(nilaiGulir(119, true).garis).toBe(0);
-    expect(nilaiGulir(121, true).garis).toBe(1);
+  it('dengan kurangi gerakan garis langsung penuh setelah rute lewat', () => {
+    expect(nilaiGulir(179, true, RUTE_Y, CIUT).garis).toBe(0);
+    expect(nilaiGulir(181, true, RUTE_Y, CIUT).garis).toBe(1);
   });
 
   it('dengan kurangi gerakan judul lama tetap di tempat dan motor ikut garis', () => {
-    const nilai = nilaiGulir(200, true);
+    const nilai = nilaiGulir(CIUT, true, RUTE_Y, CIUT);
     expect(nilai.judulGeser).toBe(0);
     expect(nilai.judulOpasitas).toBe(1);
     expect(nilai.motorBilah).toBe(1);
+  });
+
+  it('titik ciut sama dengan rute tidak menghasilkan angka aneh', () => {
+    [RUTE_Y, RUTE_Y + 1, CIUT].forEach((jarak) => {
+      const garis = nilaiGulir(jarak, false, RUTE_Y, RUTE_Y).garis;
+      expect(Number.isFinite(garis)).toBe(true);
+    });
   });
 
   it('fraksi langkah dihitung dari empat langkah', () => {

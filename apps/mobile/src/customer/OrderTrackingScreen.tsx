@@ -256,6 +256,8 @@ interface GerakGulir {
   keadaanMotor: SharedValue<KeadaanMotor>;
   /** Posisi rute di dalam isi gulir. */
   ruteY: SharedValue<number>;
+  /** Jarak gulir sampai keadaan ciut, diukur dari tinggi lembar status. */
+  ciut: SharedValue<number>;
 }
 
 export interface OrderTrackingScreenProps {
@@ -442,7 +444,9 @@ function IsiKepala({
    * Nilainya dipakai bagian status untuk geser dan memudar, jadi rute dan
    * label langkah tetap diam.
    */
-  const nilaiKepala = useDerivedValue(() => nilaiGulir(gerak.gulir.value, kurangiGerak));
+  const nilaiKepala = useDerivedValue(() =>
+    nilaiGulir(gerak.gulir.value, kurangiGerak, gerak.ruteY.value, gerak.ciut.value),
+  );
 
   const gayaParalaks = useAnimatedStyle(() => ({
     opacity: nilaiKepala.value.judulOpasitas,
@@ -1074,6 +1078,10 @@ interface IsiOrderProps {
   gerak: GerakGulir;
   /** Penukur posisi rute di dalam isi gulir. */
   ukurRute: (peristiwa: LayoutChangeEvent) => void;
+  /** Penukur tinggi lembar status, dipakai mencari titik ciut. */
+  ukurLembar: (peristiwa: LayoutChangeEvent) => void;
+  /** Jarak gulir sampai keadaan ciut, dipakai titik jepit dan tinggi isi. */
+  jarakCiut: number;
 }
 
 function IsiOrder({
@@ -1089,6 +1097,8 @@ function IsiOrder({
   appAktif,
   gerak,
   ukurRute,
+  ukurLembar,
+  jarakCiut,
 }: IsiOrderProps): React.JSX.Element {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -1182,7 +1192,7 @@ function IsiOrder({
   const onGulir = useAnimatedScrollHandler((peristiwa) => {
     'worklet';
     const jarak = peristiwa.contentOffset.y;
-    const nilai = nilaiGulir(jarak, kurangiGerak);
+    const nilai = nilaiGulir(jarak, kurangiGerak, gerak.ruteY.value, gerak.ciut.value);
     gerak.gulir.value = jarak;
     gerak.pil.value = nilai.pil;
     gerak.garis.value = nilai.garis;
@@ -1208,12 +1218,12 @@ function IsiOrder({
       onScroll={onGulir}
       onLayout={ukurGulir}
       scrollEventThrottle={16}
-      snapToOffsets={[0, JARAK_CIUT]}
+      snapToOffsets={[0, jarakCiut]}
       snapToEnd={false}
       style={[styles.gulir, { backgroundColor: colors.header }]}
       contentContainerStyle={[
         styles.konten,
-        tinggiGulir === null ? null : { minHeight: tinggiGulir + JARAK_CIUT },
+        tinggiGulir === null ? null : { minHeight: tinggiGulir + jarakCiut },
       ]}
     >
       <View
@@ -1230,6 +1240,7 @@ function IsiOrder({
       />
       <Animated.View
         testID="lembar-status"
+        onLayout={ukurLembar}
         layout={dalamJendela ? undefined : GESER_TINGGI}
         style={[
           styles.lembar,
@@ -1372,11 +1383,15 @@ export function OrderTrackingScreen({
   });
   /** Posisi rute di dalam isi gulir. */
   const ruteY = useSharedValue(0);
+  /** Jarak gulir sampai keadaan ciut, dipakai garis bilah. */
+  const ciut = useSharedValue(JARAK_CIUT);
+  /** Jarak ciut yang dipakai titik jepit gulir dan tinggi isi gulir. */
+  const [jarakCiut, setJarakCiut] = useState(JARAK_CIUT);
 
   /** Nilai bersama yang dipakai bar app, kepala, dan badge motor. */
   const gerak = useMemo<GerakGulir>(
-    () => ({ gulir, pil, garis, opasitasMotor, keadaanMotor, ruteY }),
-    [gulir, pil, garis, opasitasMotor, keadaanMotor, ruteY],
+    () => ({ gulir, pil, garis, opasitasMotor, keadaanMotor, ruteY, ciut }),
+    [gulir, pil, garis, opasitasMotor, keadaanMotor, ruteY, ciut],
   );
 
   /** Lebar area gulir, dipakai badge motor di bilah. */
@@ -1394,6 +1409,24 @@ export function OrderTrackingScreen({
       ruteY.value = peristiwa.nativeEvent.layout.y;
     },
     [ruteY],
+  );
+
+  /**
+   * Mencatat tinggi lembar status di dalam isi gulir.
+   *
+   * Jarak ini jadi titik ciut, jadi garis bilah penuh tepat waktu lembar
+   * sudah menempel di bawah bar app.
+   */
+  const ukurLembar = useCallback(
+    (peristiwa: LayoutChangeEvent) => {
+      const y = peristiwa.nativeEvent.layout.y;
+      // Posisi yang belum berarti tidak dipakai, jadi titik jepitnya tetap
+      // di tempat yang sudah benar.
+      if (y <= 0) return;
+      ciut.value = y;
+      setJarakCiut((sebelumnya) => (sebelumnya === y ? sebelumnya : y));
+    },
+    [ciut],
   );
 
   const [lembarCari, setLembarCari] = useState(false);
@@ -1563,12 +1596,15 @@ export function OrderTrackingScreen({
               appAktif={appAktif}
               gerak={gerak}
               ukurRute={ukurRute}
+              ukurLembar={ukurLembar}
+              jarakCiut={jarakCiut}
             />
             {viewTampil.langkah !== null && viewTampil.langkah >= 2 ? (
               <MotorBilah
                 keadaan={keadaanMotor}
                 gulir={gulir}
                 ruteY={ruteY}
+                ciut={ciut}
                 lebar={lebarGulir}
                 langkah={viewTampil.langkah}
               />

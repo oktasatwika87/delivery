@@ -10,18 +10,12 @@
 const AMBANG_PIL = 70;
 /** Jarak gulir yang dipakai badge judul, dari ambang sampai penuh. */
 const JARAK_PIL = 50;
-/** Gulir sebelum garis bilah mulai tumbuh. */
-const AMBANG_GARIS = 100;
-/** Jarak gulir yang dipakai garis, dari ambang sampai penuh. */
-const JARAK_GARIS = 100;
 /** Gulir sebelum judul lama mulai pudar. */
 const AMBANG_JUDUL = 110;
 /** Pengali jarak geser judul lama. */
 const PENGALI_JUDUL = 0.45;
 /** Gulir sebelum badge motor mulai tampil. */
 const AMBANG_MOTOR = 0.5;
-/** Gulir saat gerakan dikurangi, dari sana garis langsung penuh. */
-const AMBANG_GARIS_KURANGI = 120;
 /** Pengali susut badge motor, jadi makin kecil saat garis penuh. */
 const SUSUT_MOTOR = 1 / 3;
 /** Skala badge motor saat gerakan dikurangi. */
@@ -38,9 +32,18 @@ export const Y_BILAH = -3.5;
  * Jarak gulir sampai keadaan ciut, waktu garis bilah jadi penuh.
  *
  * Keadaan ini dipakai sebagai titik jepit gulir, jadi harus selalu bisa
- * dicapai walau isinya pendek.
+ * dicapai walau isinya pendek. Nilainya cuma dipakai sebelum tinggi lembar
+ * status terukur.
  */
-export const JARAK_CIUT = AMBANG_GARIS + JARAK_GARIS;
+export const JARAK_CIUT = 200;
+
+/**
+ * Posisi rute yang dipakai garis, sebelum posisi rute terukur.
+ *
+ * Angkanya sama dengan ambang garis yang dipakai sebelumnya, jadi garisnya
+ * tumbuh sama seperti sebelum posisi rute diketahui.
+ */
+export const RUTE_AWAL = 100;
 
 /** Nilai yang dipakai layar dari satu keadaan gulir. */
 export interface NilaiGulir {
@@ -81,13 +84,24 @@ export function halus(v: number): number {
 /**
  * Keadaan layar dari satu nilai gulir.
  *
+ * Garisnya tumbuh dari posisi rute sampai titik ciut, jadi motor di bar app
+ * pindah ke garis bar app tepat waktu rute masuk ke bawah bar app.
+ *
  * Kalau gerakan dikurangi, garis langsung penuh begitu digulir jauh dan
  * judul lama tetap di tempatnya.
  */
-export function nilaiGulir(s: number, kurangiGerak: boolean): NilaiGulir {
+export function nilaiGulir(
+  s: number,
+  kurangiGerak: boolean,
+  ruteY: number = RUTE_AWAL,
+  ciut: number = JARAK_CIUT,
+): NilaiGulir {
   'worklet';
+  // Sebelum posisi rute terukur, dipakai angka bawaan, supaya garisnya
+  // tumbuh sama seperti sebelumnya.
+  const rute = ruteY > 0 ? ruteY : RUTE_AWAL;
   if (kurangiGerak) {
-    const garis = s > AMBANG_GARIS_KURANGI ? 1 : 0;
+    const garis = s > rute ? 1 : 0;
     return {
       pil: garis,
       garis,
@@ -98,7 +112,7 @@ export function nilaiGulir(s: number, kurangiGerak: boolean): NilaiGulir {
   }
   return {
     pil: jepit((s - AMBANG_PIL) / JARAK_PIL),
-    garis: halus(jepit((s - AMBANG_GARIS) / JARAK_GARIS)),
+    garis: halus(jepit((s - rute) / Math.max(1, ciut - rute))),
     judulGeser: Math.max(0, s) * PENGALI_JUDUL,
     judulOpasitas: 1 - jepit(s / AMBANG_JUDUL),
     motorBilah: s > AMBANG_MOTOR ? 1 : 0,

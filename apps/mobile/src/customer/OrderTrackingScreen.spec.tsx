@@ -2415,6 +2415,39 @@ describe('kepala status ikut digulir', () => {
     expect(sesudah?.minHeight).toBe(900);
   });
 
+  it('titik jepit dan ruang isi ikut tinggi lembar status yang terukur', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    await act(async () => {
+      fireEvent(screen.getByTestId('gulir-layar'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 700 } },
+      });
+    });
+    await act(async () => {
+      fireEvent(screen.getByTestId('lembar-status'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 330, width: 360, height: 500 } },
+      });
+    });
+
+    const gulir = screen.getByTestId('gulir-layar');
+    expect(gulir.props.snapToOffsets).toEqual([0, 330]);
+    const gaya = StyleSheet.flatten(gulir.props.contentContainerStyle);
+    expect(gaya?.minHeight).toBe(1030);
+  });
+
+  it('ukuran lembar yang belum berarti tidak mengubah titik jepit', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    await act(async () => {
+      fireEvent(screen.getByTestId('lembar-status'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 500 } },
+      });
+    });
+
+    const gulir = screen.getByTestId('gulir-layar');
+    expect(gulir.props.snapToOffsets).toEqual([0, 200]);
+  });
+
   it('lembar status tetap bisa bertambah ruang', async () => {
     await tampilkan({ status: 'ASSIGNED' });
 
