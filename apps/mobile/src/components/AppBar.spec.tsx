@@ -10,7 +10,7 @@ import { StyleSheet, Text } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 import { useSharedValue } from 'react-native-reanimated';
 
-import { AppBar, MainHeader } from './AppBar';
+import { AppBar, jepit, MainHeader } from './AppBar';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { themes } from '../theme/tokens';
 
@@ -161,6 +161,10 @@ describe('AppBar', () => {
       const isiMuncul = kasus.isi > 0;
       expect(judulMuncul && isiMuncul).toBe(false);
     });
+  });
+
+  it('fungsi yang dipanggil di UI thread ditandai worklet', () => {
+    expect(jepit.toString()).toMatch(/['"]worklet['"]/);
   });
 
   it('bawah terpasang di dalam bar', () => {

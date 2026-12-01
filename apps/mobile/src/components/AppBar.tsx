@@ -21,8 +21,13 @@ import { radius, size, space, stroke, type } from '../theme/tokens';
 
 const TINGGI_LOGO = 43;
 
-/** Nilai opasitas dibatasi ke rentang nol sampai satu. */
-function jepit(v: number): number {
+/**
+ * Nilai opasitas dibatasi ke rentang nol sampai satu.
+ *
+ * Dipanggil dari gaya yang jalan di UI thread, jadi harus ditandai worklet.
+ */
+export function jepit(v: number): number {
+  'worklet';
   return Math.min(1, Math.max(0, v));
 }
 
