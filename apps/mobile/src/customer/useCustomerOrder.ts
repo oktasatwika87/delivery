@@ -68,6 +68,8 @@ export interface CustomerOrder {
   asalPerubahan: AsalPerubahan;
   memintaDriverLain: boolean;
   mintaDriverLain: () => Promise<HasilCariDriverLain | null>;
+  /** True kalau aplikasi sedang di depan, bukan di latar. */
+  appAktif: boolean;
 }
 
 export function useCustomerOrder(orderId: string, terlihat: boolean): CustomerOrder {
@@ -500,5 +502,6 @@ export function useCustomerOrder(orderId: string, terlihat: boolean): CustomerOr
     asalPerubahan: tampil?.asal ?? 'awal',
     memintaDriverLain,
     mintaDriverLain,
+    appAktif,
   };
 }

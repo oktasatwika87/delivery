@@ -236,9 +236,12 @@ function IsiGalat({ onCobaLagi }: { onCobaLagi: () => void }): React.JSX.Element
 function KepalaStatus({
   order,
   view,
+  goyang,
 }: {
   order: Order;
   view: CustomerTrackView;
+  /** True kalau motor di rute harus goyang. */
+  goyang: boolean;
 }): React.JSX.Element {
   const { colors } = useTheme();
   const [idGradasi] = useState(() => `gradasi-kepala-${hitunganGradasi++}`);
@@ -277,7 +280,7 @@ function KepalaStatus({
         </Svg>
       ) : null}
       <ThemeProvider name="gelap">
-        <IsiKepala order={order} view={view} />
+        <IsiKepala order={order} view={view} goyang={goyang} />
       </ThemeProvider>
     </View>
   );
@@ -334,9 +337,12 @@ function JudulLama({ judul, nomor, selesai }: JudulLamaProps): React.JSX.Element
 function IsiKepala({
   order,
   view,
+  goyang,
 }: {
   order: Order;
   view: CustomerTrackView;
+  /** True kalau motor di rute harus goyang. */
+  goyang: boolean;
 }): React.JSX.Element {
   const { colors } = useTheme();
   const dalamJendela = useInitialWindow();
@@ -395,7 +401,7 @@ function IsiKepala({
         style={styles.rute}
         layout={dalamJendela ? undefined : GESER_TINGGI}
       >
-        <TrackRoute langkah={view.langkah} />
+        <TrackRoute langkah={view.langkah} goyang={goyang} />
       </Animated.View>
       <Animated.View
         testID="baris-label-langkah"
@@ -890,6 +896,10 @@ interface IsiOrderProps {
   onBukaCariDriverLain: () => void;
   /** True kalau permintaan driver lain sedang jalan. */
   memintaDriverLain: boolean;
+  /** True kalau layar sedang terlihat. */
+  terlihat: boolean;
+  /** True kalau aplikasi sedang di depan, bukan di latar. */
+  appAktif: boolean;
 }
 
 function IsiOrder({
@@ -901,10 +911,20 @@ function IsiOrder({
   onTutupHasilCari,
   onBukaCariDriverLain,
   memintaDriverLain,
+  terlihat,
+  appAktif,
 }: IsiOrderProps): React.JSX.Element {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const dalamJendela = useInitialWindow();
+
+  /**
+   * Motor goyang selama order dalam perjalanan.
+   *
+   * Goyang berhenti kalau layar tidak terlihat atau aplikasi di latar, jadi
+   * geraknya tidak berjalan tanpa yang melihat.
+   */
+  const goyang = terlihat && appAktif && view.langkah === 3;
 
   const aksiCariDriverLain: readonly [BannerAction] = [
     {
@@ -924,7 +944,7 @@ function IsiOrder({
         pointerEvents="none"
         style={[styles.pantulan, { backgroundColor: colors.header }]}
       />
-      <KepalaStatus order={order} view={view} />
+      <KepalaStatus order={order} view={view} goyang={goyang} />
       <Animated.View
         testID="lembar-status"
         layout={dalamJendela ? undefined : GESER_TINGGI}
@@ -1034,6 +1054,7 @@ export function OrderTrackingScreen({
     asalPerubahan,
     memintaDriverLain,
     mintaDriverLain,
+    appAktif,
   } = useCustomerOrder(orderId, terlihat);
   const statusJaringan = useNetworkStatus();
 
@@ -1176,6 +1197,8 @@ export function OrderTrackingScreen({
             onTutupHasilCari={tutupHasilCari}
             onBukaCariDriverLain={bukaLembarCari}
             memintaDriverLain={memintaDriverLain}
+            terlihat={terlihat}
+            appAktif={appAktif}
           />
         </InitialWindowProvider>
       ) : gagalMemuat ? (

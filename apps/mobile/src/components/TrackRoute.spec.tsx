@@ -21,6 +21,7 @@ import {
   opasitasCahaya,
   posisiMotor,
   skalaCahaya,
+  sudutIkonMotor,
   sudutMotor,
   titikPadaJarak,
   type LangkahRute,
@@ -72,8 +73,8 @@ const JEDA_DATANG = 150;
 /** Jeda masuknya motor, supaya selesai bersama garis progres. */
 const JEDA_MOTOR = 140;
 
-function rute(langkah: LangkahRute): React.JSX.Element {
-  return <TrackRoute langkah={langkah} />;
+function rute(langkah: LangkahRute, goyang = false): React.JSX.Element {
+  return <TrackRoute langkah={langkah} goyang={goyang} />;
 }
 
 function wadah(pohon: Pohon) {
@@ -631,7 +632,14 @@ describe('TrackRoute', () => {
   });
 
   it('fungsi yang dipanggil di UI thread ditandai worklet', () => {
-    const fungsi = [posisiMotor, sudutMotor, opasitasCahaya, skalaCahaya, titikPadaJarak];
+    const fungsi = [
+      posisiMotor,
+      sudutMotor,
+      sudutIkonMotor,
+      opasitasCahaya,
+      skalaCahaya,
+      titikPadaJarak,
+    ];
     fungsi.forEach((fn) => {
       expect(fn.toString()).toMatch(/['"]worklet['"]/);
     });
@@ -912,5 +920,70 @@ describe('TrackRoute', () => {
     const gaya = StyleSheet.flatten(ikon.props.style);
     const miring = bagianTransform(transformGaya(gaya), 'rotate');
     expect(miring?.rotate).toBe('0deg');
+  });
+
+  it('goyang di langkah tiga mengulang gerak naik dan miring', () => {
+    jest.restoreAllMocks();
+    const spyUlang = jest.spyOn(reanimated, 'withRepeat');
+
+    const pohon = render(rute(3, true));
+    ukur(pohon);
+
+    expect(spyUlang).toHaveBeenCalled();
+  });
+
+  it('tanpa goyang tidak ada gerak yang diulang', () => {
+    jest.restoreAllMocks();
+    const spyUlang = jest.spyOn(reanimated, 'withRepeat');
+
+    const pohon = render(rute(3, false));
+    ukur(pohon);
+
+    expect(spyUlang).not.toHaveBeenCalled();
+  });
+
+  it('jeda goyang 1500 milidetik saat goyang aktif sejak dipasang', () => {
+    jest.restoreAllMocks();
+    jest.spyOn(Date, 'now').mockReturnValue(1000);
+    const spyJeda = jest.spyOn(reanimated, 'withDelay');
+
+    const pohon = render(rute(3, true));
+    ukur(pohon);
+
+    expect(spyJeda).toHaveBeenCalledWith(1500, expect.anything());
+    jest.restoreAllMocks();
+  });
+
+  it('jeda goyang nol kalau gerak motornya sudah selesai', () => {
+    jest.restoreAllMocks();
+    let waktu = 1000;
+    jest.spyOn(Date, 'now').mockImplementation(() => waktu);
+    const spyJeda = jest.spyOn(reanimated, 'withDelay');
+
+    const pohon = render(rute(3, false));
+    ukur(pohon);
+    waktu = 6000;
+    pohon.rerender(rute(3, true));
+
+    expect(spyJeda).not.toHaveBeenCalledWith(1500, expect.anything());
+    expect(spyJeda).toHaveBeenCalledWith(0, expect.anything());
+    jest.restoreAllMocks();
+  });
+
+  it('ikon motor punya lapisan naik dan miring dari goyang', () => {
+    const pohon = render(rute(3, true));
+    ukur(pohon);
+
+    const ikon = pohon.getByTestId('ikon-motor', { includeHiddenElements: true });
+    const gaya = StyleSheet.flatten(ikon.props.style);
+    const transform = transformGaya(gaya);
+    expect(bagianTransform(transform, 'translateY')).toBeDefined();
+    expect(bagianTransform(transform, 'rotate')).toBeDefined();
+  });
+
+  it('sudut ikon motor digabung dari angguk dan goyang', () => {
+    expect(sudutIkonMotor(0, 0)).toBe('0deg');
+    expect(sudutIkonMotor(4, 2)).toBe('6deg');
+    expect(sudutIkonMotor(-3, 1)).toBe('-2deg');
   });
 });

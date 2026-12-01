@@ -8,8 +8,8 @@
 
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
-import { StyleSheet, Text } from 'react-native';
-import type { StyleProp, TextStyle } from 'react-native';
+import { AppState, StyleSheet, Text } from 'react-native';
+import type { AppStateStatus, StyleProp, TextStyle } from 'react-native';
 import { LinearGradient, Rect, Stop } from 'react-native-svg';
 import * as reanimated from 'react-native-reanimated';
 
@@ -129,13 +129,19 @@ jest.mock('../map/networkMonitor', () => ({
 
 /** Langkah rute yang terakhir dirender, supaya tes bisa mengeceknya. */
 var mockLangkahRute: number | null = null;
+/** Status goyang motor yang terakhir dirender, supaya tes bisa mengeceknya. */
+var mockGoyangRute: boolean | undefined = undefined;
 
 jest.mock('../components/TrackRoute', () => {
   const ReactLokal = require('react');
   const ReactNative = require('react-native');
   return {
-    TrackRoute: (props: { langkah: number | null }): React.ReactElement => {
+    TrackRoute: (props: {
+      langkah: number | null;
+      goyang?: boolean;
+    }): React.ReactElement => {
       mockLangkahRute = props.langkah;
+      mockGoyangRute = props.goyang;
       return ReactLokal.createElement(ReactNative.View, { testID: 'rute-status' });
     },
   };
@@ -259,6 +265,14 @@ function triggerDisconnect(): void {
   mockDisconnectSubscribers.forEach((cb) => cb());
 }
 
+/** Pendengar perubahan status aplikasi yang terakhir dipasang. */
+function pendengarAppState(): (status: AppStateStatus) => void {
+  const mock = jest.mocked(AppState.addEventListener);
+  const pemanggil = mock.mock.calls[mock.mock.calls.length - 1];
+  if (!pemanggil) throw new Error('belum ada pendengar AppState');
+  return pemanggil[1];
+}
+
 interface GayaTeks {
   color?: TextStyle['color'];
   fontFamily?: TextStyle['fontFamily'];
@@ -370,6 +384,7 @@ beforeEach(() => {
   mockOnBack.mockReset();
   mockOnOpenChat.mockReset();
   mockLangkahRute = null;
+  mockGoyangRute = undefined;
   resetSubscribers();
 });
 
@@ -424,6 +439,42 @@ describe('layar status order customer', () => {
       expect(screen.getByText(kasus.judul)).toBeTruthy();
       expect(mockLangkahRute).toBe(kasus.langkah);
     });
+  });
+
+  it('motor goyang saat order dalam perjalanan dan layar terlihat', async () => {
+    await tampilkan({ status: 'OUT_FOR_DELIVERY' });
+
+    expect(mockGoyangRute).toBe(true);
+  });
+
+  it('motor tidak goyang saat order belum dalam perjalanan', async () => {
+    await tampilkan({ status: 'PREPARING' });
+
+    expect(mockGoyangRute).toBe(false);
+  });
+
+  it('motor tidak goyang saat order sudah sampai', async () => {
+    await tampilkan({ status: 'DELIVERED' });
+
+    expect(mockGoyangRute).toBe(false);
+  });
+
+  it('motor tidak goyang saat layar tidak terlihat', async () => {
+    mockGetOrderById.mockResolvedValue(orderDengan({ status: 'OUT_FOR_DELIVERY' }));
+    render(elemenLayar(false));
+    await flush();
+
+    expect(mockGoyangRute).toBe(false);
+  });
+
+  it('motor tidak goyang saat aplikasi di latar', async () => {
+    await tampilkan({ status: 'OUT_FOR_DELIVERY' });
+
+    act(() => {
+      pendengarAppState()('background');
+    });
+
+    expect(mockGoyangRute).toBe(false);
   });
 
   it('gaya label langkah: selesai, sekarang, dan belum', async () => {

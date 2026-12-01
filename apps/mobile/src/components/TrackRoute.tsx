@@ -27,6 +27,7 @@ import { Icon } from '../theme/Icon';
 import { useTheme } from '../theme/ThemeProvider';
 import { motion, size, stroke, type ThemeColors } from '../theme/tokens';
 import { useInitialWindow } from './motion/InitialWindow';
+import { useGoyang } from './motion/useGoyang';
 import {
   ANGGUK_IKON,
   deretTitik,
@@ -176,6 +177,8 @@ const DURASI_CAHAYA = 700;
 const BATAS_SUDUT = 15;
 /** Jeda motor mulai datang ke titik langkah yang sedang berjalan. */
 const JEDA_DATANG = 150;
+/** Jeda goyang setelah motor berhenti bergerak. */
+const JEDA_GOYANG = 70;
 
 /** Lingkaran riak yang bisa dianimasikan. */
 const LingkaranRiak = Animated.createAnimatedComponent(Circle);
@@ -326,9 +329,22 @@ export function skalaCahaya(c: number): number {
   return 1 + CAHAYA_SKALA * c;
 }
 
+/**
+ * Sudut miring ikon motor, dalam derajat.
+ *
+ * Angguk digabung dengan miring dari goyang, jadi ikonnya bisa miring dua
+ * arah sekaligus.
+ */
+export function sudutIkonMotor(angguk: number, sudut: number): string {
+  'worklet';
+  return `${angguk + sudut}deg`;
+}
+
 export interface TrackRouteProps {
   /** Langkah order sekarang. Null berarti order dibatalkan. */
   langkah: LangkahRute;
+  /** True kalau motor harus goyang, dipakai selama order dalam perjalanan. */
+  goyang?: boolean;
 }
 
 /**
@@ -455,6 +471,10 @@ interface MotorRuteProps {
   ikutProgres: SharedValue<number>;
   /** Sudut angguk ikon motor, dalam derajat. */
   angguk: SharedValue<number>;
+  /** Kenaikan ikon motor dari goyang, dalam dp. */
+  naik: SharedValue<number>;
+  /** Sudut miring ikon motor dari goyang, dalam derajat. */
+  sudut: SharedValue<number>;
   /** True kalau motor ini baru masuk, jadi pakai gerak pudar. */
   masuk: boolean;
   /** True kalau motor ini keluar, jadi pakai gerak pudar. */
@@ -476,6 +496,8 @@ function MotorRute({
   panjang,
   ikutProgres,
   angguk,
+  naik,
+  sudut,
   masuk,
   keluar,
   warna,
@@ -513,10 +535,13 @@ function MotorRute({
    * Gaya ikon motor.
    *
    * Ikonnya dikedipkan sendiri, jadi motor bisa mengangguk tanpa ikut miring
-   * mengikuti lengkung.
+   * mengikuti lengkung. Goyang menambahkannya naik dan miring.
    */
   const gayaIkon = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${angguk.value}deg` }],
+    transform: [
+      { translateY: naik.value },
+      { rotate: sudutIkonMotor(angguk.value, sudut.value) },
+    ],
   }));
 
   return (
@@ -557,7 +582,7 @@ interface RiwayatGerak {
   motorMasuk: boolean;
 }
 
-export function TrackRoute({ langkah }: TrackRouteProps): React.JSX.Element {
+export function TrackRoute({ langkah, goyang = false }: TrackRouteProps): React.JSX.Element {
   const { colors } = useTheme();
   const [lebar, setLebar] = useState(0);
   const dalamJendela = useInitialWindow();
@@ -599,6 +624,17 @@ export function TrackRoute({ langkah }: TrackRouteProps): React.JSX.Element {
   const ikutProgres = useSharedValue(0);
   /** Sudut angguk ikon motor, dalam derajat. */
   const angguk = useSharedValue(0);
+
+  /** True kalau motor sedang digambar, jadi goyangnya boleh jalan. */
+  const adaMotor = langkah !== null && langkah >= 2;
+  /**
+   * Jeda sebelum goyang mulai.
+   *
+   * Nilainya nol kalau goyang tidak aktif, jadi goyangnya langsung jalan
+   * begitu aktif.
+   */
+  const [jedaGoyang, setJedaGoyang] = useState(0);
+  const { naik, sudut } = useGoyang(goyang && adaMotor, jedaGoyang);
 
   /** True kalau gerak datang sudah dimulai, jadi jalan sekali saja. */
   const datangMulai = useRef(false);
@@ -753,6 +789,18 @@ export function TrackRoute({ langkah }: TrackRouteProps): React.JSX.Element {
     tMotor.value = 1;
   }, [cahaya, kurvaMotor, panjang, riwayat, tMotor, angguk, ikutProgres, akanDatang]);
 
+  // Jeda goyang diambil dari sisa gerak motor yang terakhir dimulai, jadi
+  // goyang mulai setelah motornya benar-benar berhenti.
+  useEffect(() => {
+    if (!goyang || !adaMotor) {
+      setJedaGoyang(0);
+      return;
+    }
+    const selesai = selesaiMotor.current;
+    const sisa = selesai > 0 ? selesai - Date.now() : 0;
+    setJedaGoyang(sisa > 0 ? sisa + JEDA_GOYANG : 0);
+  }, [adaMotor, goyang, lebar, riwayat.baru]);
+
   const propsProgres = useAnimatedProps<PathProps>(() => ({
     strokeDashoffset: PANJANG_TOTAL - panjang.value,
   }));
@@ -823,6 +871,8 @@ export function TrackRoute({ langkah }: TrackRouteProps): React.JSX.Element {
                 panjang={panjang}
                 ikutProgres={ikutProgres}
                 angguk={angguk}
+                naik={naik}
+                sudut={sudut}
                 masuk={riwayat.motorMasuk}
                 keluar={bolehGerak}
                 warna={colors.info}

@@ -274,6 +274,40 @@ describe('useCustomerOrder', () => {
     });
   });
 
+  describe('keadaan aplikasi', () => {
+    it('aplikasi di depan berarti app aktif', async () => {
+      const { result } = renderHook(() => useCustomerOrder('order-1', true));
+      await flush();
+
+      expect(result.current.appAktif).toBe(true);
+    });
+
+    it('aplikasi di latar berarti app tidak aktif', async () => {
+      const { result } = renderHook(() => useCustomerOrder('order-1', true));
+      await flush();
+
+      act(() => {
+        pendengarAppState()('background');
+      });
+
+      expect(result.current.appAktif).toBe(false);
+    });
+
+    it('aplikasi kembali aktif berarti app aktif lagi', async () => {
+      const { result } = renderHook(() => useCustomerOrder('order-1', true));
+      await flush();
+
+      act(() => {
+        pendengarAppState()('background');
+      });
+      act(() => {
+        pendengarAppState()('active');
+      });
+
+      expect(result.current.appAktif).toBe(true);
+    });
+  });
+
   describe('perubahan dari socket', () => {
     it('order:accepted mengubah status ke preparing dan mengisi driver', async () => {
       const { result } = renderHook(() => useCustomerOrder('order-1', true));
