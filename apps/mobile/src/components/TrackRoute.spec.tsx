@@ -863,6 +863,23 @@ describe('TrackRoute', () => {
     });
   });
 
+  it('selesai motor datang tidak memanggil fungsi biasa atau mengubah referensi', () => {
+    jest.restoreAllMocks();
+    const spyTiming = jest.spyOn(reanimated, 'withTiming');
+
+    const pohon = render(rute(3));
+    ukur(pohon);
+
+    const datang = spyTiming.mock.calls.filter(
+      (panggilan) => panggilan[0] === PANJANG_SAMPAI[1],
+    );
+    expect(datang).toHaveLength(1);
+
+    const isi = String(datang[0][2]);
+    expect(isi).not.toContain('kurvaMotorAwal(');
+    expect(isi).not.toContain('.current');
+  });
+
   it('langkah awal satu tidak datang', () => {
     jest.restoreAllMocks();
     const spyJeda = jest.spyOn(reanimated, 'withDelay');

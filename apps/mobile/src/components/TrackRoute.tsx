@@ -13,6 +13,7 @@ import Svg, { Circle, Path, type CircleProps, type PathProps } from 'react-nativ
 import Animated, {
   Easing,
   cancelAnimation,
+  runOnJS,
   useAnimatedProps,
   useAnimatedReaction,
   useAnimatedStyle,
@@ -715,6 +716,15 @@ export function TrackRoute({
   /** True kalau gerak datang sedang jalan. */
   const datangJalan = useRef(false);
   /**
+   * Menandai gerak datang sudah selesai.
+   *
+   * Fungsi ini dipanggil dari UI thread, jadi penandaan refnya harus lewat
+   * runOnJS.
+   */
+  const selesaiDatang = useCallback(() => {
+    datangJalan.current = false;
+  }, []);
+  /**
    * Waktu motor selesai bergerak, dipakai untuk menjeda goyang.
    *
    * Nilainya waktu selesai, dihitung dari waktu sekarang ditambah sisa
@@ -730,6 +740,9 @@ export function TrackRoute({
    */
   const mulaiDatang = useCallback(() => {
     const target = panjangDiam(langkah);
+    // Kurvanya dihitung di sini, karena callback withTiming jalan di UI
+    // thread dan tidak boleh memanggil fungsi biasa.
+    const kurvaAkhir = kurvaMotorAwal(langkah);
     datangJalan.current = true;
     ikutProgres.value = 1;
     panjang.value = withDelay(
@@ -739,9 +752,9 @@ export function TrackRoute({
         { duration: motion.duration.motorStep, easing: motorEasing },
         (habis) => {
           if (!habis) return;
-          datangJalan.current = false;
+          runOnJS(selesaiDatang)();
           ikutProgres.value = 0;
-          kurvaMotor.value = kurvaMotorAwal(langkah);
+          kurvaMotor.value = kurvaAkhir;
           tMotor.value = 1;
         },
       ),
@@ -756,7 +769,7 @@ export function TrackRoute({
       JEDA_DATANG +
       motion.duration.motorStep +
       motion.duration.angguk;
-  }, [langkah, panjang, ikutProgres, kurvaMotor, tMotor, angguk]);
+  }, [langkah, panjang, ikutProgres, kurvaMotor, tMotor, angguk, selesaiDatang]);
 
   const ukur = useCallback(
     (event: LayoutChangeEvent) => {
