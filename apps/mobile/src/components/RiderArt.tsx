@@ -6,8 +6,9 @@
  * bagian penting gambar tetap bisa dihitung supaya tempatnya tidak bergeser.
  *
  * Gambar dibagi jadi beberapa lapis: badan motor dan orangnya, lengan yang
- * melambai, helm, lalu roda dan jari-jari rodanya. Lengan dan kemiringan
- * gambar digerakkan lewat nilai bersama, jadi pemanggil yang mengatur.
+ * melambai, helm, lalu roda dan jari-jari rodanya. Semua lapis ditumpuk di
+ * titik yang sama. Lengan dan kemiringan gambar digerakkan lewat nilai
+ * bersama, jadi pemanggil yang mengatur.
  */
 
 import React from 'react';
@@ -177,7 +178,12 @@ export interface RiderArtProps {
   lengan?: SharedValue<number>;
   /** Sudut lengan bawah dalam derajat. */
   tangan?: SharedValue<number>;
-  /** Pergeseran badan dalam satuan viewBox, negatif ke atas. */
+  /**
+   * Pergeseran badan dalam satuan viewBox, negatif ke atas.
+   *
+   * Yang bergeser adalah badan, lengan, dan helm, karena ketiganya
+   * menempel di badan orang.
+   */
   badan?: SharedValue<number>;
   /** Kemiringan seluruh gambar dalam derajat, positif condong ke depan. */
   condong?: SharedValue<number>;
@@ -186,21 +192,14 @@ export interface RiderArtProps {
 interface LayerBadanProps {
   ukuran: UkuranRider;
   warna: string;
-  badan: SharedValue<number>;
 }
 
 /** Lapisan badan motor, orangnya, dan kotak barangnya. */
-function LayerBadan({ ukuran, warna, badan }: LayerBadanProps): React.JSX.Element {
-  const skala = ukuran.skala;
-
-  const gaya = useAnimatedStyle(() => ({
-    transform: [{ translateY: badan.value * skala }],
-  }));
-
+function LayerBadan({ ukuran, warna }: LayerBadanProps): React.JSX.Element {
   return (
     <Animated.View
       testID="lapisan-badan"
-      style={[styles.lapisan, { width: ukuran.lebar, height: ukuran.tinggi }, gaya]}
+      style={[styles.lapisan, { width: ukuran.lebar, height: ukuran.tinggi }]}
     >
       <Svg width={ukuran.lebar} height={ukuran.tinggi} viewBox={VIEW_BOX}>
         <G
@@ -363,6 +362,51 @@ function LayerHelm({ ukuran, warnaCangkang, warnaKaca }: LayerHelmProps): React.
   );
 }
 
+interface LayerIkutBadanProps {
+  ukuran: UkuranRider;
+  warna: string;
+  warnaCangkang: string;
+  warnaKaca: string;
+  badan: SharedValue<number>;
+  lengan?: SharedValue<number>;
+  tangan: SharedValue<number>;
+}
+
+/**
+ * Lapisan yang isinya menempel di badan orang.
+ *
+ * Kepala dan bahu menempel di badan, jadi saat badan bergerak lengan dan
+ * helm ikut bergerak juga. Roda berdiri sendiri di tanah, jadi tidak ikut.
+ */
+function LayerIkutBadan({
+  ukuran,
+  warna,
+  warnaCangkang,
+  warnaKaca,
+  badan,
+  lengan,
+  tangan,
+}: LayerIkutBadanProps): React.JSX.Element {
+  const skala = ukuran.skala;
+
+  const gaya = useAnimatedStyle(() => ({
+    transform: [{ translateY: badan.value * skala }],
+  }));
+
+  return (
+    <Animated.View
+      testID="lapisan-ikut-badan"
+      style={[styles.lapisan, { width: ukuran.lebar, height: ukuran.tinggi }, gaya]}
+    >
+      <LayerBadan ukuran={ukuran} warna={warna} />
+      {lengan ? (
+        <LayerLengan ukuran={ukuran} lengan={lengan} tangan={tangan} warna={warna} />
+      ) : null}
+      <LayerHelm ukuran={ukuran} warnaCangkang={warnaCangkang} warnaKaca={warnaKaca} />
+    </Animated.View>
+  );
+}
+
 interface JariRodaProps {
   roda: { x: number; y: number };
   ukuran: UkuranRider;
@@ -514,19 +558,14 @@ export function RiderArt({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <LayerBadan ukuran={ukuran} warna={colors.textMuted} badan={nilaiBadan} />
-      {lengan ? (
-        <LayerLengan
-          ukuran={ukuran}
-          lengan={nilaiLengan}
-          tangan={nilaiTangan}
-          warna={colors.textMuted}
-        />
-      ) : null}
-      <LayerHelm
+      <LayerIkutBadan
         ukuran={ukuran}
+        warna={colors.textMuted}
         warnaCangkang={colors.accent}
         warnaKaca={colors.logoVisor}
+        badan={nilaiBadan}
+        lengan={lengan ? nilaiLengan : undefined}
+        tangan={nilaiTangan}
       />
       <LayerRoda
         ukuran={ukuran}
@@ -540,7 +579,11 @@ export function RiderArt({
 
 const styles = StyleSheet.create({
   akar: {},
-  lapisan: {},
+  lapisan: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+  },
   lengan: {
     position: 'absolute',
   },

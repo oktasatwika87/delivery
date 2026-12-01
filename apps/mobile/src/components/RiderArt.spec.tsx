@@ -7,7 +7,7 @@
 
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { render } from '@testing-library/react-native';
+import { render, within } from '@testing-library/react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 
@@ -57,12 +57,25 @@ function kelompokHelm(pohon: ReturnType<typeof render>) {
   return pohon.UNSAFE_getAllByType(G).find((el) => el.props.transform !== undefined);
 }
 
-/** Dua wadah jari-jari roda. */
+/**
+ * Dua wadah jari-jari roda.
+ *
+ * Lapisan gambar juga memakai posisi absolut, jadi yang dicari di sini cuma
+ * wadah yang lebarnya tidak ditentukan, yaitu wadah jari-jari.
+ */
 function wadahJari(pohon: ReturnType<typeof render>) {
   return pohon.UNSAFE_getAllByType(View).filter((el) => {
     const gaya = StyleSheet.flatten(el.props.style);
-    return gaya?.position === 'absolute';
+    return gaya?.position === 'absolute' && gaya?.width === undefined;
   });
+}
+
+/** Semua lapisan gambar, urut dari luar ke dalam. */
+function lapisanGambar(pohon: ReturnType<typeof render>): string[] {
+  return pohon
+    .UNSAFE_getAllByType(View)
+    .map((el) => el.props.testID)
+    .filter((id): id is string => typeof id === 'string' && id.startsWith('lapisan-'));
 }
 
 /** Gambar dengan nilai bersama yang dibuat sendiri. */
@@ -358,13 +371,58 @@ describe('RiderArt', () => {
     expect(atas.opacity).toBe(0.5);
   });
 
-  it('badan menggeser lapisan badan ke atas', () => {
+  it('lapisan gambar ditumpuk di titik yang sama', () => {
+    const pohon = render(<GambarLengan lenganAwal={0} />);
+
+    for (const id of ['lapisan-badan', 'lapisan-lengan', 'lapisan-helm', 'lapisan-roda']) {
+      const gaya = StyleSheet.flatten(
+        pohon.getByTestId(id, { includeHiddenElements: true }).props.style,
+      );
+      expect(gaya.position).toBe('absolute');
+      expect(gaya.left).toBe(0);
+      expect(gaya.top).toBe(0);
+    }
+  });
+
+  it('badan lengan dan helm berada di dalam lapisan yang ikut bergerak', () => {
+    const pohon = render(<GambarLengan lenganAwal={0} />);
+
+    const pembungkus = pohon.getByTestId('lapisan-ikut-badan', {
+      includeHiddenElements: true,
+    });
+    const isi = within(pembungkus);
+
+    expect(isi.getByTestId('lapisan-badan', { includeHiddenElements: true })).toBeTruthy();
+    expect(isi.getByTestId('lapisan-lengan', { includeHiddenElements: true })).toBeTruthy();
+    expect(isi.getByTestId('lapisan-helm', { includeHiddenElements: true })).toBeTruthy();
+    expect(isi.queryByTestId('lapisan-roda', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('urutan gambar tetap badan lengan helm lalu roda', () => {
+    const pohon = render(<GambarLengan lenganAwal={0} />);
+
+    const urutan = lapisanGambar(pohon).filter(
+      (id) => id !== 'lapisan-ikut-badan',
+    );
+    expect(urutan).toEqual(['lapisan-badan', 'lapisan-lengan', 'lapisan-helm', 'lapisan-roda']);
+  });
+
+  it('nilai badan menggeser lapisan yang menempel di badan', () => {
     const pohon = render(<GambarBadan badanAwal={-2} />);
 
-    const badan = StyleSheet.flatten(
-      pohon.getByTestId('lapisan-badan', { includeHiddenElements: true }).props.style,
+    const gaya = StyleSheet.flatten(
+      pohon.getByTestId('lapisan-ikut-badan', { includeHiddenElements: true }).props.style,
     );
-    expect(badan.transform).toEqual([{ translateY: -2 * UKURAN_RIDER.skala }]);
+    expect(gaya.transform).toEqual([{ translateY: -2 * UKURAN_RIDER.skala }]);
+  });
+
+  it('roda tidak bergeser saat badan bergerak', () => {
+    const pohon = render(<GambarBadan badanAwal={-2} />);
+
+    const roda = StyleSheet.flatten(
+      pohon.getByTestId('lapisan-roda', { includeHiddenElements: true }).props.style,
+    );
+    expect(roda.transform).toBeUndefined();
   });
 
   it('condong memiringkan seluruh gambar dari bawah roda depan', () => {
