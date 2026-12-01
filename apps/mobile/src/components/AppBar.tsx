@@ -11,6 +11,8 @@
 
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 
 import { Icon } from '../theme/Icon';
 import { Logo } from '../theme/Logo';
@@ -31,6 +33,15 @@ export interface AppBarProps {
   subtitle?: string;
   onBack?: () => void;
   right?: React.ReactNode;
+  /**
+   * Judul lain yang muncul kalau bar ini digulir.
+   *
+   * Kemajuan berjalan dari nol ke satu, jadi judul lama pudar saat judul
+   * baru muncul.
+   */
+  judulGanti?: { isi: React.ReactNode; kemajuan: SharedValue<number> };
+  /** Isi di bawah bar, misalnya garis kemajuan. */
+  bawah?: React.ReactNode;
 }
 
 export function MainHeader({
@@ -82,20 +93,41 @@ function IsiKepala({
   );
 }
 
-export function AppBar({ title, subtitle, onBack, right }: AppBarProps): React.JSX.Element {
+export function AppBar({
+  title,
+  subtitle,
+  onBack,
+  right,
+  judulGanti,
+  bawah,
+}: AppBarProps): React.JSX.Element {
   const { colors } = useTheme();
 
   return (
     <View style={[styles.kepala, { backgroundColor: colors.header }]}>
       <ThemeProvider name="gelap">
-        <IsiAppBar title={title} subtitle={subtitle} onBack={onBack} right={right} />
+        <IsiAppBar
+          title={title}
+          subtitle={subtitle}
+          onBack={onBack}
+          right={right}
+          judulGanti={judulGanti}
+          bawah={bawah}
+        />
       </ThemeProvider>
     </View>
   );
 }
 
 /** Isi bar turunan, selalu di dalam bungkus tema gelap. */
-function IsiAppBar({ title, subtitle, onBack, right }: AppBarProps): React.JSX.Element {
+function IsiAppBar({
+  title,
+  subtitle,
+  onBack,
+  right,
+  judulGanti,
+  bawah,
+}: AppBarProps): React.JSX.Element {
   const { colors } = useTheme();
 
   return (
@@ -110,15 +142,85 @@ function IsiAppBar({ title, subtitle, onBack, right }: AppBarProps): React.JSX.E
           <Icon name="arrow_back" size={size.icon} color={colors.text} />
         </Pressable>
       ) : null}
-      <View style={styles.judulAreaAppBar}>
-        <Text style={[styles.judulAppBar, { color: colors.text }]} numberOfLines={1}>
-          {title}
-        </Text>
-        {subtitle ? (
-          <Text style={[styles.nomorOrder, { color: colors.textSubtle }]}>{subtitle}</Text>
-        ) : null}
-      </View>
+      {judulGanti ? (
+        <JudulGanti
+          title={title}
+          subtitle={subtitle}
+          isi={judulGanti.isi}
+          kemajuan={judulGanti.kemajuan}
+        />
+      ) : (
+        <View style={styles.judulAreaAppBar}>
+          <IsiJudul title={title} subtitle={subtitle} />
+        </View>
+      )}
       {right}
+      {bawah ? (
+        <View testID="appbar-bawah" pointerEvents="none" style={styles.bawah}>
+          {bawah}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** Tulisan judul dan subjudul di bar turunan. */
+function IsiJudul({
+  title,
+  subtitle,
+}: {
+  title: string;
+  subtitle?: string;
+}): React.JSX.Element {
+  const { colors } = useTheme();
+
+  return (
+    <>
+      <Text style={[styles.judulAppBar, { color: colors.text }]} numberOfLines={1}>
+        {title}
+      </Text>
+      {subtitle ? (
+        <Text style={[styles.nomorOrder, { color: colors.textSubtle }]}>{subtitle}</Text>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Judul bar yang digeser dengan judul lain.
+ *
+ * Judul lama pudar kalau kemajuan naik, dan judul baru muncul di atasnya.
+ * Judul baru disembunyikan dari pembaca layar, karena yang dibaca tetap judul
+ * lama.
+ */
+function JudulGanti({
+  title,
+  subtitle,
+  isi,
+  kemajuan,
+}: {
+  title: string;
+  subtitle?: string;
+  isi: React.ReactNode;
+  kemajuan: SharedValue<number>;
+}): React.JSX.Element {
+  const gayaJudul = useAnimatedStyle(() => ({ opacity: 1 - kemajuan.value }));
+  const gayaIsi = useAnimatedStyle(() => ({ opacity: kemajuan.value }));
+
+  return (
+    <View style={styles.judulAreaAppBar}>
+      <Animated.View testID="appbar-judul" style={[styles.judulAreaAppBar, gayaJudul]}>
+        <IsiJudul title={title} subtitle={subtitle} />
+      </Animated.View>
+      <Animated.View
+        testID="judul-ganti"
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={[styles.judulGanti, gayaIsi]}
+      >
+        {isi}
+      </Animated.View>
     </View>
   );
 }
@@ -181,5 +283,18 @@ const styles = StyleSheet.create({
   nomorOrder: {
     ...type.bodyXs,
     marginLeft: space[2],
+  },
+  judulGanti: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+  },
+  bawah: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
 });

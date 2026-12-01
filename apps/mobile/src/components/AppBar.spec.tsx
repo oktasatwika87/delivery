@@ -8,10 +8,23 @@
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
+import { useSharedValue } from 'react-native-reanimated';
 
 import { AppBar, MainHeader } from './AppBar';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { themes } from '../theme/tokens';
+
+/** AppBar dengan judul ganti yang kemajuannya sudah ditentukan. */
+function AppBarDenganKemajuan({
+  isi,
+  nilai,
+}: {
+  isi: React.ReactNode;
+  nilai: number;
+}): React.JSX.Element {
+  const kemajuan = useSharedValue(nilai);
+  return <AppBar title="Detail Order" judulGanti={{ isi, kemajuan }} />;
+}
 
 describe('MainHeader', () => {
   it('judul, subjudul, dan logo tampil', () => {
@@ -95,5 +108,53 @@ describe('AppBar', () => {
       />,
     );
     expect(getByText('Sebelah Kanan')).toBeTruthy();
+  });
+
+  it('tanpa props baru tidak ada lapisan baru', () => {
+    const { queryByTestId } = render(<AppBar title="Detail Order" />);
+    expect(queryByTestId('appbar-judul')).toBeNull();
+    expect(queryByTestId('judul-ganti')).toBeNull();
+    expect(queryByTestId('appbar-bawah')).toBeNull();
+  });
+
+  it('isi ganti judul tampil dan disembunyikan dari pembaca layar', () => {
+    const { getByText, getByTestId } = render(
+      <AppBarDenganKemajuan isi={<Text>Status Baru</Text>} nilai={0} />,
+    );
+
+    expect(getByText('Status Baru', { includeHiddenElements: true })).toBeTruthy();
+    expect(getByText('Detail Order')).toBeTruthy();
+    const lapisan = getByTestId('judul-ganti', { includeHiddenElements: true });
+    expect(lapisan.props.pointerEvents).toBe('none');
+    expect(lapisan.props.accessibilityElementsHidden).toBe(true);
+    expect(lapisan.props.importantForAccessibility).toBe('no-hide-descendants');
+  });
+
+  it('opasitas judul dan isi ikut kemajuan', () => {
+    const { getByTestId } = render(
+      <AppBarDenganKemajuan isi={<Text>Status Baru</Text>} nilai={0.25} />,
+    );
+
+    const gayaJudul = StyleSheet.flatten(
+      getByTestId('appbar-judul', { includeHiddenElements: true }).props.style,
+    );
+    expect(gayaJudul.opacity).toBeCloseTo(0.75);
+    const gayaIsi = StyleSheet.flatten(
+      getByTestId('judul-ganti', { includeHiddenElements: true }).props.style,
+    );
+    expect(gayaIsi.opacity).toBeCloseTo(0.25);
+  });
+
+  it('bawah terpasang di dalam bar', () => {
+    const { getByText, getByTestId } = render(
+      <AppBar title="Detail Order" bawah={<Text>Garis Bawah</Text>} />,
+    );
+
+    expect(getByText('Garis Bawah')).toBeTruthy();
+    const lapisan = getByTestId('appbar-bawah');
+    expect(lapisan.props.pointerEvents).toBe('none');
+    const gaya = StyleSheet.flatten(lapisan.props.style);
+    expect(gaya.position).toBe('absolute');
+    expect(gaya.bottom).toBe(0);
   });
 });
