@@ -21,6 +21,11 @@ import { radius, size, space, stroke, type } from '../theme/tokens';
 
 const TINGGI_LOGO = 43;
 
+/** Nilai opasitas dibatasi ke rentang nol sampai satu. */
+function jepit(v: number): number {
+  return Math.min(1, Math.max(0, v));
+}
+
 export interface MainHeaderProps {
   title: string;
   subtitle: string;
@@ -190,6 +195,8 @@ function IsiJudul({
  * Judul bar yang digeser dengan judul lain.
  *
  * Judul lama pudar kalau kemajuan naik, dan judul baru muncul di atasnya.
+ * Paruh pertama kemajuan dipakai untuk menghilangkan judul lama, paruh kedua
+ * untuk memunculkan isi baru, jadi keduanya tidak pernah tampil bersamaan.
  * Judul baru disembunyikan dari pembaca layar, karena yang dibaca tetap judul
  * lama.
  */
@@ -204,8 +211,8 @@ function JudulGanti({
   isi: React.ReactNode;
   kemajuan: SharedValue<number>;
 }): React.JSX.Element {
-  const gayaJudul = useAnimatedStyle(() => ({ opacity: 1 - kemajuan.value }));
-  const gayaIsi = useAnimatedStyle(() => ({ opacity: kemajuan.value }));
+  const gayaJudul = useAnimatedStyle(() => ({ opacity: 1 - jepit(kemajuan.value * 2) }));
+  const gayaIsi = useAnimatedStyle(() => ({ opacity: jepit(kemajuan.value * 2 - 1) }));
 
   return (
     <View style={styles.judulAreaAppBar}>

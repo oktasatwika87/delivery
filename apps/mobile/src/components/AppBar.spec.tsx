@@ -130,19 +130,37 @@ describe('AppBar', () => {
     expect(lapisan.props.importantForAccessibility).toBe('no-hide-descendants');
   });
 
-  it('opasitas judul dan isi ikut kemajuan', () => {
-    const { getByTestId } = render(
-      <AppBarDenganKemajuan isi={<Text>Status Baru</Text>} nilai={0.25} />,
-    );
+  const KASUS_OPASITAS: Array<{ kemajuan: number; judul: number; isi: number }> = [
+    { kemajuan: 0, judul: 1, isi: 0 },
+    { kemajuan: 0.25, judul: 0.5, isi: 0 },
+    { kemajuan: 0.5, judul: 0, isi: 0 },
+    { kemajuan: 0.75, judul: 0, isi: 0.5 },
+    { kemajuan: 1, judul: 0, isi: 1 },
+  ];
 
-    const gayaJudul = StyleSheet.flatten(
-      getByTestId('appbar-judul', { includeHiddenElements: true }).props.style,
-    );
-    expect(gayaJudul.opacity).toBeCloseTo(0.75);
-    const gayaIsi = StyleSheet.flatten(
-      getByTestId('judul-ganti', { includeHiddenElements: true }).props.style,
-    );
-    expect(gayaIsi.opacity).toBeCloseTo(0.25);
+  KASUS_OPASITAS.forEach((kasus) => {
+    it(`kemajuan ${kasus.kemajuan}: judul lama pudar, isi ganti muncul`, () => {
+      const { getByTestId } = render(
+        <AppBarDenganKemajuan isi={<Text>Status Baru</Text>} nilai={kasus.kemajuan} />,
+      );
+
+      const gayaJudul = StyleSheet.flatten(
+        getByTestId('appbar-judul', { includeHiddenElements: true }).props.style,
+      );
+      const gayaIsi = StyleSheet.flatten(
+        getByTestId('judul-ganti', { includeHiddenElements: true }).props.style,
+      );
+      expect(gayaJudul.opacity).toBeCloseTo(kasus.judul);
+      expect(gayaIsi.opacity).toBeCloseTo(kasus.isi);
+    });
+  });
+
+  it('judul lama dan isi ganti tidak tampil bersamaan', () => {
+    KASUS_OPASITAS.forEach((kasus) => {
+      const judulMuncul = kasus.judul > 0;
+      const isiMuncul = kasus.isi > 0;
+      expect(judulMuncul && isiMuncul).toBe(false);
+    });
   });
 
   it('bawah terpasang di dalam bar', () => {
