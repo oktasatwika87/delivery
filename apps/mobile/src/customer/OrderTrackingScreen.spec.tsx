@@ -9,7 +9,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { AppState, StyleSheet, Text } from 'react-native';
-import type { AppStateStatus, StyleProp, TextStyle } from 'react-native';
+import type { AppStateStatus, StyleProp, TextStyle, ViewStyle } from 'react-native';
 import { LinearGradient, Rect, Stop } from 'react-native-svg';
 import * as reanimated from 'react-native-reanimated';
 
@@ -682,7 +682,7 @@ describe('layar status order customer', () => {
     );
     // Masih di dalam jendela awal, jadi isi kotak tidak berganti dengan gerak.
     expect(screen.queryByTestId('isi-kotak-lama')).toBeNull();
-    const centang = screen.UNSAFE_getAllByType(DrawnStroke);
+    const centang = within(screen.getByTestId('kotak-tunai')).UNSAFE_getAllByType(DrawnStroke);
     expect(centang).toHaveLength(1);
     expect(centang[0].props.animate).toBe(false);
   });
@@ -725,7 +725,7 @@ describe('layar status order customer', () => {
       expect(screen.getByTestId('kotak-tunai').props.accessibilityLabel).toContain(
         'Pembayaran tunai diterima',
       );
-      const centang = screen.UNSAFE_getAllByType(DrawnStroke);
+      const centang = within(screen.getByTestId('kotak-tunai')).UNSAFE_getAllByType(DrawnStroke);
       expect(centang).toHaveLength(1);
       expect(centang[0].props.animate).toBe(true);
     } finally {
@@ -1065,7 +1065,12 @@ describe('layar status order customer', () => {
       await flush();
 
       expect(screen.getByText('Pembaruan langsung terputus')).toBeTruthy();
-      expect(punyaEntering(screen.toJSON())).toBe(false);
+      // Banner tetap tampil tanpa gerak masuk, tapi isi lembar yang sudah
+      // ada ikut bergerak naik bersama lembarnya.
+      expect(punyaEntering(bannerHpDriver())).toBe(false);
+      screen.getAllByTestId('anak-lembar').forEach((anak) => {
+        expect(anak.props.entering).toBeDefined();
+      });
     } finally {
       jest.useRealTimers();
     }
@@ -2187,6 +2192,139 @@ describe('layar status order customer', () => {
       });
     } finally {
       jest.useRealTimers();
+    }
+  });
+});
+
+describe('gerak pembuka lembar status', () => {
+  /** Gaya lembar status yang sudah diratakan. */
+  function gayaLembar(): { transform?: ViewStyle['transform'] } {
+    const gaya = StyleSheet.flatten(screen.getByTestId('lembar-status').props.style);
+    return { transform: gaya.transform };
+  }
+
+  it('lembar status naik dari bawah saat order pertama tampil', async () => {
+    const spyNilai = jest.spyOn(reanimated, 'useSharedValue');
+    const spyWaktu = jest.spyOn(reanimated, 'withTiming');
+    spyWaktu.mockClear();
+
+    await tampilkan({ status: 'ASSIGNED' });
+
+    expect(spyNilai).toHaveBeenCalledWith(56);
+    expect(gayaLembar().transform).toEqual([{ translateY: 0 }]);
+    const naik = spyWaktu.mock.calls.find(
+      (panggilan) => panggilan[1]?.duration === 420,
+    );
+    expect(naik).toBeDefined();
+    expect(naik?.[0]).toBe(0);
+  });
+
+  it('anak lembar yang sudah ada bergerak masuk dengan jeda berurutan', async () => {
+    await tampilkan({ status: 'PREPARING', driverId: 'driver-1' });
+
+    const anak = screen.getAllByTestId('anak-lembar');
+    expect(anak.length).toBeGreaterThan(0);
+    anak.forEach((satu) => {
+      expect(satu.props.entering).toBeDefined();
+    });
+  });
+
+  it('anak lembar yang muncul belakangan tidak bergerak masuk', async () => {
+    mockGetOrderById.mockResolvedValueOnce(orderDengan({ items: [], notes: '' }));
+    render(elemenLayar(true));
+    await flush();
+
+    const awal = screen.getAllByTestId('anak-lembar');
+    expect(awal.length).toBeGreaterThan(0);
+    awal.forEach((satu) => {
+      expect(satu.props.entering).toBeDefined();
+    });
+
+    mockGetOrderById.mockResolvedValue(ORDER);
+    await act(async () => {
+      triggerConnect();
+    });
+    await flush();
+
+    const anakBaru = screen.getAllByTestId('anak-lembar');
+    const rincianBaru = anakBaru[anakBaru.length - 1];
+    expect(rincianBaru.props.entering).toBeUndefined();
+  });
+
+  it('cincin avatar driver ada dan digambar saat baris itu dipasang', async () => {
+    await tampilkan({ status: 'PREPARING', driverId: 'driver-1' });
+
+    const cincin = within(screen.getByTestId('cincin-avatar')).UNSAFE_getAllByType(DrawnStroke);
+    expect(cincin).toHaveLength(1);
+    expect(cincin[0].props.delay).toBe(300);
+    expect(cincin[0].props.duration).toBe(520);
+    expect(cincin[0].props.animate).toBe(true);
+  });
+
+  it('avatar yang mencari driver tidak punya cincin', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    expect(screen.queryByTestId('cincin-avatar')).toBeNull();
+  });
+
+  it('cincin avatar driver yang muncul belakangan sudah utuh', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    await act(async () => {
+      triggerAccepted({
+        orderId: ORDER.id,
+        driverId: 'driver-1',
+        status: 'PREPARING',
+        version: 2,
+      });
+    });
+    await flush();
+
+    const cincin = within(screen.getByTestId('cincin-avatar')).UNSAFE_getAllByType(DrawnStroke);
+    expect(cincin).toHaveLength(1);
+    expect(cincin[0].props.animate).toBe(false);
+  });
+
+  it('pin alamat jatuh dari atas lalu muncul', async () => {
+    const spyWaktu = jest.spyOn(reanimated, 'withTiming');
+    const spyJeda = jest.spyOn(reanimated, 'withDelay');
+    spyWaktu.mockClear();
+    spyJeda.mockClear();
+
+    await tampilkan({ status: 'ASSIGNED' });
+
+    expect(spyJeda).toHaveBeenCalledWith(330, expect.anything());
+    const nilai = spyWaktu.mock.calls.map((panggilan) => panggilan[0]);
+    const mulai = nilai.indexOf(-14);
+    expect(mulai).toBeGreaterThanOrEqual(0);
+    expect(nilai.slice(mulai, mulai + 4)).toEqual([-14, 2, -1, 0]);
+  });
+
+  it('dengan kurangi gerakan lembar tidak naik dan isinya tidak bergerak', async () => {
+    const spyGerak = jest.spyOn(reanimated, 'useReducedMotion').mockReturnValue(true);
+    const spyWaktu = jest.spyOn(reanimated, 'withTiming');
+    spyWaktu.mockClear();
+
+    try {
+      await tampilkan({ status: 'PREPARING', driverId: 'driver-1' });
+
+      expect(gayaLembar().transform).toEqual([{ translateY: 0 }]);
+      screen.getAllByTestId('anak-lembar').forEach((satu) => {
+        expect(satu.props.entering).toBeUndefined();
+      });
+      const naik = spyWaktu.mock.calls.find(
+        (panggilan) => panggilan[1]?.duration === 420,
+      );
+      expect(naik).toBeUndefined();
+
+      const cincin = within(screen.getByTestId('cincin-avatar')).UNSAFE_getAllByType(DrawnStroke);
+      expect(cincin[0].props.animate).toBe(false);
+
+      const pin = StyleSheet.flatten(screen.getByTestId('ikon-alamat').props.style);
+      expect(pin.opacity).toBe(1);
+      expect(pin.transform).toEqual([{ translateY: 0 }]);
+    } finally {
+      spyGerak.mockRestore();
     }
   });
 });

@@ -30,6 +30,8 @@ export interface DrawnStrokeProps {
   animate?: boolean;
   /** Jeda sebelum garis digambar, dalam milidetik. */
   delay?: number;
+  /** Lamanya garis digambar, dalam milidetik. */
+  duration?: number;
 }
 
 /**
@@ -45,6 +47,7 @@ export function DrawnStroke({
   strokeWidth,
   animate = true,
   delay = 0,
+  duration = motion.duration.drawLine,
 }: DrawnStrokeProps): React.JSX.Element {
   // Panjang dibulatkan ke atas, supaya ujung garis tidak jatuh di celah.
   const panjang = Math.ceil(length);
@@ -57,9 +60,9 @@ export function DrawnStroke({
     }
     offset.value = withDelay(
       delay,
-      withTiming(0, { duration: motion.duration.drawLine, easing: standardEasing }),
+      withTiming(0, { duration, easing: standardEasing }),
     );
-  }, [animate, delay, offset]);
+  }, [animate, delay, duration, offset]);
 
   const animatedProps = useAnimatedProps(() => ({
     strokeDashoffset: offset.value,
@@ -95,6 +98,7 @@ export function DrawnPath({
   strokeWidth,
   animate = true,
   delay = 0,
+  duration,
 }: DrawnPathProps): React.JSX.Element {
   return (
     <Svg width={width} height={height} viewBox={viewBox}>
@@ -105,6 +109,7 @@ export function DrawnPath({
         strokeWidth={strokeWidth}
         animate={animate}
         delay={delay}
+        duration={duration}
       />
     </Svg>
   );

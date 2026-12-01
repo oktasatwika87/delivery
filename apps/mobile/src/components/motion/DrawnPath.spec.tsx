@@ -6,8 +6,10 @@
 import React from 'react';
 import { render } from '@testing-library/react-native';
 import { Path } from 'react-native-svg';
+import * as reanimated from 'react-native-reanimated';
 
-import { DrawnPath } from './DrawnPath';
+import { DrawnPath, DrawnStroke } from './DrawnPath';
+import { motion } from '../../theme/tokens';
 
 const WARNA = '#ffffff';
 
@@ -73,5 +75,43 @@ describe('garis digambar', () => {
     expect(path.props.strokeLinecap).toBe('round');
     expect(path.props.strokeLinejoin).toBe('round');
     expect(path.props.fill).toBe('none');
+  });
+
+  it('garis digambar dengan durasi yang diberikan', () => {
+    const spyWaktu = jest.spyOn(reanimated, 'withTiming');
+    try {
+      render(
+        <DrawnStroke
+          d="M0 0 L10 10"
+          length={14}
+          color={WARNA}
+          strokeWidth={2}
+          duration={520}
+        />,
+      );
+
+      expect(spyWaktu).toHaveBeenCalledWith(
+        0,
+        expect.objectContaining({ duration: 520 }),
+      );
+    } finally {
+      spyWaktu.mockRestore();
+    }
+  });
+
+  it('tanpa durasi yang diberikan garis memakai durasi bawaan', () => {
+    const spyWaktu = jest.spyOn(reanimated, 'withTiming');
+    try {
+      render(
+        <DrawnStroke d="M0 0 L10 10" length={14} color={WARNA} strokeWidth={2} />,
+      );
+
+      expect(spyWaktu).toHaveBeenCalledWith(
+        0,
+        expect.objectContaining({ duration: motion.duration.drawLine }),
+      );
+    } finally {
+      spyWaktu.mockRestore();
+    }
   });
 });

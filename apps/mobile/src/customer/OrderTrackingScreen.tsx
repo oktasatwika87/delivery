@@ -17,6 +17,7 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withTiming,
 } from 'react-native-reanimated';
 
@@ -34,13 +35,17 @@ import { StatusLabel } from '../components/StatusLabel';
 import { TrackRoute } from '../components/TrackRoute';
 import type { LangkahRute } from '../components/TrackRoute';
 import { InitialWindowProvider, useInitialWindow } from '../components/motion/InitialWindow';
+import { DrawnStroke } from '../components/motion/DrawnPath';
 import {
+  deretTitik,
+  enterFromBelow,
   exitEasing,
   fadeIn,
   fadeOut,
   geserTinggi,
   masukSkala,
   standardEasing,
+  staggerDelay,
 } from '../components/motion/presets';
 import { useGantiIsi } from '../components/motion/useGantiIsi';
 import { formatCurrency } from '../formatCurrency';
@@ -100,6 +105,40 @@ const KELUAR_CHAT = fadeOut();
 const KELUAR_PUDAR = fadeOut();
 /** Skala ikon avatar saat ikonnya berubah. */
 const SKALA_IKON_AWAL = 0.6;
+/** Jeda sebelum pin alamat jatuh ke tempatnya. */
+const JEDA_PIN = 330;
+/** Lamanya pin alamat muncul, dalam milidetik. */
+const DURASI_PIN_MUNCUL = 253;
+/** Jeda sebelum cincin avatar digambar. */
+const JEDA_CINCIN = 300;
+/** Radius cincin avatar driver, dalam px. */
+const RADIUS_CINCIN = 25;
+/** Sisi gambar cincin avatar, sedikit lebih besar dari avatarnya. */
+const SISI_CINCIN = 52;
+/** Jarak cincin dari avatar, biar cincinnya tepat mengelilingi avatar. */
+const JARAK_CINCIN = 2;
+/** Panjang keliling cincin avatar, dipakai untuk pola putus garisnya. */
+const PANJANG_CINCIN = 2 * Math.PI * RADIUS_CINCIN;
+/**
+ * Jalur cincin avatar, mulai dari atas lalu searah jarum jam.
+ *
+ * Titik awal di atas, jadi cincinnya kelihatan digambar dari atas.
+ */
+const JALUR_CINCIN = 'M 26 1 A 25 25 0 0 1 26 51 A 25 25 0 0 1 26 1';
+/**
+ * Titik waktu pin alamat jatuh.
+ *
+ * Nilai negatif berarti pin lebih tinggi dari tempatnya, jadi pin turun ke
+ * tempatnya dengan sedikit pantulan.
+ */
+const TITIK_PIN = [
+  { persen: 0, nilai: -14 },
+  { persen: 55, nilai: 2 },
+  { persen: 78, nilai: -1 },
+  { persen: 100, nilai: 0 },
+];
+/** Gerak masuk anak lembar, atau kosong kalau anak itu tidak bergerak. */
+type MasukAnak = ReturnType<typeof enterFromBelow> | undefined;
 /** Batas sorotan baris orang dari isi barisnya, di atas dan bawah. */
 const SOROTAN_ATAS = -8;
 /** Batas sorotan baris orang dari isi barisnya, di kiri dan kanan. */
@@ -479,6 +518,8 @@ interface IsiBarisOrangProps {
    * dan sedang menghilang. Ikon avatarnya justru ikut mengecil.
    */
   lama?: boolean;
+  /** True kalau baris ini sudah ada sejak layar pertama dibuka. */
+  pertama: boolean;
 }
 
 function IsiBarisOrang({
@@ -487,6 +528,7 @@ function IsiBarisOrang({
   order,
   onOpenChat,
   lama = false,
+  pertama,
 }: IsiBarisOrangProps): React.JSX.Element {
   const { colors } = useTheme();
   const dalamJendela = useInitialWindow();
@@ -494,6 +536,11 @@ function IsiBarisOrang({
   const mencari = jenis === 'mencari';
   /** Isi baru hanya boleh bergerak kalau layarnya sudah lama terbuka. */
   const bolehGerak = !lama && !dalamJendela && !kurangiGerak;
+  /**
+   * Cincin avatar digambar hanya sekali, saat baris ini dipasang pertama
+   * kali. Cincin yang muncul belakangan langsung utuh.
+   */
+  const [gambarCincin] = useState(pertama && !kurangiGerak && !mencari);
 
   /**
    * Arah gerak ikon avatar.
@@ -537,6 +584,24 @@ function IsiBarisOrang({
   return (
     <>
       <View style={[styles.avatar, { backgroundColor: colors.fillNeutral }]}>
+        {mencari ? null : (
+          <Svg
+            testID="cincin-avatar"
+            width={SISI_CINCIN}
+            height={SISI_CINCIN}
+            style={styles.cincinAvatar}
+          >
+            <DrawnStroke
+              d={JALUR_CINCIN}
+              length={PANJANG_CINCIN}
+              color={colors.info}
+              strokeWidth={2}
+              animate={gambarCincin}
+              delay={JEDA_CINCIN}
+              duration={motion.duration.cincin}
+            />
+          </Svg>
+        )}
         <Animated.View
           testID={lama ? 'ikon-avatar-lama' : 'ikon-avatar'}
           style={gayaIkon}
@@ -659,6 +724,7 @@ function OrangLama({
         order={order}
         onOpenChat={onOpenChat}
         lama
+        pertama={false}
       />
     </Animated.View>
   );
@@ -714,6 +780,8 @@ interface BarisOrangProps {
   asalPerubahan: AsalPerubahan;
   order: Order;
   onOpenChat: (roomId: string) => void;
+  /** True kalau baris ini sudah ada sejak layar pertama dibuka. */
+  pertama: boolean;
 }
 
 /**
@@ -736,6 +804,7 @@ function BarisOrang({
   asalPerubahan,
   order,
   onOpenChat,
+  pertama,
 }: BarisOrangProps): React.JSX.Element {
   const ganti = useGantiIsi({ jenis, bolehChat }, `${jenis}|${bolehChat}`);
   /** Ukuran isi baris orang terakhir, dipakai untuk mengunci isi lama. */
@@ -798,6 +867,7 @@ function BarisOrang({
           bolehChat={bolehChat}
           order={order}
           onOpenChat={onOpenChat}
+          pertama={pertama}
         />
       </Animated.View>
       {ganti.lama !== null ? (
@@ -816,17 +886,49 @@ function BarisOrang({
 }
 
 /** Baris alamat: jalan, kota dan kode pos, nama penerima dan telepon. */
-function BarisAlamat({ order }: { order: Order }): React.JSX.Element {
+function BarisAlamat({
+  order,
+  pertama,
+}: {
+  order: Order;
+  /** True kalau baris ini sudah ada sejak layar pertama dibuka. */
+  pertama: boolean;
+}): React.JSX.Element {
   const { colors } = useTheme();
+  const kurangiGerak = useReducedMotion();
   const alamat = order.deliveryAddress;
   const kota = [alamat.city, alamat.postalCode]
     .filter((bagian) => bagian.length > 0)
     .join(' ');
 
+  /** Pin jatuh hanya sekali, jadi geraknya dikunci sejak baris ini dipasang. */
+  const [jatuh] = useState(pertama && !kurangiGerak);
+  const tinggiPin = useSharedValue(0);
+  const opasitasPin = useSharedValue(jatuh ? 0 : 1);
+
+  useEffect(() => {
+    if (!jatuh) return;
+    tinggiPin.value = withDelay(
+      JEDA_PIN,
+      deretTitik(TITIK_PIN, motion.duration.pinJatuh, standardEasing),
+    );
+    opasitasPin.value = withDelay(
+      JEDA_PIN,
+      withTiming(1, { duration: DURASI_PIN_MUNCUL, easing: standardEasing }),
+    );
+  }, [jatuh, tinggiPin, opasitasPin]);
+
+  const gayaPin = useAnimatedStyle(() => ({
+    opacity: opasitasPin.value,
+    transform: [{ translateY: tinggiPin.value }],
+  }));
+
   return (
     <View testID="baris-alamat" style={styles.barisAlamat}>
       <View style={styles.kolomIkon}>
-        <Icon name="location_on" size={size.iconMd} color={colors.textMuted} />
+        <Animated.View testID="ikon-alamat" style={gayaPin}>
+          <Icon name="location_on" size={size.iconMd} color={colors.textMuted} />
+        </Animated.View>
       </View>
       <View style={styles.kolomTeks}>
         <Text style={[styles.judulAlamat, { color: colors.text }]}>{alamat.street}</Text>
@@ -917,6 +1019,7 @@ function IsiOrder({
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const dalamJendela = useInitialWindow();
+  const kurangiGerak = useReducedMotion();
 
   /**
    * Motor goyang selama order dalam perjalanan.
@@ -925,6 +1028,68 @@ function IsiOrder({
    * geraknya tidak berjalan tanpa yang melihat.
    */
   const goyang = terlihat && appAktif && view.langkah === 3;
+
+  /**
+   * True selama render pertama.
+   *
+   * Penanda ini dipakai supaya anak lembar yang sudah ada waktu order pertama
+   * tampil bergerak masuk, sedangkan anak yang muncul belakangan langsung
+   * tampil saja.
+   */
+  const renderPertama = useRef(true);
+  useEffect(() => {
+    renderPertama.current = false;
+  }, []);
+
+  /** Kenaikan lembar status, dalam dp. */
+  const naikLembar = useSharedValue(kurangiGerak ? 0 : motion.jarakLembarNaik);
+  useEffect(() => {
+    if (kurangiGerak) return;
+    naikLembar.value = withTiming(0, {
+      duration: motion.duration.lembarNaik,
+      easing: standardEasing,
+    });
+  }, [kurangiGerak, naikLembar]);
+
+  const gayaLembar = useAnimatedStyle(() => ({
+    transform: [{ translateY: naikLembar.value }],
+  }));
+
+  /**
+   * Gerak masuk anak lembar yang sudah ada di render pertama.
+   *
+   * Nilainya dikunci sejak render pertama, jadi anak yang muncul belakangan
+   * tidak ikut bergerak masuk. Jeda masuknya menurut urutan tampil di lembar,
+   * banner ikut dihitung.
+   */
+  const [enteringAwal] = useState<Record<string, MasukAnak>>(() => {
+    let urutan = 0;
+    /** Nomor urut anak berikutnya di lembar. */
+    const ambil = (): number => {
+      const nomor = urutan;
+      urutan += 1;
+      return nomor;
+    };
+    /** Gerak masuk anak dengan nomor itu, atau kosong kalau tidak bergerak. */
+    const masuk = (nomor: number): MasukAnak =>
+      kurangiGerak ? undefined : enterFromBelow(120 + staggerDelay(nomor));
+
+    // Banner tampil di atas anak yang lain, jadi urutannya dihitung dulu.
+    if (view.bannerTerputus) ambil();
+    if (hasilCari) ambil();
+    if (view.bannerLepas) ambil();
+    if (view.bannerHpDriver) ambil();
+
+    const daftar: Record<string, MasukAnak> = {};
+    if (view.barisOrang) {
+      daftar.orang = masuk(ambil());
+      daftar.garis = masuk(ambil());
+    }
+    daftar.alamat = masuk(ambil());
+    if (view.kotakTunai) daftar.tunai = masuk(ambil());
+    if (order.items.length > 0 || order.notes) daftar.rincian = masuk(ambil());
+    return daftar;
+  });
 
   const aksiCariDriverLain: readonly [BannerAction] = [
     {
@@ -936,7 +1101,7 @@ function IsiOrder({
 
   return (
     <ScrollView
-      style={[styles.gulir, { backgroundColor: colors.surface }]}
+      style={[styles.gulir, { backgroundColor: colors.header }]}
       contentContainerStyle={styles.konten}
     >
       <View
@@ -954,6 +1119,7 @@ function IsiOrder({
             backgroundColor: colors.surface,
             paddingBottom: space[6] + insets.bottom,
           },
+          gayaLembar,
         ]}
       >
         {view.bannerTerputus ? (
@@ -986,6 +1152,7 @@ function IsiOrder({
         {view.barisOrang ? (
           <Animated.View
             testID="anak-lembar"
+            entering={enteringAwal.orang}
             layout={dalamJendela ? undefined : GESER_TINGGI}
             exiting={dalamJendela ? undefined : KELUAR_PUDAR}
           >
@@ -995,12 +1162,14 @@ function IsiOrder({
               asalPerubahan={asalPerubahan}
               order={order}
               onOpenChat={onOpenChat}
+              pertama={renderPertama.current}
             />
           </Animated.View>
         ) : null}
         {view.barisOrang ? (
           <Animated.View
             testID="anak-lembar"
+            entering={enteringAwal.garis}
             layout={dalamJendela ? undefined : GESER_TINGGI}
             exiting={dalamJendela ? undefined : KELUAR_PUDAR}
           >
@@ -1012,13 +1181,15 @@ function IsiOrder({
         ) : null}
         <Animated.View
           testID="anak-lembar"
+          entering={enteringAwal.alamat}
           layout={dalamJendela ? undefined : GESER_TINGGI}
         >
-          <BarisAlamat order={order} />
+          <BarisAlamat order={order} pertama={renderPertama.current} />
         </Animated.View>
         {view.kotakTunai ? (
           <Animated.View
             testID="anak-lembar"
+            entering={enteringAwal.tunai}
             layout={dalamJendela ? undefined : GESER_TINGGI}
           >
             <CashBox
@@ -1030,12 +1201,18 @@ function IsiOrder({
         {order.items.length > 0 || order.notes ? (
           <Animated.View
             testID="anak-lembar"
+            entering={enteringAwal.rincian}
             layout={dalamJendela ? undefined : GESER_TINGGI}
           >
             <Rincian order={order} />
           </Animated.View>
         ) : null}
       </Animated.View>
+      <View
+        testID="pantulan-bawah"
+        pointerEvents="none"
+        style={[styles.pantulanBawah, { backgroundColor: colors.surface }]}
+      />
     </ScrollView>
   );
 }
@@ -1234,6 +1411,13 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
   },
+  pantulanBawah: {
+    position: 'absolute',
+    top: '100%',
+    height: TINGGI_PANTULAN,
+    left: 0,
+    right: 0,
+  },
   kepala: {
     paddingBottom: PADDING_BAWAH_KEPALA,
   },
@@ -1319,6 +1503,11 @@ const styles = StyleSheet.create({
     borderRadius: SISI_IKON / 2,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  cincinAvatar: {
+    position: 'absolute',
+    left: -JARAK_CINCIN,
+    top: -JARAK_CINCIN,
   },
   kolomTeks: {
     flex: 1,
