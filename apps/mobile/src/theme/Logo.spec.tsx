@@ -3,11 +3,15 @@
  *
  * react-native-svg dipetakan ke tiruan di src/__mocks__/react-native-svg.ts,
  * jadi tes memeriksa props Svg, G, dan Path yang diteruskan.
+ *
+ * Logo punya dua lapis: huruf M, lalu tali dan helm yang bisa berayun. Jadi
+ * Svg di dalam logo ada dua, bukan satu.
  */
 
 import React from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { render } from '@testing-library/react-native';
+import { useSharedValue } from 'react-native-reanimated';
 import Svg, { G, Path } from 'react-native-svg';
 
 import { Logo } from './Logo';
@@ -15,16 +19,36 @@ import { ThemeProvider } from './ThemeProvider';
 import { themes } from './tokens';
 
 const VIEW_BOX = '0 0 200 172';
+const VIEW_BOX_AYUN = '-3 -4 200 200';
+const JALUR_HURUF_M = 'M20 108 V24 L60 78 L100 24 V108';
+const JALUR_TALI = 'M95 98 C103 90 120 92 118 116';
+const PIVOT_AYUN = { x: 97, y: 96 };
+const TINGGI_BAWAAN = 43;
+
+/** Logo dengan nilai ayunan sendiri. */
+function LogoAyun({ sudutAwal = 0 }: { sudutAwal?: number }): React.JSX.Element {
+  const ayun = useSharedValue(sudutAwal);
+  return <Logo ayun={ayun} />;
+}
+
+/** Daftar jalur gambar di dalam satu lapis svg. */
+function jalurLapis(svg: { props: { children?: React.ReactNode } }): string[] {
+  return React.Children.toArray(svg.props.children)
+    .map((item) =>
+      React.isValidElement<{ d?: string }>(item) ? (item.props.d ?? '') : '',
+    )
+    .filter((d) => d !== '');
+}
 
 describe('Logo', () => {
   it('Svg menerima viewBox logo', () => {
-    const { UNSAFE_getByType } = render(<Logo />);
-    expect(UNSAFE_getByType(Svg).props.viewBox).toBe(VIEW_BOX);
+    const { UNSAFE_getAllByType } = render(<Logo />);
+    expect(UNSAFE_getAllByType(Svg)[0].props.viewBox).toBe(VIEW_BOX);
   });
 
   it('tinggi bawaan 43 dan lebarnya ikut perbandingan logo', () => {
-    const { UNSAFE_getByType } = render(<Logo />);
-    const svg = UNSAFE_getByType(Svg);
+    const { UNSAFE_getAllByType } = render(<Logo />);
+    const svg = UNSAFE_getAllByType(Svg)[0];
     expect(svg.props.height).toBe(43);
     expect(svg.props.width).toBeCloseTo((43 * 200) / 172);
   });
@@ -77,10 +101,53 @@ describe('Logo', () => {
   });
 
   it('logo berperan sebagai gambar dengan label M Delivery', () => {
-    const { UNSAFE_getByType } = render(<Logo />);
-    const wadah = UNSAFE_getByType(View);
-    expect(wadah.props.accessible).toBe(true);
-    expect(wadah.props.accessibilityRole).toBe('image');
-    expect(wadah.props.accessibilityLabel).toBe('M Delivery');
+    const { UNSAFE_getAllByType } = render(<Logo />);
+    const wadah = UNSAFE_getAllByType(View).find(
+      (el) => el.props.accessibilityLabel === 'M Delivery',
+    );
+    expect(wadah?.props.accessible).toBe(true);
+    expect(wadah?.props.accessibilityRole).toBe('image');
+  });
+
+  it('huruf M ada di lapis pertama dan tali ada di lapis kedua', () => {
+    const { UNSAFE_getAllByType } = render(<Logo />);
+    const svgs = UNSAFE_getAllByType(Svg);
+    expect(svgs).toHaveLength(2);
+    expect(jalurLapis(svgs[0])).toEqual([JALUR_HURUF_M]);
+    expect(jalurLapis(svgs[1])).toEqual([JALUR_TALI]);
+    expect(svgs[1].props.viewBox).toBe(VIEW_BOX_AYUN);
+  });
+
+  it('lapisan ayunan berputar dari titik gantung tali', () => {
+    const { getByTestId } = render(<Logo />);
+    const gaya = StyleSheet.flatten(getByTestId('lapisan-ayun').props.style);
+    const skala = TINGGI_BAWAAN / 172;
+    expect(gaya.left + gaya.width / 2).toBeCloseTo(PIVOT_AYUN.x * skala, 5);
+    expect(gaya.top + gaya.height / 2).toBeCloseTo(PIVOT_AYUN.y * skala, 5);
+  });
+
+  it('lapisan ayunan boleh keluar dari kotak logo', () => {
+    const { UNSAFE_getAllByType, getByTestId } = render(<Logo />);
+    const wadah = UNSAFE_getAllByType(View).find(
+      (el) => el.props.accessibilityLabel === 'M Delivery',
+    );
+    const gayaWadah = StyleSheet.flatten(wadah?.props.style);
+    expect(gayaWadah.overflow).toBe('visible');
+
+    const gaya = StyleSheet.flatten(getByTestId('lapisan-ayun').props.style);
+    expect(gaya.left).toBeLessThan(0);
+    expect(gaya.top).toBeLessThan(0);
+  });
+
+  it('helm berayun mengikuti nilai sudut yang diberikan', () => {
+    const { getByTestId } = render(<LogoAyun sudutAwal={12} />);
+    const gaya = StyleSheet.flatten(getByTestId('lapisan-ayun').props.style);
+    expect(gaya.transform).toEqual([{ rotate: '12deg' }]);
+  });
+
+  it('tanpa nilai ayunan helm tetap diam di posisi awal', () => {
+    const { getByTestId } = render(<Logo />);
+    const gaya = StyleSheet.flatten(getByTestId('lapisan-ayun').props.style);
+    expect(gaya.transform).toEqual([{ rotate: '0deg' }]);
   });
 });

@@ -96,6 +96,7 @@ describe('token gerak', () => {
       tandaBenar: 260,
       lambai: 2400,
       anggukBadan: 600,
+      ayunHelm: 1000,
     });
   });
 
@@ -109,6 +110,7 @@ describe('token gerak', () => {
     expect(motion.curve.motor).toEqual([0.45, 0, 0.2, 1]);
     expect(motion.curve.pantul).toEqual([0.34, 1.56, 0.64, 1]);
     expect(motion.curve.bolakBalik).toEqual([0.42, 0, 0.58, 1]);
+    expect(motion.curve.ayun).toEqual([0.33, 0, 0.4, 1]);
   });
 
   it('skala ditekan, jarak goyang, dan panjang jendela awal', () => {

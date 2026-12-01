@@ -266,6 +266,7 @@ export const motion = {
     tandaBenar: 260,
     lambai: 2400,
     anggukBadan: 600,
+    ayunHelm: 1000,
   },
   stagger: {
     enter: 50,
@@ -279,6 +280,7 @@ export const motion = {
     motor: [0.45, 0, 0.2, 1],
     pantul: [0.34, 1.56, 0.64, 1],
     bolakBalik: [0.42, 0, 0.58, 1],
+    ayun: [0.33, 0, 0.4, 1],
   },
   pressScale: 0.95,
   pressDrop: 1,

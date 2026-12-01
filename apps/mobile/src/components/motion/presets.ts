@@ -35,6 +35,8 @@ export const motorEasing = Easing.bezier(...motion.curve.motor);
 export const pantulEasing = Easing.bezier(...motion.curve.pantul);
 /** Kurva bolak balik: pelan di awal dan di akhir, cepat di tengah. */
 export const bolakBalikEasing = Easing.bezier(...motion.curve.bolakBalik);
+/** Kurva ayunan: helm jatuh ke satu sisi lalu pelan kembali ke tengah. */
+export const ayunEasing = Easing.bezier(...motion.curve.ayun);
 
 /**
  * Konfigurasi gerak yang dipakai semua animasi.
