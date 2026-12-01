@@ -280,7 +280,7 @@ export function Button({
   // Sapu butuh lebar tombol, jadi lebar diambil dari pengukuran tata letak.
   const ukurTombol = useCallback(
     (peristiwa: LayoutChangeEvent) => {
-      tombol.uraiLebar(peristiwa.nativeEvent.layout.width);
+      tombol.aturLebar(peristiwa.nativeEvent.layout.width);
     },
     [tombol],
   );

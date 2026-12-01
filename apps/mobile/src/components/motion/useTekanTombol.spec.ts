@@ -34,7 +34,7 @@ describe('useTekanTombol', () => {
     const { result } = renderHook(() => useTekanTombol(true));
 
     act(() => {
-      result.current.uraiLebar(200);
+      result.current.aturLebar(200);
     });
 
     expect(result.current.siapSapu).toBe(true);
@@ -44,7 +44,7 @@ describe('useTekanTombol', () => {
     const { result } = renderHook(() => useTekanTombol(true));
 
     act(() => {
-      result.current.uraiLebar(200);
+      result.current.aturLebar(200);
     });
 
     expect(result.current.gayaSapu).toMatchObject({
@@ -56,7 +56,7 @@ describe('useTekanTombol', () => {
     const { result, rerender } = renderHook(() => useTekanTombol(true));
 
     act(() => {
-      result.current.uraiLebar(200);
+      result.current.aturLebar(200);
     });
     act(() => {
       result.current.onPressIn();
@@ -75,7 +75,7 @@ describe('useTekanTombol', () => {
       const { result } = renderHook(() => useTekanTombol(true));
 
       act(() => {
-        result.current.uraiLebar(200);
+        result.current.aturLebar(200);
       });
       timing.mockClear();
       act(() => {
@@ -102,7 +102,7 @@ describe('useTekanTombol', () => {
       const { result } = renderHook(() => useTekanTombol(true));
 
       act(() => {
-        result.current.uraiLebar(200);
+        result.current.aturLebar(200);
       });
       act(() => {
         result.current.onPressIn();
@@ -124,7 +124,7 @@ describe('useTekanTombol', () => {
     const { result, rerender } = renderHook(() => useTekanTombol(true));
 
     act(() => {
-      result.current.uraiLebar(200);
+      result.current.aturLebar(200);
     });
     act(() => {
       result.current.onPressIn();
@@ -149,7 +149,7 @@ describe('useTekanTombol', () => {
       const { result } = renderHook(() => useTekanTombol(true));
 
       act(() => {
-        result.current.uraiLebar(200);
+        result.current.aturLebar(200);
       });
       act(() => {
         result.current.onPressIn();
@@ -179,7 +179,7 @@ describe('useTekanTombol', () => {
       const { result } = renderHook(() => useTekanTombol(true));
 
       act(() => {
-        result.current.uraiLebar(200);
+        result.current.aturLebar(200);
       });
       act(() => {
         result.current.onPressIn();
@@ -205,7 +205,7 @@ describe('useTekanTombol', () => {
     );
 
     act(() => {
-      result.current.uraiLebar(200);
+      result.current.aturLebar(200);
     });
     act(() => {
       result.current.onPressIn();
@@ -229,7 +229,7 @@ describe('useTekanTombol', () => {
     );
 
     act(() => {
-      result.current.uraiLebar(200);
+      result.current.aturLebar(200);
     });
     act(() => {
       result.current.onPressIn();

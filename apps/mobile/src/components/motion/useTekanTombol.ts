@@ -63,7 +63,7 @@ export function useTekanTombol(aktif: boolean) {
   }));
 
   /** Lebar tombol diketahui dari pengukuran, sapu butuh lebar itu. */
-  const uraiLebar = useCallback(
+  const aturLebar = useCallback(
     (lebarBaru: number) => {
       setLebar(lebarBaru);
       sapu.value = -lebarBaru;
@@ -173,10 +173,10 @@ export function useTekanTombol(aktif: boolean) {
   return {
     gayaTombol,
     gayaSapu,
-    uraiLebar,
+    aturLebar,
     onPressIn,
     onPressOut,
-    /** True kalau lebar tombol sudah diketahui, jadi sapu boleh tampil. */
+    /** Bernilai true kalau lebar tombol sudah diketahui, jadi sapu boleh tampil. */
     siapSapu: lebar > 0,
   };
 }
