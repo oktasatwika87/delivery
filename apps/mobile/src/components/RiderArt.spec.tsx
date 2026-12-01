@@ -11,7 +11,15 @@ import { render } from '@testing-library/react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 
-import { RiderArt, UKURAN_RIDER, sudutRoda } from './RiderArt';
+import {
+  RiderArt,
+  UKURAN_RIDER,
+  opasitasLengan,
+  pivotCondong,
+  sudutCondong,
+  sudutRoda,
+  ukuranRider,
+} from './RiderArt';
 import { JALUR_CANGKANG, JALUR_KACA, JALUR_PET } from '../theme/Logo';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { themes } from '../theme/tokens';
@@ -68,6 +76,38 @@ function Gambar({
   const geser = useSharedValue(geserAwal);
   const arah = useSharedValue(arahAwal);
   return <RiderArt geser={geser} arah={arah} />;
+}
+
+/** Gambar dengan lengan yang sedang melambai. */
+function GambarLengan({
+  lenganAwal = 0,
+  tanganAwal = 0,
+}: {
+  lenganAwal?: number;
+  tanganAwal?: number;
+}): React.JSX.Element {
+  const lengan = useSharedValue(lenganAwal);
+  const tangan = useSharedValue(tanganAwal);
+  return <RiderArt lengan={lengan} tangan={tangan} />;
+}
+
+/** Gambar dengan badan yang sedang bergerak. */
+function GambarBadan({ badanAwal = 0 }: { badanAwal?: number }): React.JSX.Element {
+  const badan = useSharedValue(badanAwal);
+  return <RiderArt badan={badan} />;
+}
+
+/** Gambar yang sedang condong. */
+function GambarCondong({
+  condongAwal = 0,
+  arahAwal = 1,
+}: {
+  condongAwal?: number;
+  arahAwal?: number;
+}): React.JSX.Element {
+  const condong = useSharedValue(condongAwal);
+  const arah = useSharedValue(arahAwal);
+  return <RiderArt condong={condong} arah={arah} />;
 }
 
 /** Gaya gambar motor yang sedang dirender. */
@@ -246,13 +286,119 @@ describe('RiderArt', () => {
 
     const gaya = StyleSheet.flatten(wadah[0].props.style);
     expect(gaya.transform).toEqual([
-      { rotate: `${sudutRoda(30, 1)}deg` },
+      { rotate: `${sudutRoda(30, 1, UKURAN_RIDER.jariJariRoda)}deg` },
     ]);
   });
 
   it('sudut roda dihitung dari pergeseran dan dibalik saat cermin', () => {
-    expect(sudutRoda(0, 1)).toBe(0);
-    expect(sudutRoda(UKURAN_RIDER.jariJariRoda, 1)).toBeCloseTo(57.2958, 3);
-    expect(sudutRoda(UKURAN_RIDER.jariJariRoda, -1)).toBeCloseTo(-57.2958, 3);
+    expect(sudutRoda(0, 1, UKURAN_RIDER.jariJariRoda)).toBe(0);
+    expect(sudutRoda(UKURAN_RIDER.jariJariRoda, 1, UKURAN_RIDER.jariJariRoda)).toBeCloseTo(57.2958, 3);
+    expect(sudutRoda(UKURAN_RIDER.jariJariRoda, -1, UKURAN_RIDER.jariJariRoda)).toBeCloseTo(-57.2958, 3);
+  });
+
+  it('ukuran gambar bebas mengikuti lebar yang diminta', () => {
+    const pohon = render(<RiderArt lebar={244} />);
+
+    const utama = pohon
+      .UNSAFE_getAllByType(Svg)
+      .find((el) => el.props.viewBox === '0 -8 160 104');
+    expect(utama?.props.width).toBe(244);
+    expect(utama?.props.height).toBeCloseTo(158.6, 1);
+  });
+
+  it('ukuranRider menghitung semua ukuran dari lebar', () => {
+    const ukuran = ukuranRider(244);
+
+    expect(ukuran.skala).toBeCloseTo(1.525, 4);
+    expect(ukuran.lebar).toBe(244);
+    expect(ukuran.tinggi).toBeCloseTo(158.6, 1);
+    expect(ukuran.dasarRodaY).toBeCloseTo(146.4, 1);
+    expect(ukuran.ujungRodaDepanX).toBeCloseTo(189.1, 1);
+    expect(ukuran.jariJariRoda).toBeCloseTo(18.3, 1);
+  });
+
+  it('opasitas lengan mengecil saat sudut lengan turun', () => {
+    expect(opasitasLengan(0)).toBe(1);
+    expect(opasitasLengan(25)).toBe(0.5);
+    expect(opasitasLengan(50)).toBe(0);
+    expect(opasitasLengan(70)).toBe(0);
+    expect(opasitasLengan(-10)).toBe(1);
+  });
+
+  it('lengan tidak digambar kalau sudutnya tidak diberi', () => {
+    const pohon = render(gambar());
+
+    expect(pohon.queryByTestId('lapisan-lengan', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('lengan digambar sebagai dua ruas yang berputar di titik sambungan', () => {
+    const pohon = render(<GambarLengan lenganAwal={10} tanganAwal={5} />);
+
+    const daftar = jalur(pohon);
+    expect(daftar).toContain('M74 24 L90 12');
+    expect(daftar).toContain('M90 12 L94 -4');
+
+    const atas = StyleSheet.flatten(
+      pohon.getByTestId('lengan-atas', { includeHiddenElements: true }).props.style,
+    );
+    expect(atas.transform).toEqual([{ rotate: '10deg' }]);
+
+    const bawah = StyleSheet.flatten(
+      pohon.getByTestId('lengan-bawah', { includeHiddenElements: true }).props.style,
+    );
+    expect(bawah.transform).toEqual([{ rotate: '5deg' }]);
+  });
+
+  it('lengan jadi pudar saat sudutnya turun', () => {
+    const pohon = render(<GambarLengan lenganAwal={25} />);
+
+    const atas = StyleSheet.flatten(
+      pohon.getByTestId('lengan-atas', { includeHiddenElements: true }).props.style,
+    );
+    expect(atas.opacity).toBe(0.5);
+  });
+
+  it('badan menggeser lapisan badan ke atas', () => {
+    const pohon = render(<GambarBadan badanAwal={-2} />);
+
+    const badan = StyleSheet.flatten(
+      pohon.getByTestId('lapisan-badan', { includeHiddenElements: true }).props.style,
+    );
+    expect(badan.transform).toEqual([{ translateY: -2 * UKURAN_RIDER.skala }]);
+  });
+
+  it('condong memiringkan seluruh gambar dari bawah roda depan', () => {
+    const pohon = render(<GambarCondong condongAwal={10} />);
+
+    expect(gayaGambar(pohon).transform).toEqual([
+      { translateX: 0 },
+      { translateX: 124 * UKURAN_RIDER.skala },
+      { translateY: 96 * UKURAN_RIDER.skala },
+      { rotate: '10deg' },
+      { translateX: -124 * UKURAN_RIDER.skala },
+      { translateY: -96 * UKURAN_RIDER.skala },
+      { scaleX: 1 },
+    ]);
+  });
+
+  it('condong saat gambar dibalik memakai titik roda depan yang tercermin', () => {
+    const pohon = render(<GambarCondong condongAwal={10} arahAwal={-1} />);
+
+    expect(gayaGambar(pohon).transform).toEqual([
+      { translateX: 0 },
+      { translateX: 36 * UKURAN_RIDER.skala },
+      { translateY: 96 * UKURAN_RIDER.skala },
+      { rotate: '-10deg' },
+      { translateX: -36 * UKURAN_RIDER.skala },
+      { translateY: -96 * UKURAN_RIDER.skala },
+      { scaleX: -1 },
+    ]);
+  });
+
+  it('titik condong di bawah roda depan dan dicerminkan saat gambar dibalik', () => {
+    expect(pivotCondong(1)).toEqual({ x: 124, y: 88 });
+    expect(pivotCondong(-1)).toEqual({ x: 36, y: 88 });
+    expect(sudutCondong(10, 1)).toBe(10);
+    expect(sudutCondong(10, -1)).toBe(-10);
   });
 });
