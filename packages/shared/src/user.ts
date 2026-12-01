@@ -19,3 +19,9 @@ export interface User {
   phone: string;
   version: number;
 }
+
+/** Pola nomor HP: diawali 08, lalu 8 sampai 11 angka. */
+export const POLA_NOMOR_HP = /^08\d{8,11}$/;
+
+/** Panjang minimal kata sandi, sama dengan aturan backend. */
+export const PANJANG_MINIMAL_KATA_SANDI = 8;
