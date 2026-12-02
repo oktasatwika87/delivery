@@ -20,6 +20,7 @@ import { useInitialWindow } from './InitialWindow';
 import {
   deretTitik,
   standardEasing,
+  SUDUT_DIAM_STEMPEL,
   TITIK_STEMPEL_OPASITAS,
   TITIK_STEMPEL_SKALA,
   TITIK_STEMPEL_SUDUT,
@@ -42,7 +43,7 @@ const JEDA_STEMPEL = 300;
 const JEDA_DENTUM = 520;
 
 /** Keadaan akhir stempel, dipakai kalau stempel tidak perlu jatuh. */
-const AKHIR = { opasitas: 1, skala: 1, sudut: -10 };
+const AKHIR = { opasitas: 1, skala: 1, sudut: SUDUT_DIAM_STEMPEL };
 /** Keadaan awal stempel, dipakai kalau lunasnya belum diketahui. */
 const AWAL = { opasitas: 0, skala: 1.8, sudut: -18 };
 

@@ -15,6 +15,7 @@ import { useStempel } from './useStempel';
 import { InitialWindowProvider } from './InitialWindow';
 import * as presets from './presets';
 import {
+  SUDUT_DIAM_STEMPEL,
   TITIK_STEMPEL_OPASITAS,
   TITIK_STEMPEL_SKALA,
   TITIK_STEMPEL_SUDUT,
@@ -211,5 +212,12 @@ describe('useStempel', () => {
       { persen: 60, nilai: 1 },
       { persen: 100, nilai: 1 },
     ]);
+  });
+
+  it('sudut diam stempel sama dengan titik terakhirnya', () => {
+    expect(SUDUT_DIAM_STEMPEL).toBe(-10);
+    expect(TITIK_STEMPEL_SUDUT[TITIK_STEMPEL_SUDUT.length - 1].nilai).toBe(
+      SUDUT_DIAM_STEMPEL,
+    );
   });
 });

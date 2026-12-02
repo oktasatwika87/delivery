@@ -153,6 +153,14 @@ export const TITIK_STEMPEL_SKALA: TitikWaktu[] = [
 ];
 
 /**
+ * Sudut stempel saat diam, dalam derajat.
+ *
+ * Stempel miring lalu diam di miring itu. Nilai ini juga dipakai untuk
+ * menghitung ruang yang dibutuhkan stempel miring.
+ */
+export const SUDUT_DIAM_STEMPEL = -10;
+
+/**
  * Titik waktu sudut stempel lunas.
  *
  * Sudutnya dalam derajat, jadi stempel miring lalu diam di miring itu.
@@ -160,8 +168,8 @@ export const TITIK_STEMPEL_SKALA: TitikWaktu[] = [
 export const TITIK_STEMPEL_SUDUT: TitikWaktu[] = [
   { persen: 0, nilai: -18 },
   { persen: 60, nilai: -9 },
-  { persen: 80, nilai: -10 },
-  { persen: 100, nilai: -10 },
+  { persen: 80, nilai: SUDUT_DIAM_STEMPEL },
+  { persen: 100, nilai: SUDUT_DIAM_STEMPEL },
 ];
 
 /**
