@@ -82,8 +82,15 @@ export interface Order {
   /**
    * Ringkasan pembayaran order ini, hanya diisi di GET /orders/:id untuk
    * customer order itu. Null kalau belum ada pembayaran yang tercatat.
+   *
+   * collectedAt berisi waktu payment tercatat di server (ISO 8601), dan
+   * hanya diisi kalau statusnya CAPTURED.
    */
-  payment?: { method: PaymentMethod; status: PaymentStatus } | null;
+  payment?: {
+    method: PaymentMethod;
+    status: PaymentStatus;
+    collectedAt?: string;
+  } | null;
 }
 
 /** Request body untuk create order dari mobile. */

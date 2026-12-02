@@ -609,6 +609,9 @@ export class OrdersService {
    * Ringkasan pembayaran order: method dan status dari baris payments yang
    * paling baru. Baris yang sudah dihapus atau ditandai yatim diabaikan,
    * jadi pembayaran driver lama yang order-nya sudah dilepas tidak terhitung.
+   *
+   * Waktu payment tercatat ikut dibawa kalau statusnya CAPTURED, jadi
+   * stempel lunas di layar customer punya jam yang benar.
    */
   private async ringkasanPayment(orderId: string): Promise<Order['payment']> {
     const row = await this.prisma.payment.findFirst({
@@ -619,10 +622,17 @@ export class OrdersService {
         orphanedAt: null,
       },
       orderBy: { createdAt: 'desc' },
-      select: { method: true, status: true },
+      select: { method: true, status: true, createdAt: true },
     });
 
     if (!row) return null;
+    if (row.status === 'CAPTURED') {
+      return {
+        method: row.method,
+        status: row.status,
+        collectedAt: row.createdAt.toISOString(),
+      };
+    }
     return { method: row.method, status: row.status };
   }
 

@@ -407,7 +407,11 @@ export function useCustomerOrder(orderId: string, terlihat: boolean): CustomerOr
 
       const berikut: Order = {
         ...sekarang,
-        payment: { method: 'CASH', status: 'CAPTURED' },
+        payment: {
+          method: 'CASH',
+          status: 'CAPTURED',
+          collectedAt: payload.collectedAt,
+        },
       };
       orderRef.current = berikut;
       // Penerimaan tunai bukan perubahan status order, jadi asal perubahannya

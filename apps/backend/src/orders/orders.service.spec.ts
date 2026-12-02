@@ -2137,18 +2137,42 @@ describe('OrdersService', () => {
         expect(result.payment).toBeNull();
       });
 
-      test('baris payment CASH CAPTURED, bawa method dan status', async () => {
+      test('baris payment CASH CAPTURED, bawa method, status, dan jam tunai diterima', async () => {
         mockPrisma.order.findUnique.mockResolvedValue(
           makeOrderWith(OrderStatusDb.OUT_FOR_DELIVERY, driverId, menitLalu(10)),
         );
         mockPrisma.payment.findFirst.mockResolvedValue({
           method: 'CASH',
           status: 'CAPTURED',
+          createdAt: new Date('2026-09-02T08:00:00.000Z'),
         });
 
         const result = await service.findById(orderId, customerId);
 
-        expect(result.payment).toEqual({ method: 'CASH', status: 'CAPTURED' });
+        expect(result.payment).toEqual({
+          method: 'CASH',
+          status: 'CAPTURED',
+          collectedAt: '2026-09-02T08:00:00.000Z',
+        });
+      });
+
+      test('payment PENDING tidak punya kunci jam tunai diterima', async () => {
+        mockPrisma.order.findUnique.mockResolvedValue(
+          makeOrderWith(OrderStatusDb.OUT_FOR_DELIVERY, driverId, menitLalu(10)),
+        );
+        mockPrisma.payment.findFirst.mockResolvedValue({
+          method: 'CASH',
+          status: 'PENDING',
+          createdAt: new Date('2026-09-02T08:00:00.000Z'),
+        });
+
+        const result = await service.findById(orderId, customerId);
+        const payment = result.payment;
+
+        expect(payment).toEqual({ method: 'CASH', status: 'PENDING' });
+        expect(
+          payment !== null && payment !== undefined && 'collectedAt' in payment,
+        ).toBe(false);
       });
 
       test('baris payment lain selain PAYMENT diabaikan', async () => {
@@ -2200,6 +2224,7 @@ describe('OrdersService', () => {
         mockPrisma.payment.findFirst.mockResolvedValue({
           method: 'CASH',
           status: 'CAPTURED',
+          createdAt: new Date('2026-09-02T08:00:00.000Z'),
         });
 
         const result = await service.findById(orderId, customerId);
@@ -2207,7 +2232,11 @@ describe('OrdersService', () => {
         expect(mockPrisma.payment.findFirst).toHaveBeenCalledWith(
           expect.objectContaining({ orderBy: expect.objectContaining({ createdAt: 'desc' }) }),
         );
-        expect(result.payment).toEqual({ method: 'CASH', status: 'CAPTURED' });
+        expect(result.payment).toEqual({
+          method: 'CASH',
+          status: 'CAPTURED',
+          collectedAt: '2026-09-02T08:00:00.000Z',
+        });
       });
 
       test('driver: jawaban tidak membawa payment', async () => {

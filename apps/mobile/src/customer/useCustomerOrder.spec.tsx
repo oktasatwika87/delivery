@@ -440,7 +440,36 @@ describe('useCustomerOrder', () => {
       expect(result.current.data?.order.payment).toEqual({
         method: 'CASH',
         status: 'CAPTURED',
+        collectedAt: '2026-09-02T08:00:00.000Z',
       });
+    });
+
+    it('jam tunerima dari cod_collected tetap ada setelah jawaban server yang telat', async () => {
+      const { result } = renderHook(() => useCustomerOrder('order-1', true));
+      await flush();
+
+      act(() => {
+        triggerCodCollected({
+          orderId: 'order-1',
+          amountCents: 25000,
+          currency: 'IDR',
+          collectedAt: '2026-09-02T08:00:00.000Z',
+        });
+      });
+      expect(result.current.data?.order.payment?.collectedAt).toBe(
+        '2026-09-02T08:00:00.000Z',
+      );
+
+      // Jawaban server yang telat dan tidak membawa payment.
+      mockGetOrderById.mockResolvedValueOnce({ ...ORDER });
+      act(() => {
+        triggerConnect();
+      });
+      await flush();
+
+      expect(result.current.data?.order.payment?.collectedAt).toBe(
+        '2026-09-02T08:00:00.000Z',
+      );
     });
 
     it('order:cod_collected untuk order lain tidak berpengaruh', async () => {
@@ -474,6 +503,7 @@ describe('useCustomerOrder', () => {
       expect(result.current.data?.order.payment).toEqual({
         method: 'CASH',
         status: 'CAPTURED',
+        collectedAt: '2026-09-02T08:00:00.000Z',
       });
 
       // Get yang telat dan tidak membawa payment.
@@ -486,6 +516,7 @@ describe('useCustomerOrder', () => {
       expect(result.current.data?.order.payment).toEqual({
         method: 'CASH',
         status: 'CAPTURED',
+        collectedAt: '2026-09-02T08:00:00.000Z',
       });
     });
 
@@ -510,6 +541,7 @@ describe('useCustomerOrder', () => {
       expect(result.current.data?.order.payment).toEqual({
         method: 'CASH',
         status: 'CAPTURED',
+        collectedAt: '2026-09-02T08:00:00.000Z',
       });
 
       // Kejadian order dari socket tidak membawa payment.
@@ -527,6 +559,7 @@ describe('useCustomerOrder', () => {
       expect(result.current.data?.order.payment).toEqual({
         method: 'CASH',
         status: 'CAPTURED',
+        collectedAt: '2026-09-02T08:00:00.000Z',
       });
     });
 
@@ -1245,6 +1278,7 @@ describe('useCustomerOrder', () => {
       expect(result.current.data?.order.payment).toEqual({
         method: 'CASH',
         status: 'CAPTURED',
+        collectedAt: '2026-09-02T08:00:00.000Z',
       });
     });
 

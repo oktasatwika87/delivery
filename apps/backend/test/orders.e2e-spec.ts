@@ -2142,17 +2142,23 @@ describe('Orders (e2e) - accept/reject', () => {
       }
     });
 
-    test('200: baris CASH CAPTURED, bawa method dan status', async () => {
+    test('200: baris CASH CAPTURED, bawa method, status, dan jam tunai diterima', async () => {
       const orderId = 'e2e00000-0000-0000-0000-000000000c02';
       await createAssignedOrder(orderId, customerUserId, driverUserId);
-      await buatPayment(orderId, 'c02');
+      await buatPayment(orderId, 'c02', {
+        createdAt: new Date('2026-09-02T08:00:00.000Z'),
+      });
       try {
         const resp = await request(app.getHttpServer())
           .get(`/orders/${orderId}`)
           .set('Authorization', `Bearer ${customerToken}`)
           .expect(200);
 
-        expect(resp.body.payment).toEqual({ method: 'CASH', status: 'CAPTURED' });
+        expect(resp.body.payment).toEqual({
+          method: 'CASH',
+          status: 'CAPTURED',
+          collectedAt: '2026-09-02T08:00:00.000Z',
+        });
       } finally {
         await cleanupOrder(orderId);
       }
@@ -2169,7 +2175,7 @@ describe('Orders (e2e) - accept/reject', () => {
       await buatPayment(orderId, 'c03-baru', {
         method: 'CASH',
         status: 'CAPTURED',
-        createdAt: new Date(),
+        createdAt: new Date('2026-09-02T08:00:00.000Z'),
       });
       try {
         const resp = await request(app.getHttpServer())
@@ -2177,7 +2183,11 @@ describe('Orders (e2e) - accept/reject', () => {
           .set('Authorization', `Bearer ${customerToken}`)
           .expect(200);
 
-        expect(resp.body.payment).toEqual({ method: 'CASH', status: 'CAPTURED' });
+        expect(resp.body.payment).toEqual({
+          method: 'CASH',
+          status: 'CAPTURED',
+          collectedAt: '2026-09-02T08:00:00.000Z',
+        });
       } finally {
         await cleanupOrder(orderId);
       }
