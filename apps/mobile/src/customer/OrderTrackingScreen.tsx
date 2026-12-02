@@ -30,7 +30,6 @@ import { AppBar } from '../components/AppBar';
 import { Banner } from '../components/Banner';
 import type { BannerAction } from '../components/Banner';
 import { Button } from '../components/Button';
-import { Card } from '../components/Card';
 import { CashBox } from '../components/CashBox';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { ScreenFrame } from '../components/ScreenFrame';
@@ -62,19 +61,13 @@ import { motion, radius, size, space, stroke, type } from '../theme/tokens';
 import { customerTrackView, teksHasilCariDriverLain } from './customerTrackView';
 import type { CustomerTrackView } from './customerTrackView';
 import { GarisBilah, MotorBilah } from './BilahStatus';
+import { RincianRingkas } from './RincianRingkas';
+import { StrukRincian } from './StrukRincian';
+import { isiStruk } from './isiStruk';
 import { JARAK_CIUT, nilaiGulir } from './gerakGulir';
 import { useCustomerOrder } from './useCustomerOrder';
 import type { AsalPerubahan } from './useCustomerOrder';
 
-/** Tanda kali di rincian barang. */
-const TANDA_KALI = '\u00d7';
-/**
- * Spasi tak-putus di rincian barang.
- *
- * Spasi biasa di antara tanda kali dan jumlah bisa jadi pemenggalan baris,
- * jadi pemisah itu dikunci supaya tetap satu baris.
- */
-const SPASI_TAK_PUTUS = '\u00a0';
 /** Titik tengah di baris nama penerima. */
 const TITIK_TENGAH = '\u00b7';
 /**
@@ -88,14 +81,6 @@ const PADDING_BAWAH_KEPALA = 32;
 const LEBAR_JUDUL = 290;
 /** Sisi avatar dan lebar kolom ikon. */
 const SISI_IKON = 48;
-/** Jarak atas baris barang. */
-const ATAS_BARIS_ITEM = 10;
-/** Jarak antar isi baris barang. */
-const JARAK_BARIS_ITEM = 12;
-/** Jarak atas baris catatan. */
-const ATAS_CATATAN = 12;
-/** Jarak antar isi baris catatan. */
-const JARAK_CATATAN = 10;
 /** Gerak tinggi wadah judul kepala dan isi lembar saat isinya berubah. */
 const GESER_TINGGI = geserTinggi();
 /** Judul kepala pudar masuk. */
@@ -1015,47 +1000,6 @@ function BarisAlamat({
   );
 }
 
-/** Rincian order: barang yang dibeli dan catatan. */
-function Rincian({ order }: { order: Order }): React.JSX.Element {
-  const { colors } = useTheme();
-
-  return (
-    <View testID="rincian">
-      <Card accessibilityLabel="Rincian">
-        <Text
-          accessibilityRole="header"
-          style={[styles.judulRincian, { color: colors.textSubtle }]}
-        >
-          Rincian
-        </Text>
-        {/* Id barang dari server selalu kosong, jadi kunci baris pakai
-            urutan dan id produk. */}
-        {order.items.map((item, urutan) => (
-          <View key={`${urutan}-${item.productId}`} style={styles.barisItem}>
-            <Text style={[styles.namaBarang, { color: colors.text }]}>
-              {item.name}{' '}
-              <Text style={{ color: colors.textSubtle }}>
-                {`${TANDA_KALI}${SPASI_TAK_PUTUS}${item.quantity}`}
-              </Text>
-            </Text>
-            <Text style={[styles.hargaBarang, { color: colors.text }]}>
-              {formatCurrency(item.unitPriceCents * item.quantity, order.currency)}
-            </Text>
-          </View>
-        ))}
-        {order.notes ? (
-          <View style={styles.barisCatatan}>
-            <Icon name="edit_note" size={size.iconMd} color={colors.textSubtle} />
-            <Text style={[styles.isiCatatan, { color: colors.textMuted }]}>
-              {order.notes}
-            </Text>
-          </View>
-        ) : null}
-      </Card>
-    </View>
-  );
-}
-
 /** Isi layar: kepala gelap di atas, lembar terang di bawahnya. */
 interface IsiOrderProps {
   order: Order;
@@ -1068,6 +1012,8 @@ interface IsiOrderProps {
   onTutupHasilCari: () => void;
   /** Membuka lembar konfirmasi cari driver lain. */
   onBukaCariDriverLain: () => void;
+  /** Membuka struk rincian order. */
+  onBukaStruk: () => void;
   /** True kalau permintaan driver lain sedang jalan. */
   memintaDriverLain: boolean;
   /** True kalau layar sedang terlihat. */
@@ -1092,6 +1038,7 @@ function IsiOrder({
   hasilCari,
   onTutupHasilCari,
   onBukaCariDriverLain,
+  onBukaStruk,
   memintaDriverLain,
   terlihat,
   appAktif,
@@ -1112,6 +1059,14 @@ function IsiOrder({
    * geraknya tidak berjalan tanpa yang melihat.
    */
   const goyang = terlihat && appAktif && view.langkah === 3;
+
+  /**
+   * Isi struk ringkas.
+   *
+   * Jumlah barang dan total diambil dari sumber yang sama dengan struk
+   * lengkap, jadi kartu ringkas dan struk tidak pernah berbeda isi.
+   */
+  const isi = isiStruk(order, view, Date.now());
 
   /**
    * True selama render pertama.
@@ -1333,7 +1288,12 @@ function IsiOrder({
             entering={enteringAwal.rincian}
             layout={dalamJendela ? undefined : GESER_TINGGI}
           >
-            <Rincian order={order} />
+            <RincianRingkas
+              jumlahBarang={isi.jumlahBarang}
+              total={isi.total}
+              lunas={isi.lunas}
+              onBuka={onBukaStruk}
+            />
           </Animated.View>
         ) : null}
       </Animated.View>
@@ -1431,6 +1391,8 @@ export function OrderTrackingScreen({
 
   const [lembarCari, setLembarCari] = useState(false);
   const [hasilCari, setHasilCari] = useState<HasilCari | null>(null);
+  /** True kalau struk rincian sedang terbuka. */
+  const [strukTerbuka, setStrukTerbuka] = useState(false);
   /** Nomor permintaan, dipakai sebagai kunci banner hasilnya. */
   const hitunganCari = useRef(0);
   /** Tampilan yang ditahan selama lembar keluar lewat Ya. */
@@ -1504,6 +1466,16 @@ export function OrderTrackingScreen({
 
   const tutupLembarCari = useCallback(() => {
     setLembarCari(false);
+  }, []);
+
+  /** Membuka struk rincian order. */
+  const bukaStruk = useCallback(() => {
+    setStrukTerbuka(true);
+  }, []);
+
+  /** Menutup struk rincian order. */
+  const tutupStruk = useCallback(() => {
+    setStrukTerbuka(false);
   }, []);
 
   /** Menutup banner hasil permintaan driver lain. */
@@ -1591,6 +1563,7 @@ export function OrderTrackingScreen({
               hasilCari={hasilTampil}
               onTutupHasilCari={tutupHasilCari}
               onBukaCariDriverLain={bukaLembarCari}
+              onBukaStruk={bukaStruk}
               memintaDriverLain={memintaDriverLain}
               terlihat={terlihat}
               appAktif={appAktif}
@@ -1626,6 +1599,14 @@ export function OrderTrackingScreen({
         onMulaiKeluar={mulaiTahan}
         onSelesaiKeluar={selesaiTahan}
       />
+      {orderTampil !== null && viewTampil !== null ? (
+        <StrukRincian
+          visible={strukTerbuka}
+          order={orderTampil}
+          view={viewTampil}
+          onTutup={tutupStruk}
+        />
+      ) : null}
     </ScreenFrame>
   );
 }
@@ -1771,34 +1752,6 @@ const styles = StyleSheet.create({
   },
   isiAlamat: {
     ...type.bodySm,
-  },
-  judulRincian: {
-    ...type.labelSm,
-  },
-  barisItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: JARAK_BARIS_ITEM,
-    marginTop: ATAS_BARIS_ITEM,
-  },
-  namaBarang: {
-    ...type.bodyMd,
-    flex: 1,
-  },
-  hargaBarang: {
-    ...type.bodyMd,
-    fontVariant: ['tabular-nums'],
-  },
-  barisCatatan: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: JARAK_CATATAN,
-    marginTop: ATAS_CATATAN,
-  },
-  isiCatatan: {
-    ...type.bodySm,
-    flex: 1,
   },
   galat: {
     flex: 1,

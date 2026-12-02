@@ -26,7 +26,9 @@ import { OrderTrackingScreen } from './OrderTrackingScreen';
 import { BATAS_TAHAN_MS, faktorSkalaLabel } from './OrderTrackingScreen';
 import { Banner } from '../components/Banner';
 import { DrawnStroke } from '../components/motion/DrawnPath';
+import * as presets from '../components/motion/presets';
 import { orderStatusLabel } from '../orderStatusLabel';
+import { formatCurrency } from '../formatCurrency';
 import { formatOrderTime } from '../formatOrderTime';
 import { syncEvents } from '../sync/syncEvents';
 import { ApiError, UnauthorizedError } from '../sync/client';
@@ -734,24 +736,136 @@ describe('layar status order customer', () => {
     }
   });
 
-  it('rincian: barang, tanda kali, harga baris, dan catatan, tanpa total', async () => {
+  it('rincian: kartu ringkas di lembar, struk menampilkan barang dan catatan', async () => {
     await tampilkan({ status: 'PREPARING', driverId: 'driver-1' });
 
-    const rincian = within(screen.getByTestId('rincian'));
-    expect(rincian.getByText('Rincian')).toBeTruthy();
-    expect(rincian.getByText('Mie Goreng \u00d7\u00a01')).toBeTruthy();
-    // Pemisah tanda kali dan jumlah tidak boleh putus baris.
-    const isiTandaKali = rincian
-      .UNSAFE_getAllByType(Text)
-      .map((elemen) => elemen.props.children)
-      .filter(
-        (isi): isi is string =>
-          typeof isi === 'string' && isi.includes('\u00d7'),
+    const kartu = within(screen.getByTestId('rincian-ringkas'));
+    expect(kartu.getByText('Rincian')).toBeTruthy();
+    expect(kartu.getByText('1 barang')).toBeTruthy();
+    expect(kartu.getByText(formatCurrency(23000, 'IDR'))).toBeTruthy();
+    // Lembar tidak lagi menampilkan nama barang.
+    expect(screen.queryByText('Mie Goreng')).toBeNull();
+
+    fireEvent.press(screen.getByTestId('rincian-ringkas'));
+
+    const struk = within(screen.getByTestId('kertas-struk'));
+    expect(struk.getByText('Mie Goreng')).toBeTruthy();
+    expect(struk.getByText('Tolong dibungkus rapi')).toBeTruthy();
+  });
+
+  it('rincian: mengetuk kartu ringkas membuka struk, tombol tutup menutupnya', async () => {
+    await tampilkan({ status: 'PREPARING', driverId: 'driver-1' });
+
+    expect(screen.queryByTestId('tombol-tutup-struk')).toBeNull();
+
+    fireEvent.press(screen.getByTestId('rincian-ringkas'));
+    await flush();
+
+    expect(screen.getByTestId('tombol-tutup-struk')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('tombol-tutup-struk'));
+    await flush();
+
+    expect(screen.queryByTestId('tombol-tutup-struk')).toBeNull();
+  });
+
+  it('rincian: order yang sudah lunas punya stempel kecil tanpa gerak', async () => {
+    const deret = jest.spyOn(presets, 'deretTitik');
+
+    await tampilkan({
+      status: 'OUT_FOR_DELIVERY',
+      driverId: 'driver-1',
+      payment: { method: 'CASH', status: 'CAPTURED' },
+    });
+
+    expect(
+      screen.getByTestId('stempel-kecil', { includeHiddenElements: true }),
+    ).toBeTruthy();
+    expect(deret).not.toHaveBeenCalledWith(
+      presets.TITIK_STEMPEL_SKALA,
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(deret).not.toHaveBeenCalledWith(
+      presets.titikDentum(1),
+      expect.anything(),
+      expect.anything(),
+    );
+
+    deret.mockRestore();
+  });
+
+  it('rincian: cod_collected setelah jendela awal menjatuhkan stempel kecil', async () => {
+    jest.useFakeTimers();
+    try {
+      const deret = jest.spyOn(presets, 'deretTitik');
+
+      await tampilkan({ status: 'OUT_FOR_DELIVERY', driverId: 'driver-1' });
+
+      // Jendela awal sudah lewat, jadi stempel boleh jatuh dengan gerak.
+      await act(async () => {
+        jest.advanceTimersByTime(600);
+      });
+
+      await act(async () => {
+        triggerCodCollected({
+          orderId: ORDER.id,
+          amountCents: 23000,
+          currency: 'IDR',
+          collectedAt: '2026-08-30T01:00:00.000Z',
+        });
+      });
+      await flush();
+
+      expect(
+        screen.getByTestId('stempel-kecil', { includeHiddenElements: true }),
+      ).toBeTruthy();
+      expect(deret).toHaveBeenCalledWith(
+        presets.TITIK_STEMPEL_SKALA,
+        420,
+        expect.anything(),
       );
-    expect(isiTandaKali).toEqual(['\u00d7\u00a01']);
-    expect(rincian.getByText(/Rp\s23\.000/)).toBeTruthy();
-    expect(rincian.getByText('Tolong dibungkus rapi')).toBeTruthy();
-    expect(screen.queryByText('Total')).toBeNull();
+      expect(deret).toHaveBeenCalledWith(
+        presets.titikDentum(1),
+        260,
+        expect.anything(),
+      );
+
+      deret.mockRestore();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('struk: cod_collected saat struk terbuka menambah stempel besar', async () => {
+    await tampilkan({ status: 'OUT_FOR_DELIVERY', driverId: 'driver-1' });
+
+    fireEvent.press(screen.getByTestId('rincian-ringkas'));
+    await flush();
+
+    expect(screen.getByText('Tunai ke driver')).toBeTruthy();
+    expect(
+      screen.queryByTestId('stempel-besar', { includeHiddenElements: true }),
+    ).toBeNull();
+
+    await act(async () => {
+      triggerCodCollected({
+        orderId: ORDER.id,
+        amountCents: 23000,
+        currency: 'IDR',
+        collectedAt: '2026-08-30T01:00:00.000Z',
+      });
+    });
+    await flush();
+
+    expect(screen.getByText('Tunai diterima')).toBeTruthy();
+    expect(
+      screen.getByTestId('stempel-besar', { includeHiddenElements: true }),
+    ).toBeTruthy();
+    expect(
+      screen.getByTestId('stempel-jam', { includeHiddenElements: true }).props
+        .children,
+    ).toBe(formatOrderTime(Date.parse('2026-08-30T01:00:00.000Z'), Date.now()));
   });
 
   it('rincian: dua barang tanpa id tidak bikin kunci bentrok', async () => {
@@ -777,6 +891,9 @@ describe('layar status order customer', () => {
         },
       ],
     });
+
+    fireEvent.press(screen.getByTestId('rincian-ringkas'));
+    await flush();
 
     // Kunci baris barang tidak boleh sama antar barang, soalnya server
     // memang tidak pernah mengirim id barang.
@@ -2248,8 +2365,8 @@ describe('gerak pembuka lembar status', () => {
     await flush();
 
     const anakBaru = screen.getAllByTestId('anak-lembar');
-    const rincianBaru = anakBaru[anakBaru.length - 1];
-    expect(rincianBaru.props.entering).toBeUndefined();
+    const ringkasBaru = anakBaru[anakBaru.length - 1];
+    expect(ringkasBaru.props.entering).toBeUndefined();
   });
 
   it('cincin avatar driver ada dan digambar saat baris itu dipasang', async () => {
