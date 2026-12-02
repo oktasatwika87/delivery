@@ -12,7 +12,7 @@ import Animated from 'react-native-reanimated';
 import type { AnimatedStyle } from 'react-native-reanimated';
 
 import { useTheme } from '../theme/ThemeProvider';
-import { fontFamily, radius, stroke } from '../theme/tokens';
+import { fontFamily, radius, space, stroke } from '../theme/tokens';
 import { SUDUT_DIAM_STEMPEL } from './motion/presets';
 
 /** Sisi huruf LUNAS di stempel besar. */
@@ -35,6 +35,11 @@ const TINGGI_JAM = 14;
 const JARAK_HURUF_JAM = 0.4;
 /** Sudut stempel kecil. */
 const SUDUT_KECIL = 6;
+
+/**
+ * Jarak kotak margin stempel ke nominal atau pil di kanannya, dalam dp.
+ */
+export const JARAK_STEMPEL = space[2];
 
 export interface StempelProps {
   /** Besar untuk struk, kecil untuk kartu ringkas. */

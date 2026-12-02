@@ -3,10 +3,11 @@
  *
  * Kartu ringkas cuma menampilkan jumlah barang dan total. Diketuk, kartu ini
  * membuka struk rincian. Kalau tunainya sudah diterima, stempel lunas kecil
- * ada di atas kartu.
+ * menempel di kiri total.
  */
 
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { fireEvent, render, within } from '@testing-library/react-native';
 
 import { RincianRingkas } from './RincianRingkas';
@@ -105,5 +106,39 @@ describe('RincianRingkas', () => {
       260,
       expect.anything(),
     );
+  });
+
+  it('lunas: stempel kecil ada di kelompok kanan dan menempel di kirinya', () => {
+    const pohon = render(elemen({ lunas: true }));
+
+    const kanan = within(pohon.getByTestId('kelompok-kanan'));
+    expect(
+      kanan.getByTestId('stempel-kecil', { includeHiddenElements: true }),
+    ).toBeTruthy();
+
+    const gaya = StyleSheet.flatten(
+      pohon.getByTestId('tempat-stempel-kecil').props.style,
+    );
+    expect(gaya.position).toBe('absolute');
+    expect(gaya.right).toBe('100%');
+    expect(gaya.marginRight).toBe(8);
+
+    const anak = pohon.getByTestId('kelompok-kanan').props.children;
+    expect(anak[0].props.testID).toBe('tempat-stempel-kecil');
+  });
+
+  it('lunas: label kiri digambar di atas stempel', () => {
+    const pohon = render(elemen({ lunas: true }));
+
+    const gaya = StyleSheet.flatten(
+      pohon.getByTestId('kolom-kiri').props.style,
+    );
+    expect(gaya.zIndex).toBe(1);
+  });
+
+  it('belum lunas: tidak ada tempat stempel kecil', () => {
+    const pohon = render(elemen());
+
+    expect(pohon.queryByTestId('tempat-stempel-kecil')).toBeNull();
   });
 });

@@ -3,7 +3,7 @@
  *
  * Kartu ini cuma menampilkan jumlah barang dan total. Diketuk, kartu ini
  * membuka struk rincian. Kalau tunainya sudah diterima, stempel lunas kecil
- * ada di atas kartu.
+ * menempel di kiri total.
  */
 
 import React from 'react';
@@ -11,7 +11,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { Card } from '../components/Card';
-import { Stempel } from '../components/Stempel';
+import { JARAK_STEMPEL, Stempel } from '../components/Stempel';
 import { useStempel } from '../components/motion/useStempel';
 import { Icon } from '../theme/Icon';
 import { useTheme } from '../theme/ThemeProvider';
@@ -53,7 +53,7 @@ export function RincianRingkas({
       >
         <Card>
           <View style={styles.baris}>
-            <View style={styles.kolom}>
+            <View testID="kolom-kiri" style={[styles.kolom, styles.kiri]}>
               <Text style={[type.labelSm, { color: colors.textSubtle }]}>
                 Rincian
               </Text>
@@ -61,7 +61,16 @@ export function RincianRingkas({
                 {teksJumlahBarang(jumlahBarang)}
               </Text>
             </View>
-            <View style={styles.kanan}>
+            <View testID="kelompok-kanan" style={styles.kanan}>
+              {lunas ? (
+                <View
+                  testID="tempat-stempel-kecil"
+                  pointerEvents="none"
+                  style={styles.tempatStempel}
+                >
+                  <Stempel ukuran="kecil" gaya={gayaStempel} />
+                </View>
+              ) : null}
               <Text style={[type.stat, { color: colors.text }]}>{total}</Text>
               <Icon
                 name="chevron_right"
@@ -70,11 +79,6 @@ export function RincianRingkas({
               />
             </View>
           </View>
-          {lunas ? (
-            <View style={styles.lapisanStempel} pointerEvents="none">
-              <Stempel ukuran="kecil" gaya={gayaStempel} />
-            </View>
-          ) : null}
         </Card>
       </Pressable>
     </Animated.View>
@@ -90,14 +94,21 @@ const styles = StyleSheet.create({
   kolom: {
     gap: space[1],
   },
+  // Label kiri dinaikkan, jadi tetap digambar di atas stempel kalau stempel
+  // sampai di belakangnya.
+  kiri: {
+    zIndex: 1,
+  },
   kanan: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[2],
   },
-  lapisanStempel: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
+  // Stempel ditaruh di luar kelompok kanan, di sebelah kirinya, jadi nominal
+  // tidak pernah tertimpa. Letak vertikalnya ikut rata tengah kelompok itu.
+  tempatStempel: {
+    position: 'absolute',
+    right: '100%',
+    marginRight: JARAK_STEMPEL,
   },
 });
