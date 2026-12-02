@@ -34,7 +34,7 @@ import Svg, { Line, Path } from 'react-native-svg';
 import type { Order } from '@delivery/shared';
 
 import { Button } from '../components/Button';
-import { Stempel } from '../components/Stempel';
+import { JARAK_STEMPEL, Stempel } from '../components/Stempel';
 import { exitEasing, standardEasing } from '../components/motion/presets';
 import { useStempel } from '../components/motion/useStempel';
 import { Icon } from '../theme/Icon';
@@ -149,6 +149,15 @@ function StrukRincianDalam({
   const { gayaStempel, gayaDentum } = useStempel(isi.lunas, JARAK_DENTUM);
 
   const [lebar, setLebar] = useState(0);
+  // Lebar nominal Total dan pil Bayar, dipakai untuk meletakkan stempel.
+  const [lebarNominal, setLebarNominal] = useState(0);
+  const [lebarPil, setLebarPil] = useState(0);
+
+  // Nominal dan pil rata kanan di barisnya, jadi lebarnya sama dengan
+  // jaraknya dari tepi kanan blok.
+  const lebarKanan = Math.max(lebarNominal, isi.bayar === null ? 0 : lebarPil);
+  // Stempel baru diletakkan setelah lebar nominal dan pil diketahui.
+  const siap = lebarNominal > 0 && (isi.bayar === null || lebarPil > 0);
 
   // Kalau gerak dikurangi, semua nilai langsung di keadaan akhir.
   const opasitasLatar = useSharedValue(kurangiGerak ? 1 : 0);
@@ -209,6 +218,14 @@ function StrukRincianDalam({
 
   const ukurLebar = useCallback((peristiwa: LayoutChangeEvent) => {
     setLebar(peristiwa.nativeEvent.layout.width);
+  }, []);
+
+  const ukurNominal = useCallback((peristiwa: LayoutChangeEvent) => {
+    setLebarNominal(peristiwa.nativeEvent.layout.width);
+  }, []);
+
+  const ukurPil = useCallback((peristiwa: LayoutChangeEvent) => {
+    setLebarPil(peristiwa.nativeEvent.layout.width);
   }, []);
 
   const gayaLatar = useAnimatedStyle(() => ({ opacity: opasitasLatar.value }));
@@ -351,7 +368,27 @@ function StrukRincianDalam({
                 </View>
               </BarisCetak>
 
-              <View style={styles.blokBayar}>
+              <View testID="blok-bayar" style={styles.blokBayar}>
+                {isi.lunas ? (
+                  <View
+                    testID="tempat-stempel-besar"
+                    pointerEvents="none"
+                    style={[
+                      styles.tempatStempel,
+                      {
+                        right: lebarKanan + JARAK_STEMPEL,
+                        opacity: siap ? 1 : 0,
+                      },
+                    ]}
+                  >
+                    <Stempel
+                      ukuran="besar"
+                      jam={isi.jamLunas}
+                      gaya={gayaStempel}
+                    />
+                  </View>
+                ) : null}
+
                 <GarisCetak style={styles.garisTegas}>
                   <View
                     style={[styles.garis, { backgroundColor: colors.text }]}
@@ -362,6 +399,8 @@ function StrukRincianDalam({
                   <View style={styles.barisRingkas}>
                     <Text style={[type.titleXs, { color: colors.text }]}>Total</Text>
                     <Text
+                      testID="nominal-total"
+                      onLayout={ukurNominal}
                       style={[type.amount, styles.tabular, { color: colors.text }]}
                     >
                       {isi.total}
@@ -375,19 +414,9 @@ function StrukRincianDalam({
                       <Text style={[type.bodySm, { color: colors.textMuted }]}>
                         Bayar
                       </Text>
-                      <PilBayar nilai={isi.bayar} />
+                      <PilBayar nilai={isi.bayar} onLayout={ukurPil} />
                     </View>
                   </BarisCetak>
-                ) : null}
-
-                {isi.lunas ? (
-                  <View style={styles.lapisanStempel} pointerEvents="none">
-                    <Stempel
-                      ukuran="besar"
-                      jam={isi.jamLunas}
-                      gaya={gayaStempel}
-                    />
-                  </View>
                 ) : null}
               </View>
 
@@ -494,6 +523,8 @@ function GarisCetak({ style, children }: GarisCetakProps): React.JSX.Element {
 
 interface PilBayarProps {
   nilai: 'siapkan' | 'diterima';
+  /** Dipanggil waktu ukurannya berubah, dipakai untuk meletakkan stempel. */
+  onLayout?: (peristiwa: LayoutChangeEvent) => void;
 }
 
 /**
@@ -502,7 +533,7 @@ interface PilBayarProps {
  * Pil yang berganti selagi struk terbuka pudar masuk sendiri, jadi
  * perubahannya kelihatan tanpa struk ikut bergeser.
  */
-function PilBayar({ nilai }: PilBayarProps): React.JSX.Element {
+function PilBayar({ nilai, onLayout }: PilBayarProps): React.JSX.Element {
   const { colors } = useTheme();
   const kurangiGerak = useReducedMotion();
   const opasitas = useSharedValue(1);
@@ -527,6 +558,8 @@ function PilBayar({ nilai }: PilBayarProps): React.JSX.Element {
 
   return (
     <Animated.View
+      testID="pil-bayar"
+      onLayout={onLayout}
       style={[
         styles.pil,
         {
@@ -642,16 +675,19 @@ const styles = StyleSheet.create({
   blokBayar: {
     position: 'relative',
   },
+  // Stempel ditaruh di kiri nominal atau pil, jadi keduanya tidak pernah
+  // tertimpa. Tingginya ikut tinggi blok dan isinya dirata tengah.
+  tempatStempel: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+  },
   barisBayar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: space[3],
-  },
-  lapisanStempel: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   barisCatatan: {
     flexDirection: 'row',

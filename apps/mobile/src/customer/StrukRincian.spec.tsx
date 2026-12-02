@@ -338,6 +338,122 @@ describe('StrukRincian', () => {
     expect(latar.props.importantForAccessibility).toBe('no');
     expect(pohon.getByText('Rincian').props.accessibilityRole).toBe('header');
   });
+
+  it('lunas: stempel besar di kiri nominal atau pil setelah keduanya diukur', () => {
+    const pohon = render(
+      elemen({
+        order: orderLunas(),
+        view: tampilan({ kotakTunai: 'diterima' }),
+      }),
+    );
+
+    let gaya = StyleSheet.flatten(
+      pohon.getByTestId('tempat-stempel-besar', {
+        includeHiddenElements: true,
+      }).props.style,
+    );
+    expect(gaya.opacity).toBe(0);
+
+    fireEvent(pohon.getByTestId('nominal-total'), 'layout', {
+      nativeEvent: { layout: { width: 110, height: 26, x: 0, y: 0 } },
+    });
+    fireEvent(pohon.getByTestId('pil-bayar'), 'layout', {
+      nativeEvent: { layout: { width: 145, height: 28, x: 0, y: 0 } },
+    });
+
+    gaya = StyleSheet.flatten(
+      pohon.getByTestId('tempat-stempel-besar', {
+        includeHiddenElements: true,
+      }).props.style,
+    );
+    expect(gaya.opacity).toBe(1);
+    expect(gaya.right).toBe(153);
+    expect(gaya.top).toBe(0);
+    expect(gaya.bottom).toBe(0);
+    expect(gaya.position).toBe('absolute');
+  });
+
+  it('lunas: nominal yang lebih lebar dari pil menentukan jarak stempel', () => {
+    const pohon = render(
+      elemen({
+        order: orderLunas(),
+        view: tampilan({ kotakTunai: 'diterima' }),
+      }),
+    );
+
+    fireEvent(pohon.getByTestId('nominal-total'), 'layout', {
+      nativeEvent: { layout: { width: 180, height: 26, x: 0, y: 0 } },
+    });
+    fireEvent(pohon.getByTestId('pil-bayar'), 'layout', {
+      nativeEvent: { layout: { width: 145, height: 28, x: 0, y: 0 } },
+    });
+
+    const gaya = StyleSheet.flatten(
+      pohon.getByTestId('tempat-stempel-besar', {
+        includeHiddenElements: true,
+      }).props.style,
+    );
+    expect(gaya.right).toBe(188);
+  });
+
+  it('lunas belakangan: lebar pil yang baru masuk menggeser stempel', () => {
+    const pohon = render(elemen());
+
+    fireEvent(pohon.getByTestId('nominal-total'), 'layout', {
+      nativeEvent: { layout: { width: 110, height: 26, x: 0, y: 0 } },
+    });
+    fireEvent(pohon.getByTestId('pil-bayar'), 'layout', {
+      nativeEvent: { layout: { width: 150, height: 28, x: 0, y: 0 } },
+    });
+
+    pohon.rerender(
+      elemen({
+        order: orderLunas(),
+        view: tampilan({ kotakTunai: 'diterima' }),
+      }),
+    );
+
+    let gaya = StyleSheet.flatten(
+      pohon.getByTestId('tempat-stempel-besar', {
+        includeHiddenElements: true,
+      }).props.style,
+    );
+    expect(gaya.right).toBe(158);
+    expect(gaya.opacity).toBe(1);
+
+    fireEvent(pohon.getByTestId('pil-bayar'), 'layout', {
+      nativeEvent: { layout: { width: 140, height: 28, x: 0, y: 0 } },
+    });
+
+    gaya = StyleSheet.flatten(
+      pohon.getByTestId('tempat-stempel-besar', {
+        includeHiddenElements: true,
+      }).props.style,
+    );
+    expect(gaya.right).toBe(148);
+  });
+
+  it('lunas: tempat stempel jadi anak pertama blok bayar', () => {
+    const pohon = render(
+      elemen({
+        order: orderLunas(),
+        view: tampilan({ kotakTunai: 'diterima' }),
+      }),
+    );
+
+    const anak = pohon.getByTestId('blok-bayar').props.children;
+    expect(anak[0].props.testID).toBe('tempat-stempel-besar');
+  });
+
+  it('belum lunas: tidak ada tempat stempel besar', () => {
+    const pohon = render(elemen());
+
+    expect(
+      pohon.queryByTestId('tempat-stempel-besar', {
+        includeHiddenElements: true,
+      }),
+    ).toBeNull();
+  });
 });
 
 describe('jumlahGigi', () => {
