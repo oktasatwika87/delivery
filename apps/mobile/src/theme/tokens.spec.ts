@@ -102,6 +102,8 @@ describe('token gerak', () => {
       lembarNaik: 420,
       cincin: 520,
       pinJatuh: 460,
+      stempel: 420,
+      dentum: 260,
     });
   });
 

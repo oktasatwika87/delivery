@@ -139,6 +139,57 @@ export const GOYANG_SUDUT: TitikWaktu[] = [
   { persen: 100, nilai: 0 },
 ];
 
+/**
+ * Titik waktu skala stempel lunas.
+ *
+ * Skalanya sedikit lewat satu lalu kembali, jadi stempel terasa ditekan ke
+ * kertas dan lalu diam.
+ */
+export const TITIK_STEMPEL_SKALA: TitikWaktu[] = [
+  { persen: 0, nilai: 1.8 },
+  { persen: 60, nilai: 0.94 },
+  { persen: 80, nilai: 1.03 },
+  { persen: 100, nilai: 1 },
+];
+
+/**
+ * Titik waktu sudut stempel lunas.
+ *
+ * Sudutnya dalam derajat, jadi stempel miring lalu diam di miring itu.
+ */
+export const TITIK_STEMPEL_SUDUT: TitikWaktu[] = [
+  { persen: 0, nilai: -18 },
+  { persen: 60, nilai: -9 },
+  { persen: 80, nilai: -10 },
+  { persen: 100, nilai: -10 },
+];
+
+/**
+ * Titik waktu opasitas stempel lunas.
+ *
+ * Stempel mulai transparan lalu jadi penuh, jadi kelihatan menempel di
+ * kertas.
+ */
+export const TITIK_STEMPEL_OPASITAS: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 60, nilai: 1 },
+  { persen: 100, nilai: 1 },
+];
+
+/**
+ * Titik waktu dentum kertas.
+ *
+ * Jaraknya dalam dp, dan positif berarti turun. Kertas terdorong saat
+ * stempel menyentuh kertas, lalu kembali ke tempatnya.
+ */
+export function titikDentum(jarak: number): TitikWaktu[] {
+  return [
+    { persen: 0, nilai: 0 },
+    { persen: 40, nilai: jarak },
+    { persen: 100, nilai: 0 },
+  ];
+}
+
 /** Masuk dari bawah: opacity naik sambil naik 25 dp ke posisi akhir. */
 export function enterFromBelow(delay = 0) {
   return FadeInDown.duration(motion.duration.enter)
