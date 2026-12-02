@@ -53,6 +53,15 @@ const StyleSheet = {
   absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
 };
 
+// useWindowDimensions stub: ukuran jendela dibuat tetap, jadi komponen
+// yang butuh tinggi layar bisa diuji tanpa perangkat sungguhan.
+const useWindowDimensions = () => ({
+  width: 360,
+  height: 640,
+  scale: 2,
+  fontScale: 1,
+});
+
 // Components
 // View memakai forwardRef, jadi layar bisa menyimpan ref ke elemen View
 // dan mengukur posisinya. Ref ke elemen dasar di tes tetap null.
@@ -339,5 +348,6 @@ module.exports = {
   TextInput,
   TouchableOpacity,
   unstable_batchedUpdates,
+  useWindowDimensions,
   View,
 };

@@ -104,6 +104,8 @@ describe('token gerak', () => {
       pinJatuh: 460,
       stempel: 420,
       dentum: 260,
+      cetak: 640,
+      barisStruk: 260,
     });
   });
 
