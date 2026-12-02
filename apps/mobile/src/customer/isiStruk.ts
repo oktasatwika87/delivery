@@ -9,7 +9,6 @@
 import type { Order } from '@delivery/shared';
 
 import type { CustomerTrackView } from './customerTrackView';
-import { staggerDelay } from '../components/motion/presets';
 import { formatCurrency } from '../formatCurrency';
 import { formatOrderNumber } from '../formatOrderNumber';
 import { formatOrderTime } from '../formatOrderTime';
@@ -23,14 +22,6 @@ export const TANDA_KALI = String.fromCharCode(0xd7);
  * jadi pemisah itu dikunci supaya tetap satu baris.
  */
 export const SPASI_TAK_PUTUS = String.fromCharCode(0xa0);
-
-/**
- * Jeda sebelum baris struk pertama muncul.
- *
- * Baris baru muncul sesudah penutup cetak berjalan sebagian, jadi struk
- * terlihat seperti kertas yang sedang dicetak.
- */
-const JEDA_AWAL_BARIS = 560;
 
 /** Satu baris barang di struk. */
 export interface BarisBarang {
@@ -116,9 +107,4 @@ export function isiStruk(
 /** Teks jumlah barang, misalnya "3 barang". */
 export function teksJumlahBarang(jumlah: number): string {
   return `${jumlah} barang`;
-}
-
-/** Jeda baris struk ke-urutan sejak struk dibuka. */
-export function jedaBarisStruk(urutan: number): number {
-  return JEDA_AWAL_BARIS + staggerDelay(urutan);
 }

@@ -1,13 +1,12 @@
 /**
  * Tes struk rincian.
  *
- * Struk muncul di tengah layar di atas latar yang redup. Isinya keluar
- * sedikit demi sedikit seperti kertas yang sedang dicetak, dan keluar lagi
- * dengan cara yang sama.
+ * Struk naik dari bawah layar di atas latar yang redup, lalu isinya terbuka
+ * dari atas ke bawah seperti kertas yang dicetak, dan keluar lagi ke bawah.
  */
 
 import React from 'react';
-import { Modal, StyleSheet } from 'react-native';
+import { Modal, StyleSheet, useWindowDimensions } from 'react-native';
 import { fireEvent, render, within } from '@testing-library/react-native';
 import * as reanimated from 'react-native-reanimated';
 import { Path } from 'react-native-svg';
@@ -16,10 +15,11 @@ import type { Order } from '@delivery/shared';
 import { StrukRincian, TITIK_TENGAH, jalurGerigi, jumlahGigi } from './StrukRincian';
 import type { StrukRincianProps } from './StrukRincian';
 import type { CustomerTrackView } from './customerTrackView';
-import { SPASI_TAK_PUTUS, TANDA_KALI, jedaBarisStruk } from './isiStruk';
+import { SPASI_TAK_PUTUS, TANDA_KALI } from './isiStruk';
 import * as presets from '../components/motion/presets';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { formatCurrency } from '../formatCurrency';
+import { motion } from '../theme/tokens';
 
 const ORDER: Order = {
   id: '12345678-0000-0000-0000-000000000000',
@@ -222,30 +222,80 @@ describe('StrukRincian', () => {
     expect(pohon.UNSAFE_queryByType(Modal)).toBeNull();
   });
 
-  it('baris struk keluar bertahap dengan jeda yang naik', () => {
+  it('keluar: kolom turun ke bawah layar lalu struk dilepas', () => {
+    const onTutup = jest.fn();
+    const waktu = jest.spyOn(reanimated, 'withTiming');
+
+    const pohon = render(elemen({ onTutup }));
+    waktu.mockClear();
+
+    pohon.rerender(elemen({ onTutup, visible: false }));
+
+    expect(waktu).toHaveBeenCalledWith(useWindowDimensions().height, {
+      duration: motion.duration.exit,
+      easing: presets.exitEasing,
+    });
+    expect(pohon.UNSAFE_queryByType(Modal)).toBeNull();
+  });
+
+  it('kolom struk mulai dari bawah layar lalu naik ke tempatnya', () => {
+    const waktu = jest.spyOn(reanimated, 'withTiming');
+
+    const pohon = render(elemen());
+
+    const kolom = StyleSheet.flatten(
+      pohon.getByTestId('kolom-struk').props.style,
+    );
+    expect(kolom.transform).toEqual([{ translateY: useWindowDimensions().height }]);
+    expect(waktu).toHaveBeenCalledWith(0, {
+      duration: motion.duration.lembarNaik,
+      easing: presets.standardEasing,
+    });
+  });
+
+  it('kolom struk tidak punya animasi opasitas', () => {
+    const pohon = render(elemen());
+
+    const kolom = StyleSheet.flatten(
+      pohon.getByTestId('kolom-struk').props.style,
+    );
+    expect(kolom.opacity).toBeUndefined();
+  });
+
+  it('penutup cetak menyingkir dengan kecepatan tetap', () => {
     const tunda = jest.spyOn(reanimated, 'withDelay');
+    const waktu = jest.spyOn(reanimated, 'withTiming');
 
     render(elemen());
 
-    for (let urutan = 0; urutan <= 8; urutan += 1) {
-      expect(tunda).toHaveBeenCalledWith(jedaBarisStruk(urutan), expect.anything());
-    }
-    // Penutup cetak menyingkir lebih dulu, lalu baris-barisnya keluar.
     expect(tunda).toHaveBeenCalledWith(360, expect.anything());
+    expect(waktu).toHaveBeenCalledWith(0, {
+      duration: motion.duration.cetak,
+      easing: reanimated.Easing.linear,
+    });
   });
 
-  it('penutup cetak menempel di bawah dan garis tumbuh dari kiri', () => {
+  it('baris dan garis struk langsung tampil tanpa gerak sendiri', () => {
+    const pohon = render(elemen());
+
+    const baris = StyleSheet.flatten(
+      pohon.getAllByTestId('baris-cetak')[0].props.style,
+    );
+    expect(baris.opacity).toBe(1);
+
+    const garis = StyleSheet.flatten(
+      pohon.getAllByTestId('garis-cetak')[0].props.style,
+    );
+    expect(garis.transform).toEqual([{ scaleX: 1 }]);
+  });
+
+  it('penutup cetak menempel di bawah', () => {
     const pohon = render(elemen());
 
     const penutup = StyleSheet.flatten(
       pohon.getByTestId('penutup-cetak').props.style,
     );
     expect(penutup.transformOrigin).toBe('bottom');
-
-    const garis = StyleSheet.flatten(
-      pohon.getAllByTestId('garis-cetak')[0].props.style,
-    );
-    expect(garis.transformOrigin).toBe('left');
   });
 
   it('tepi kertas bergerigi diukur dari lebar kertas', () => {

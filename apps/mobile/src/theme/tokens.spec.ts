@@ -105,7 +105,6 @@ describe('token gerak', () => {
       stempel: 420,
       dentum: 260,
       cetak: 640,
-      barisStruk: 260,
     });
   });
 

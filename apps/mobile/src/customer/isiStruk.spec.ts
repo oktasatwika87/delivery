@@ -11,7 +11,6 @@ import {
   SPASI_TAK_PUTUS,
   TANDA_KALI,
   isiStruk,
-  jedaBarisStruk,
   teksJumlahBarang,
 } from './isiStruk';
 import type { CustomerTrackView } from './customerTrackView';
@@ -174,14 +173,5 @@ describe('teksJumlahBarang', () => {
   it('satu barang ditulis tunggal, tiga barang ditulis jamak', () => {
     expect(teksJumlahBarang(1)).toBe('1 barang');
     expect(teksJumlahBarang(3)).toBe('3 barang');
-  });
-});
-
-describe('jedaBarisStruk', () => {
-  it('jeda baris struk naik fifty milidetik per baris dan berhenti di batas', () => {
-    expect(jedaBarisStruk(0)).toBe(560);
-    expect(jedaBarisStruk(1)).toBe(610);
-    expect(jedaBarisStruk(7)).toBe(910);
-    expect(jedaBarisStruk(20)).toBe(910);
   });
 });

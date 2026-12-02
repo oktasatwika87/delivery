@@ -275,7 +275,6 @@ export const motion = {
     stempel: 420,
     dentum: 260,
     cetak: 640,
-    barisStruk: 260,
   },
   stagger: {
     enter: 50,

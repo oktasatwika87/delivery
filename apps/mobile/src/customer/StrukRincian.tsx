@@ -1,9 +1,9 @@
 /**
  * Struk rincian order.
  *
- * Struk muncul di tengah layar di atas latar yang redup. Isinya keluar
- * sedikit demi sedikit seperti kertas yang sedang dicetak, dan keluar lagi
- * dengan cara yang sama.
+ * Struk naik dari bawah layar di atas latar yang redup, lalu isinya terbuka
+ * dari atas ke bawah seperti kertas yang sedang dicetak. Struk keluar lagi
+ * ke bawah dengan cara yang sama.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,6 +19,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated, {
+  Easing,
   runOnJS,
   useAnimatedStyle,
   useReducedMotion,
@@ -40,7 +41,7 @@ import { Icon } from '../theme/Icon';
 import { useTheme } from '../theme/ThemeProvider';
 import { motion, radius, size as ukuranKontrol, space, type } from '../theme/tokens';
 import type { CustomerTrackView } from './customerTrackView';
-import { isiStruk, jedaBarisStruk } from './isiStruk';
+import { isiStruk } from './isiStruk';
 
 /** Lebar satu gigi di tepi kertas, dalam dp. */
 const LEBAR_GIGI = 12;
@@ -151,8 +152,8 @@ function StrukRincianDalam({
 
   // Kalau gerak dikurangi, semua nilai langsung di keadaan akhir.
   const opasitasLatar = useSharedValue(kurangiGerak ? 1 : 0);
-  const naik = useSharedValue(kurangiGerak ? 0 : motion.jarakLembarNaik);
-  const opasitasKolom = useSharedValue(kurangiGerak ? 1 : 0);
+  // Kolom struk mulai setinggi layar, lalu naik ke tempatnya.
+  const geserKolom = useSharedValue(kurangiGerak ? 0 : tinggiJendela);
   const tutupCetak = useSharedValue(kurangiGerak ? 0 : 1);
 
   /** True kalau gerak buka sudah pernah jalan, jadi tidak diulang. */
@@ -172,19 +173,15 @@ function StrukRincianDalam({
       duration: motion.duration.fadeIn,
       easing: standardEasing,
     });
-    naik.value = withTiming(0, {
+    geserKolom.value = withTiming(0, {
       duration: motion.duration.lembarNaik,
-      easing: standardEasing,
-    });
-    opasitasKolom.value = withTiming(1, {
-      duration: motion.duration.fadeIn,
       easing: standardEasing,
     });
     tutupCetak.value = withDelay(
       JEDA_CETAK,
-      withTiming(0, { duration: motion.duration.cetak, easing: standardEasing }),
+      withTiming(0, { duration: motion.duration.cetak, easing: Easing.linear }),
     );
-  }, [kurangiGerak, naik, opasitasKolom, opasitasLatar, tutupCetak]);
+  }, [geserKolom, kurangiGerak, opasitasLatar, tutupCetak]);
 
   // Keluar: kolom turun lagi, lalu latar pudar dan struk dilepas.
   useEffect(() => {
@@ -194,11 +191,7 @@ function StrukRincianDalam({
       return;
     }
 
-    naik.value = withTiming(motion.jarakLembarNaik, {
-      duration: motion.duration.exit,
-      easing: exitEasing,
-    });
-    opasitasKolom.value = withTiming(0, {
+    geserKolom.value = withTiming(tinggiJendela, {
       duration: motion.duration.exit,
       easing: exitEasing,
     });
@@ -212,7 +205,7 @@ function StrukRincianDalam({
         },
       ),
     );
-  }, [keluar, kurangiGerak, lepas, naik, opasitasKolom, opasitasLatar]);
+  }, [keluar, kurangiGerak, lepas, geserKolom, opasitasLatar, tinggiJendela]);
 
   const ukurLebar = useCallback((peristiwa: LayoutChangeEvent) => {
     setLebar(peristiwa.nativeEvent.layout.width);
@@ -220,21 +213,11 @@ function StrukRincianDalam({
 
   const gayaLatar = useAnimatedStyle(() => ({ opacity: opasitasLatar.value }));
   const gayaKolom = useAnimatedStyle(() => ({
-    opacity: opasitasKolom.value,
-    transform: [{ translateY: naik.value }],
+    transform: [{ translateY: geserKolom.value }],
   }));
   const gayaTutup = useAnimatedStyle(() => ({
     transform: [{ scaleY: tutupCetak.value }],
   }));
-
-  // Urutan baris dihitung dari elemen yang benar-benar tampil.
-  const jumlahBaris = isi.barang.length;
-  const urutanGarisPutus = jumlahBaris + 1;
-  const urutanSubtotal = jumlahBaris + 2;
-  const urutanGarisTegas = jumlahBaris + 3;
-  const urutanTotal = jumlahBaris + 4;
-  const urutanBayar = jumlahBaris + 5;
-  const urutanCatatan = isi.bayar !== null ? jumlahBaris + 6 : jumlahBaris + 5;
 
   return (
     <View
@@ -281,7 +264,7 @@ function StrukRincianDalam({
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.isi}
             >
-              <BarisCetak urutan={0}>
+              <BarisCetak>
                 <View style={styles.kepala}>
                   <Text
                     accessibilityRole="header"
@@ -301,8 +284,8 @@ function StrukRincianDalam({
                 </View>
               </BarisCetak>
 
-              {isi.barang.map((baris, urutan) => (
-                <BarisCetak key={baris.kunci} urutan={urutan + 1}>
+              {isi.barang.map((baris) => (
+                <BarisCetak key={baris.kunci}>
                   <View style={styles.barisBarang}>
                     <Text
                       style={[
@@ -337,7 +320,7 @@ function StrukRincianDalam({
                 </BarisCetak>
               ))}
 
-              <GarisCetak urutan={urutanGarisPutus} style={styles.garisPutus}>
+              <GarisCetak style={styles.garisPutus}>
                 <Svg height={2} width="100%">
                   <Line
                     x1={0}
@@ -351,7 +334,7 @@ function StrukRincianDalam({
                 </Svg>
               </GarisCetak>
 
-              <BarisCetak urutan={urutanSubtotal}>
+              <BarisCetak>
                 <View style={styles.barisRingkas}>
                   <Text style={[type.bodyMd, { color: colors.textMuted }]}>
                     Subtotal
@@ -369,13 +352,13 @@ function StrukRincianDalam({
               </BarisCetak>
 
               <View style={styles.blokBayar}>
-                <GarisCetak urutan={urutanGarisTegas} style={styles.garisTegas}>
+                <GarisCetak style={styles.garisTegas}>
                   <View
                     style={[styles.garis, { backgroundColor: colors.text }]}
                   />
                 </GarisCetak>
 
-                <BarisCetak urutan={urutanTotal}>
+                <BarisCetak>
                   <View style={styles.barisRingkas}>
                     <Text style={[type.titleXs, { color: colors.text }]}>Total</Text>
                     <Text
@@ -387,7 +370,7 @@ function StrukRincianDalam({
                 </BarisCetak>
 
                 {isi.bayar !== null ? (
-                  <BarisCetak urutan={urutanBayar}>
+                  <BarisCetak>
                     <View style={styles.barisBayar}>
                       <Text style={[type.bodySm, { color: colors.textMuted }]}>
                         Bayar
@@ -409,7 +392,7 @@ function StrukRincianDalam({
               </View>
 
               {isi.catatan !== null ? (
-                <BarisCetak urutan={urutanCatatan}>
+                <BarisCetak>
                   <View style={styles.barisCatatan}>
                     <Icon
                       name="edit_note"
@@ -474,72 +457,38 @@ function StrukRincianDalam({
 }
 
 interface BarisCetakProps {
-  /** Urutan baris sejak struk dibuka, dipakai untuk jeda keluar baris. */
-  urutan: number;
   children: React.ReactNode;
 }
 
 /**
- * Baris struk yang keluar sedikit demi sedikit.
+ * Baris struk.
  *
- * Baris mulai transparan lalu jadi penuh, dan jeda keluar baris naik
- * sedikit demi sedikit supaya struk terbaca seperti kertas yang dicetak.
+ * Isi struk sudah tercetak semua, jadi baris tidak punya gerak sendiri.
+ * Yang bergerak cuma penutup cetak yang menyingkir dari atasnya.
  */
-function BarisCetak({ urutan, children }: BarisCetakProps): React.JSX.Element {
-  const kurangiGerak = useReducedMotion();
-  const opasitas = useSharedValue(kurangiGerak ? 1 : 0);
-
-  useEffect(() => {
-    if (kurangiGerak) return;
-    opasitas.value = withDelay(
-      jedaBarisStruk(urutan),
-      withTiming(1, {
-        duration: motion.duration.barisStruk,
-        easing: standardEasing,
-      }),
-    );
-  }, [kurangiGerak, opasitas, urutan]);
-
-  const gaya = useAnimatedStyle(() => ({ opacity: opasitas.value }));
-
+function BarisCetak({ children }: BarisCetakProps): React.JSX.Element {
   return (
-    <Animated.View testID="baris-cetak" style={gaya}>
+    <View testID="baris-cetak" style={styles.barisCetak}>
       {children}
-    </Animated.View>
+    </View>
   );
 }
 
 interface GarisCetakProps {
-  /** Urutan garis sejak struk dibuka, dipakai untuk jeda keluar garis. */
-  urutan: number;
   style?: ViewStyle;
   children: React.ReactNode;
 }
 
 /**
- * Garis struk yang tumbuh dari kiri ke kanan.
+ * Garis struk.
+ *
+ * Garis juga sudah tercetak semua, jadi tidak tumbuh dari kiri.
  */
-function GarisCetak({ urutan, style, children }: GarisCetakProps): React.JSX.Element {
-  const kurangiGerak = useReducedMotion();
-  const skala = useSharedValue(kurangiGerak ? 1 : 0);
-
-  useEffect(() => {
-    if (kurangiGerak) return;
-    skala.value = withDelay(
-      jedaBarisStruk(urutan),
-      withTiming(1, { duration: motion.duration.drawLine, easing: standardEasing }),
-    );
-  }, [kurangiGerak, skala, urutan]);
-
-  const gaya = useAnimatedStyle(() => ({ transform: [{ scaleX: skala.value }] }));
-
+function GarisCetak({ style, children }: GarisCetakProps): React.JSX.Element {
   return (
-    <Animated.View
-      testID="garis-cetak"
-      style={[style, { transformOrigin: 'left' }, gaya]}
-    >
+    <View testID="garis-cetak" style={[style, styles.garisCetak]}>
       {children}
-    </Animated.View>
+    </View>
   );
 }
 
@@ -636,6 +585,12 @@ const styles = StyleSheet.create({
     paddingTop: space[4],
     paddingHorizontal: space[4],
     paddingBottom: PADDING_Bawah,
+  },
+  barisCetak: {
+    opacity: 1,
+  },
+  garisCetak: {
+    transform: [{ scaleX: 1 }],
   },
   penutup: {
     ...StyleSheet.absoluteFillObject,
