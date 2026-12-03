@@ -44,6 +44,7 @@ import { hitungAntrean } from '../sync/hitungAntrean';
 import { useDetakBasi } from '../sync/useDetakBasi';
 import { buildPoolRow, poolAddressJson } from './buildPoolRow';
 import {
+  readAlamat,
   readCurrency,
   readOrderStatus,
   readTotalCents,
@@ -116,39 +117,6 @@ interface Props {
   // Payment tunai milik driver ini, buat ringkasan hari ini.
   payments?: PaymentModel[];
   onLogout: () => void;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-interface AlamatBaris {
-  street: string | null;
-  city: string | null;
-}
-
-// Alamat diambil dari address_json. JSON rusak dianggap objek kosong, jadi
-// layar tetap bisa menampilkan kartu.
-function readAlamat(row: OrderModel): AlamatBaris {
-  const raw = row._getRaw('address_json');
-  if (typeof raw !== 'string' || raw.length === 0) {
-    return { street: null, city: null };
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return { street: null, city: null };
-  }
-  if (!isRecord(parsed)) {
-    return { street: null, city: null };
-  }
-  const street = parsed.street;
-  const city = parsed.city;
-  return {
-    street: typeof street === 'string' && street.length > 0 ? street : null,
-    city: typeof city === 'string' && city.length > 0 ? city : null,
-  };
 }
 
 // Tab awal ditentukan sekali, waktu layar dipasang: kalau ada order yang

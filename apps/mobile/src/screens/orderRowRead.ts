@@ -35,3 +35,41 @@ export function readWaktu(row: OrderModel, column: 'created_at' | 'updated_at'):
   const raw = row._getRaw(column);
   return typeof raw === 'number' ? raw : 0;
 }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** Bagian alamat order yang bisa ditampilkan di kartu. */
+export interface AlamatBaris {
+  street: string | null;
+  city: string | null;
+  postalCode: string | null;
+}
+
+// Alamat diambil dari address_json. JSON rusak dianggap objek kosong, jadi
+// layar tetap bisa menampilkan kartu.
+export function readAlamat(row: OrderModel): AlamatBaris {
+  const raw = row._getRaw('address_json');
+  if (typeof raw !== 'string' || raw.length === 0) {
+    return { street: null, city: null, postalCode: null };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { street: null, city: null, postalCode: null };
+  }
+  if (!isRecord(parsed)) {
+    return { street: null, city: null, postalCode: null };
+  }
+  const street = parsed.street;
+  const city = parsed.city;
+  const postalCode = parsed.postalCode;
+  return {
+    street: typeof street === 'string' && street.length > 0 ? street : null,
+    city: typeof city === 'string' && city.length > 0 ? city : null,
+    postalCode:
+      typeof postalCode === 'string' && postalCode.length > 0 ? postalCode : null,
+  };
+}
