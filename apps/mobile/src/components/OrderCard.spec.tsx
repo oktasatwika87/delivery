@@ -14,8 +14,23 @@ import { CheckMark } from './motion/CheckMark';
 import { InitialWindowProvider } from './motion/InitialWindow';
 import { Icon } from '../theme/Icon';
 import { motion, themes } from '../theme/tokens';
+import type { StatusLabelProps } from './StatusLabel';
 
 const TITIK_TENGAH = '\u00b7';
+
+/** Peran layar yang diterima lencana status, supaya tes bisa mengeceknya. */
+var mockPeranStatus: string | undefined = undefined;
+
+jest.mock('./StatusLabel', () => {
+  const mockReact = jest.requireActual<typeof import('react')>('react');
+  const asli = jest.requireActual<typeof import('./StatusLabel')>('./StatusLabel');
+  return {
+    StatusLabel: (props: StatusLabelProps) => {
+      mockPeranStatus = props.peran;
+      return mockReact.createElement(asli.StatusLabel, props);
+    },
+  };
+});
 
 describe('OrderCard bentuk pool', () => {
   it('baris order, kota, dan total tampil', () => {
@@ -428,7 +443,8 @@ describe('baris atas kartu', () => {
       <OrderCard
         variant="row"
         orderNumber="#1D42E3E2"
-        dateText="29 Okt 2026"
+        timeText="29 Okt 2026"
+        addressMain="Jl. Merdeka 10"
         status="DELIVERED"
         statusText="Selesai"
         amountText="Rp45.000"
@@ -477,13 +493,17 @@ describe('baris atas kartu', () => {
 });
 
 describe('OrderCard bentuk row', () => {
+  beforeEach(() => {
+    mockPeranStatus = undefined;
+  });
+
   it('baris order, alamat, label status, dan total tampil', () => {
     const { getByText } = render(
       <OrderCard
         variant="row"
         orderNumber="#1D42E3E2"
-        dateText="29 Okt 2026"
-        addressText="Jl. Merdeka 10"
+        timeText="29 Okt 2026"
+        addressMain="Jl. Merdeka 10"
         status="DELIVERED"
         statusText="Selesai"
         amountText="Rp45.000"
@@ -501,7 +521,8 @@ describe('OrderCard bentuk row', () => {
       <OrderCard
         variant="row"
         orderNumber="#1D42E3E2"
-        dateText="29 Okt 2026"
+        timeText="29 Okt 2026"
+        addressMain="Jl. Merdeka 10"
         status="DELIVERED"
         statusText="Selesai"
         amountText="Rp45.000"
@@ -516,19 +537,54 @@ describe('OrderCard bentuk row', () => {
     );
   });
 
-  it('tanpa addressText tidak merender baris alamat', () => {
+  it('tanpa addressSub baris kota tidak dirender', () => {
     const { queryByText } = render(
       <OrderCard
         variant="row"
         orderNumber="#1D42E3E2"
-        dateText="29 Okt 2026"
+        timeText="29 Okt 2026"
+        addressMain="Jl. Merdeka 10"
         status="DELIVERED"
         statusText="Selesai"
         amountText="Rp45.000"
         onPress={() => {}}
       />,
     );
-    expect(queryByText('Jl. Merdeka 10')).toBeNull();
+    expect(queryByText('Denpasar 80111')).toBeNull();
+  });
+
+  it('addressSub tampil sebagai baris kota', () => {
+    const { getByText } = render(
+      <OrderCard
+        variant="row"
+        orderNumber="#1D42E3E2"
+        timeText="29 Okt 2026"
+        addressMain="Jl. Merdeka 10"
+        addressSub="Denpasar 80111"
+        status="DELIVERED"
+        statusText="Selesai"
+        amountText="Rp45.000"
+        onPress={() => {}}
+      />,
+    );
+    expect(getByText('Denpasar 80111')).toBeTruthy();
+  });
+
+  it('label status memakai peran customer', () => {
+    render(
+      <OrderCard
+        variant="row"
+        orderNumber="#1D42E3E2"
+        timeText="29 Okt 2026"
+        addressMain="Jl. Merdeka 10"
+        status="DELIVERED"
+        statusText="Selesai"
+        amountText="Rp45.000"
+        onPress={() => {}}
+      />,
+    );
+
+    expect(mockPeranStatus).toBe('customer');
   });
 
   it('tekan baris memanggil onPress', () => {
@@ -537,7 +593,8 @@ describe('OrderCard bentuk row', () => {
       <OrderCard
         variant="row"
         orderNumber="#1D42E3E2"
-        dateText="29 Okt 2026"
+        timeText="29 Okt 2026"
+        addressMain="Jl. Merdeka 10"
         status="DELIVERED"
         statusText="Selesai"
         amountText="Rp45.000"

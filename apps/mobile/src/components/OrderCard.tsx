@@ -61,11 +61,12 @@ export interface OrderCardMineProps {
 
 export interface OrderCardRowProps {
   orderNumber: string;
-  dateText: string;
-  addressText?: string;
+  addressMain: string;
+  addressSub?: string;
   status: OrderStatus;
   statusText: string;
   amountText: string;
+  timeText: string;
   onPress: () => void;
 }
 
@@ -321,12 +322,13 @@ function KartuRow(props: OrderCardRowProps): React.JSX.Element {
       style={[s.kartu, bayangan]}
     >
       <View style={s.atas} testID="baris-atas">
-        <StatusLabel status={props.status} label={props.statusText} />
+        <StatusLabel status={props.status} label={props.statusText} peran="customer" />
         <Text style={s.jumlah}>{props.amountText}</Text>
       </View>
-      {props.addressText ? <Text style={s.alamat}>{props.addressText}</Text> : null}
+      <Text style={s.alamat}>{props.addressMain}</Text>
+      {props.addressSub ? <Text style={s.kotaAlamat}>{props.addressSub}</Text> : null}
       <Text style={s.barisOrder}>
-        {`Order ${props.orderNumber} ${TITIK_TENGAH} ${props.dateText}`}
+        {`Order ${props.orderNumber} ${TITIK_TENGAH} ${props.timeText}`}
       </Text>
     </Pressable>
   );
