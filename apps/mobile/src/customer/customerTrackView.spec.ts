@@ -9,6 +9,7 @@ import type { Order, OrderStatus } from '@delivery/shared';
 
 import {
   customerTrackView,
+  langkahStatus,
   teksHasilCariDriverLain,
   type CustomerTrackInput,
   type StatusTampil,
@@ -142,6 +143,24 @@ describe('status dan langkah', () => {
         buatInput({ order: buatOrder({ status: 'CANCELLED', driverId: 'driver-1' }) }),
       ).bolehChat,
     ).toBe(false);
+  });
+});
+
+describe('langkah status', () => {
+  it('tujuh status dipetakan ke langkah', () => {
+    const kasus: Array<[OrderStatus, Langkah]> = [
+      ['PENDING', 1],
+      ['CONFIRMED', 1],
+      ['ASSIGNED', 1],
+      ['PREPARING', 2],
+      ['OUT_FOR_DELIVERY', 3],
+      ['DELIVERED', 4],
+      ['CANCELLED', null],
+    ];
+
+    for (const [status, langkah] of kasus) {
+      expect(langkahStatus(status)).toBe(langkah);
+    }
   });
 });
 

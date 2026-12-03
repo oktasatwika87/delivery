@@ -121,6 +121,16 @@ function statusTampilDari(status: OrderStatus): StatusTampil {
 }
 
 /**
+ * Langkah rute untuk sebuah status order.
+ *
+ * Satu-satunya tempat yang memetakan status ke langkah, jadi layar status
+ * order dan kartu beranda tidak bisa berbeda langkah untuk status yang sama.
+ */
+export function langkahStatus(status: OrderStatus): CustomerTrackView['langkah'] {
+  return LANGKAH[statusTampilDari(status)];
+}
+
+/**
  * Jam dalam kalimat. "Kemarin" dari formatOrderTime ditulis huruf kecil
  * karena berada di tengah kalimat, bukan di awal.
  */
@@ -163,7 +173,7 @@ export function customerTrackView(input: CustomerTrackInput): CustomerTrackView 
   const { order, terputus, terakhirDiperbarui, sekarangMs } = input;
 
   const statusTampil = statusTampilDari(order.status);
-  const langkah = LANGKAH[statusTampil];
+  const langkah = langkahStatus(order.status);
 
   const barisOrang: 'mencari' | 'driver' | null =
     langkah === null ? null : langkah === 1 ? 'mencari' : 'driver';
