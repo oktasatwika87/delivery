@@ -26,6 +26,7 @@ import Animated, {
 
 import type { Order } from '@delivery/shared';
 
+import { AdeganJalan } from '../components/AdeganJalan';
 import { AppBar } from '../components/AppBar';
 import { Banner } from '../components/Banner';
 import type { BannerAction } from '../components/Banner';
@@ -51,6 +52,7 @@ import {
   staggerDelay,
 } from '../components/motion/presets';
 import { useGantiIsi } from '../components/motion/useGantiIsi';
+import { kemajuanMasuk } from '../components/hitunganAdegan';
 import { formatCurrency } from '../formatCurrency';
 import { formatOrderNumber } from '../formatOrderNumber';
 import { orderStatusLabel } from '../orderStatusLabel';
@@ -241,6 +243,10 @@ interface GerakGulir {
   ruteY: SharedValue<number>;
   /** Jarak gulir sampai keadaan ciut, diukur dari tinggi lembar status. */
   ciut: SharedValue<number>;
+  /** Tinggi area gulir, dipakai menghitung sisa jarak gulir sampai ujung isi. */
+  tinggiGulir: SharedValue<number>;
+  /** Tinggi isi gulir, dipakai menghitung sisa jarak gulir sampai ujung isi. */
+  tinggiIsi: SharedValue<number>;
 }
 
 export interface OrderTrackingScreenProps {
@@ -1170,14 +1176,46 @@ function IsiOrder({
 
   const ukurGulir = useCallback((peristiwa: LayoutChangeEvent) => {
     const tinggi = peristiwa.nativeEvent.layout.height;
+    gerak.tinggiGulir.value = tinggi;
     setTinggiGulir((sebelumnya) => (sebelumnya === tinggi ? sebelumnya : tinggi));
-  }, []);
+  }, [gerak]);
+
+  /**
+   * Mencatat tinggi isi gulir.
+   *
+   * Tingginya dipakai menghitung sisa jarak gulir sampai ujung isi, jadi
+   * adegan jalan terlihat penuh tepat waktu isi sudah digulir sampai bawah.
+   */
+  const ukurIsi = useCallback(
+    (_lebar: number, tinggi: number) => {
+      gerak.tinggiIsi.value = tinggi;
+    },
+    [gerak],
+  );
+
+  /**
+   * Kemajuan adegan jalan masuk ke layar.
+   *
+   * Nilainya ikut sisa jarak gulir sampai ujung isi, jadi adegan baru masuk
+   * kalau isi gulir sudah hampir habis.
+   */
+  const kemajuan = useDerivedValue(
+    () =>
+      kemajuanMasuk(
+        gerak.gulir.value,
+        gerak.tinggiGulir.value,
+        gerak.tinggiIsi.value,
+        kurangiGerak,
+      ),
+    [gerak, kurangiGerak],
+  );
 
   return (
     <Animated.ScrollView
       testID="gulir-layar"
       onScroll={onGulir}
       onLayout={ukurGulir}
+      onContentSizeChange={ukurIsi}
       scrollEventThrottle={16}
       snapToOffsets={[0, jarakCiut]}
       snapToEnd={false}
@@ -1303,6 +1341,18 @@ function IsiOrder({
             />
           </Animated.View>
         ) : null}
+        {view.langkah !== null ? (
+          <View
+            testID="wadah-adegan"
+            style={[styles.adegan, { marginHorizontal: -space[6] }]}
+          >
+            <AdeganJalan
+              langkah={view.langkah}
+              kemajuan={kemajuan}
+              aktifLambai={terlihat && appAktif}
+            />
+          </View>
+        ) : null}
       </Animated.View>
       <View
         testID="pantulan-bawah"
@@ -1352,13 +1402,37 @@ export function OrderTrackingScreen({
   const ruteY = useSharedValue(0);
   /** Jarak gulir sampai keadaan ciut, dipakai garis bilah. */
   const ciut = useSharedValue(JARAK_CIUT);
+  /** Tinggi area gulir, dipakai menghitung sisa jarak gulir sampai ujung isi. */
+  const tinggiGulir = useSharedValue(0);
+  /** Tinggi isi gulir, dipakai menghitung sisa jarak gulir sampai ujung isi. */
+  const tinggiIsi = useSharedValue(0);
   /** Jarak ciut yang dipakai titik jepit gulir dan tinggi isi gulir. */
   const [jarakCiut, setJarakCiut] = useState(JARAK_CIUT);
 
   /** Nilai bersama yang dipakai bar app, kepala, dan badge motor. */
   const gerak = useMemo<GerakGulir>(
-    () => ({ gulir, pil, garis, opasitasMotor, keadaanMotor, ruteY, ciut }),
-    [gulir, pil, garis, opasitasMotor, keadaanMotor, ruteY, ciut],
+    () => ({
+      gulir,
+      pil,
+      garis,
+      opasitasMotor,
+      keadaanMotor,
+      ruteY,
+      ciut,
+      tinggiGulir,
+      tinggiIsi,
+    }),
+    [
+      gulir,
+      pil,
+      garis,
+      opasitasMotor,
+      keadaanMotor,
+      ruteY,
+      ciut,
+      tinggiGulir,
+      tinggiIsi,
+    ],
   );
 
   /** Lebar area gulir, dipakai badge motor di bilah. */
@@ -1693,6 +1767,9 @@ const styles = StyleSheet.create({
     padding: space[6],
     gap: space[5],
     flexGrow: 1,
+  },
+  adegan: {
+    marginTop: 'auto',
   },
   barisOrang: {
     flexDirection: 'row',

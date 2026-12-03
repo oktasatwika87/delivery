@@ -27,6 +27,7 @@ import { BATAS_TAHAN_MS, faktorSkalaLabel } from './OrderTrackingScreen';
 import { Banner } from '../components/Banner';
 import { DrawnStroke } from '../components/motion/DrawnPath';
 import * as presets from '../components/motion/presets';
+import { LEBAR_RIDER } from '../components/hitunganAdegan';
 import { orderStatusLabel } from '../orderStatusLabel';
 import { formatCurrency } from '../formatCurrency';
 import { formatOrderTime } from '../formatOrderTime';
@@ -2722,5 +2723,106 @@ describe('huruf label langkah', () => {
     expect(screen.getByText('Driver ditemukan')).toBeTruthy();
     expect(screen.getByText('Dalam perjalanan')).toBeTruthy();
     expect(screen.getByText('Terkirim')).toBeTruthy();
+  });
+});
+
+describe('adegan jalan di lembar status', () => {
+  const LANGKAH_ADEGAN: Array<{ status: OrderStatus; label: string }> = [
+    { status: 'PENDING', label: 'langkah satu' },
+    { status: 'PREPARING', label: 'langkah dua' },
+    { status: 'OUT_FOR_DELIVERY', label: 'langkah tiga' },
+    { status: 'DELIVERED', label: 'langkah empat' },
+  ];
+
+  LANGKAH_ADEGAN.forEach((kasus) => {
+    it(`adegan jalan ada di ${kasus.label}`, async () => {
+      await tampilkan({ status: kasus.status, driverId: 'driver-1' });
+
+      expect(
+        screen.getByTestId('adegan-jalan', { includeHiddenElements: true }),
+      ).toBeTruthy();
+    });
+  });
+
+  it('adegan jalan jadi anak terakhir lembar status', async () => {
+    await tampilkan({ status: 'OUT_FOR_DELIVERY', driverId: 'driver-1' });
+
+    const lembar = screen.getByTestId('lembar-status');
+    const daftar = (lembar.props.children as React.ReactNode[]).filter(
+      (satu) => satu !== null && satu !== undefined && satu !== false,
+    );
+    const terakhir = daftar[daftar.length - 1] as React.ReactElement<{
+      testID?: string;
+      children: React.ReactElement<{ langkah: number }>;
+    }>;
+
+    expect(terakhir.props.testID).toBe('wadah-adegan');
+    expect(terakhir.props.children.props.langkah).toBe(3);
+  });
+
+  it('order dibatalkan tidak punya adegan jalan', async () => {
+    await tampilkan({ status: 'CANCELLED' });
+
+    expect(
+      screen.queryByTestId('adegan-jalan', { includeHiddenElements: true }),
+    ).toBeNull();
+  });
+
+  /**
+   * Posisi motor setelah isi digulir sampai batas tertentu.
+   *
+   * Isi gulirnya 1000 dan tinggi area gulirnya 600, jadi batas paling bawah
+   * ada di 400. Lebar adegan 312, jadi motor di langkah tiga berhenti di 104,67.
+   */
+  async function posisiMotor(yGulir: number) {
+    await act(async () => {
+      fireEvent(screen.getByTestId('gulir-layar'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 600 } },
+      });
+    });
+    await act(async () => {
+      fireEvent(screen.getByTestId('gulir-layar'), 'contentSizeChange', 360, 1000);
+    });
+    await act(async () => {
+      fireEvent(
+        screen.getByTestId('adegan-jalan', { includeHiddenElements: true }),
+        'layout',
+        {
+          nativeEvent: { layout: { x: 0, y: 0, width: 312, height: 60 } },
+        },
+      );
+    });
+    await act(async () => {
+      fireEvent(screen.getByTestId('gulir-layar'), 'scroll', {
+        nativeEvent: { contentOffset: { x: 0, y: yGulir } },
+      });
+    });
+    await act(async () => {
+      fireEvent(screen.getByTestId('lembar-status'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 820, width: 360, height: 500 } },
+      });
+    });
+
+    const gaya = StyleSheet.flatten(
+      screen.getByTestId('gambar-motor', { includeHiddenElements: true }).props
+        .style,
+    );
+    return gaya.transform[0].translateX;
+  }
+
+  it('motor masih diparkir di paling kiri kalau sisa jaraknya panjang', async () => {
+    await tampilkan({ status: 'OUT_FOR_DELIVERY', driverId: 'driver-1' });
+
+    // Sisa jarak gulir masih 400, jadi adegannya belum masuk dan motornya
+    // masih di luar layar.
+    expect(await posisiMotor(0)).toBeCloseTo(-LEBAR_RIDER, 2);
+  });
+
+  it('motor sudah di tujuannya kalau gulir sampai ujung isi', async () => {
+    await tampilkan({ status: 'OUT_FOR_DELIVERY', driverId: 'driver-1' });
+
+    // Sisa jarak gulir nol, jadi adegannya terlihat penuh dan motornya sudah
+    // berhenti di dua per tiga jalan.
+    expect(await posisiMotor(400)).toBeCloseTo(314 / 3, 2);
   });
 });
