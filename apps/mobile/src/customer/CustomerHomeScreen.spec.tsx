@@ -16,6 +16,7 @@ import logger from '@nozbe/watermelondb/utils/common/logger';
 
 import { schema } from '../db/schema';
 import { OrderModel } from '../db/models/OrderModel';
+import { ScreenFrame } from '../components/ScreenFrame';
 import { ThemeProvider, TEMA_CUSTOMER } from '../theme/ThemeProvider';
 import { CustomerHomeScreen } from './CustomerHomeScreen';
 
@@ -133,14 +134,91 @@ jest.mock('./useAppAktif', () => ({
 }));
 
 // Rute di dalam kartu ditiru, jadi tes tidak menggambar rute sungguhan.
-const mockRute: { props: { langkah: unknown } | null } = { props: null };
+const mockRute: { props: Record<string, unknown> | null } = { props: null };
 
 jest.mock('../components/TrackRoute', () => ({
-  TrackRoute: (props: { langkah: unknown }) => {
+  TrackRoute: (props: Record<string, unknown>) => {
     mockRute.props = props;
     return null;
   },
 }));
+
+// Ayunan helm ditiru, jadi tes bisa memeriksa waktu ayunan dimulai.
+const mockAyunkan = jest.fn();
+const mockSudut = { value: 0 };
+
+jest.mock('../components/motion/useAyunHelm', () => ({
+  useAyunHelm: () => ({
+    sudut: mockSudut,
+    ayunkan: (jeda: number) => mockAyunkan(jeda),
+  }),
+}));
+
+// Logo ditiru, jadi sudut ayunan yang diterima kepala bisa diperiksa.
+let mockLogoAyun: unknown = undefined;
+
+jest.mock('../theme/Logo', () => {
+  const asli = jest.requireActual<typeof import('../theme/Logo')>(
+    '../theme/Logo',
+  );
+  const mockReact = jest.requireActual<typeof import('react')>('react');
+  const mockTampilan = jest.requireActual<typeof import('react-native')>(
+    'react-native',
+  );
+  return {
+    ...asli,
+    Logo: (props: { height?: number; ayun?: unknown }) => {
+      mockLogoAyun = props.ayun;
+      return mockReact.createElement(mockTampilan.View, {
+        accessible: true,
+        accessibilityLabel: 'M Delivery',
+      });
+    },
+  };
+});
+
+// Ilustrasi layar kosong ditiru, jadi jeda gambar garis birunya bisa dicek.
+const mockIlustrasi: { props: { jeda?: number } | null } = { props: null };
+
+jest.mock('../components/IlustrasiKirim', () => ({
+  IlustrasiKirim: (props: { jeda?: number }) => {
+    mockIlustrasi.props = props;
+    return null;
+  },
+}));
+
+// Baris daftar ditiru, jadi jeda masuk tiap baris bisa diperiksa.
+const mockJedaBaris: Array<{ id: string; index: number; delay?: number }> = [];
+
+jest.mock('../components/motion/listEnter', () => {
+  const asli = jest.requireActual<typeof import('../components/motion/listEnter')>(
+    '../components/motion/listEnter',
+  );
+  const mockReact = jest.requireActual<typeof import('react')>('react');
+  return {
+    ...asli,
+    ListEnterRow: (props: {
+      tracker: {
+        decide: (
+          id: string,
+          index: number,
+          awal: boolean,
+        ) => { delay?: number };
+      };
+      id: string;
+      index: number;
+      children: React.ReactNode;
+    }) => {
+      const keputusan = props.tracker.decide(props.id, props.index, false);
+      mockJedaBaris.push({
+        id: props.id,
+        index: props.index,
+        delay: keputusan.delay,
+      });
+      return mockReact.createElement(mockReact.Fragment, null, props.children);
+    },
+  };
+});
 
 // Pengguna yang sedang login ditiru.
 const mockGetCurrentUserId = jest.fn();
@@ -280,9 +358,30 @@ beforeEach(() => {
   mockMenyegarkan.nilai = false;
   mockAppAktif = true;
   mockRute.props = null;
+  mockAyunkan.mockClear();
+  mockLogoAyun = undefined;
+  mockIlustrasi.props = null;
+  mockJedaBaris.length = 0;
   mockGetCurrentUserId.mockReset();
   mockGetCurrentUserId.mockResolvedValue('user-1');
 });
+
+/**
+ * Jeda masuk tiap baris, diambil dari pemakaian pertama saja.
+ *
+ * Baris daftar dirender ulang setiap data berubah, jadi catatannya bisa
+ * berisi baris yang sama berkali-kali.
+ */
+function jedaPertama(): Array<{ id: string; index: number; delay?: number }> {
+  const hasil: Array<{ id: string; index: number; delay?: number }> = [];
+  const sudah = new Set<string>();
+  for (const baris of mockJedaBaris) {
+    if (sudah.has(baris.id)) continue;
+    sudah.add(baris.id);
+    hasil.push(baris);
+  }
+  return hasil;
+}
 
 afterEach(() => {
   jest.restoreAllMocks();
@@ -596,5 +695,186 @@ describe('CustomerHomeScreen', () => {
     const { queryByText } = await renderDengan([baris]);
 
     expect(queryByText('Denpasar 80111')).not.toBeNull();
+  });
+
+  it('ayunan helm cuma sekali saat layar dipasang', async () => {
+    const hasil = await renderBeranda();
+
+    expect(mockAyunkan).toHaveBeenCalledTimes(1);
+    expect(mockAyunkan).toHaveBeenCalledWith(120);
+
+    const baris = await seedBaris({
+      id: 'orderayun0001',
+      status: 'DELIVERED',
+      dibuatMs: SEKARANG - 2 * JAM,
+      diubahMs: SEKARANG - 2 * JAM,
+    });
+
+    await act(async () => {
+      ordersSubject.next([baris]);
+    });
+
+    expect(mockAyunkan).toHaveBeenCalledTimes(1);
+
+    hasil.rerender(
+      <ThemeProvider name={TEMA_CUSTOMER}>
+        <CustomerHomeScreen
+          onLogout={jest.fn()}
+          navigation={{ navigate: jest.fn() }}
+          terlihat
+        />
+      </ThemeProvider>,
+    );
+
+    expect(mockAyunkan).toHaveBeenCalledTimes(1);
+  });
+
+  it('sudut ayunan diteruskan ke logo di kepala', async () => {
+    await renderBeranda();
+
+    expect(mockLogoAyun).toBe(mockSudut);
+  });
+
+  it('goyang hanya untuk langkah tiga saat terlihat dan app aktif', async () => {
+    const perjalanan = await seedBaris({
+      id: 'orderjalan0001',
+      status: 'OUT_FOR_DELIVERY',
+      dibuatMs: SEKARANG - MENIT,
+      diubahMs: SEKARANG - MENIT,
+    });
+
+    await renderDengan([perjalanan]);
+
+    expect(mockRute.props?.langkah).toBe(3);
+    expect(mockRute.props?.goyang).toBe(true);
+    expect(mockRute.props?.denyut).toBe(true);
+  });
+
+  it('goyang dan denyut mati saat layar tidak terlihat', async () => {
+    const perjalanan = await seedBaris({
+      id: 'orderjalan0002',
+      status: 'OUT_FOR_DELIVERY',
+      dibuatMs: SEKARANG - MENIT,
+      diubahMs: SEKARANG - MENIT,
+    });
+
+    await renderDengan([perjalanan], false);
+
+    expect(mockRute.props?.goyang).toBe(false);
+    expect(mockRute.props?.denyut).toBe(false);
+  });
+
+  it('goyang dan denyut mati saat app di latar', async () => {
+    mockAppAktif = false;
+
+    const perjalanan = await seedBaris({
+      id: 'orderjalan0003',
+      status: 'OUT_FOR_DELIVERY',
+      dibuatMs: SEKARANG - MENIT,
+      diubahMs: SEKARANG - MENIT,
+    });
+
+    await renderDengan([perjalanan]);
+
+    expect(mockRute.props?.goyang).toBe(false);
+    expect(mockRute.props?.denyut).toBe(false);
+  });
+
+  it('goyang mati untuk langkah selain tiga, denyut tetap hidup', async () => {
+    const mencari = await seedBaris({
+      id: 'ordercari00001',
+      status: 'ASSIGNED',
+      dibuatMs: SEKARANG - MENIT,
+      diubahMs: SEKARANG - MENIT,
+    });
+
+    await renderDengan([mencari]);
+
+    expect(mockRute.props?.goyang).toBe(false);
+    expect(mockRute.props?.denyut).toBe(true);
+  });
+
+  it('kartu aktif punya gerak masuk dan gerak keluar', async () => {
+    const aktif = await seedBaris({
+      id: 'orderkartu0001',
+      status: 'ASSIGNED',
+      dibuatMs: SEKARANG - MENIT,
+      diubahMs: SEKARANG - MENIT,
+    });
+
+    const hasil = await renderDengan([aktif]);
+
+    const kartu = hasil.getByTestId('kartu-aktif');
+    expect(kartu.props.entering).toBeDefined();
+    expect(kartu.props.exiting).toBeDefined();
+  });
+
+  it('ganti order aktif memasang kartu baru', async () => {
+    const lama = await seedBaris({
+      id: 'orderlama00001',
+      status: 'ASSIGNED',
+      dibuatMs: SEKARANG - 5 * MENIT,
+      diubahMs: SEKARANG - 5 * MENIT,
+    });
+
+    const hasil = await renderDengan([lama]);
+    const kartuLama = hasil.getByTestId('kartu-aktif');
+
+    const baru = await seedBaris({
+      id: 'orderbaru00001',
+      status: 'ASSIGNED',
+      dibuatMs: SEKARANG - MENIT,
+      diubahMs: SEKARANG - MENIT,
+    });
+
+    await act(async () => {
+      ordersSubject.next([baru, lama]);
+    });
+
+    const kartuBaru = hasil.getByTestId('kartu-aktif');
+    expect(kartuBaru).not.toBe(kartuLama);
+  });
+
+  it('bilah bawah diberi jeda naik', async () => {
+    const hasil = await renderBeranda();
+
+    const kerangka = hasil.UNSAFE_getByType(ScreenFrame);
+    expect(kerangka.props.jedaNaikBilahBawah).toBe(200);
+  });
+
+  it('baris daftar masuk berurutan dan judul ikut dihitung', async () => {
+    const aktif = await seedBaris({
+      id: 'orderaktif0111',
+      status: 'ASSIGNED',
+      dibuatMs: SEKARANG - MENIT,
+      diubahMs: SEKARANG - MENIT,
+    });
+    const selesaiSatu = await seedBaris({
+      id: 'orderlist0001',
+      status: 'DELIVERED',
+      dibuatMs: SEKARANG - 3 * MENIT,
+      diubahMs: SEKARANG - 3 * MENIT,
+    });
+    const selesaiDua = await seedBaris({
+      id: 'orderlist0002',
+      status: 'DELIVERED',
+      dibuatMs: SEKARANG - 2 * MENIT,
+      diubahMs: SEKARANG - 2 * MENIT,
+    });
+
+    await renderDengan([aktif, selesaiSatu, selesaiDua]);
+
+    const jeda = jedaPertama();
+    expect(jeda).toHaveLength(3);
+    expect(jeda[0].id).toBe('judul-sebelumnya');
+    expect(jeda[0].delay).toBe(260);
+    expect(jeda[1].delay).toBe(310);
+    expect(jeda[2].delay).toBe(360);
+  });
+
+  it('ilustrasi layar kosong diberi jeda gambar', async () => {
+    await renderDengan([]);
+
+    expect(mockIlustrasi.props?.jeda).toBe(260);
   });
 });

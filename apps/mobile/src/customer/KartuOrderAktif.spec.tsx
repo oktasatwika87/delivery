@@ -9,10 +9,10 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 
-const mockRute: { props: { langkah: unknown } | null } = { props: null };
+const mockRute: { props: Record<string, unknown> | null } = { props: null };
 
 jest.mock('../components/TrackRoute', () => ({
-  TrackRoute: (props: { langkah: unknown }) => {
+  TrackRoute: (props: Record<string, unknown>) => {
     mockRute.props = props;
     return null;
   },
@@ -31,6 +31,8 @@ interface Props {
   langkah?: 1 | 2 | 3 | 4 | null;
   timeText?: string;
   amountText?: string;
+  goyang?: boolean;
+  denyut?: boolean;
   onPress?: () => void;
 }
 
@@ -48,6 +50,8 @@ function renderKartu(ubah: Props = {}): ReturnType<typeof render> & {
       langkah={ubah.langkah === undefined ? 2 : ubah.langkah}
       timeText={ubah.timeText ?? '09.55'}
       amountText={ubah.amountText ?? 'Rp 50.000'}
+      goyang={ubah.goyang}
+      denyut={ubah.denyut}
       onPress={onPress}
     />,
   );
@@ -103,6 +107,27 @@ describe('KartuOrderAktif', () => {
 
     expect(mockRute.props).not.toBeNull();
     expect(mockRute.props?.langkah).toBe(3);
+  });
+
+  it('rute di dalam kartu menerima jeda datang dan cahaya datang', () => {
+    renderKartu();
+
+    expect(mockRute.props?.jedaDatang).toBe(320);
+    expect(mockRute.props?.cahayaDatang).toBe(true);
+  });
+
+  it('goyang dan denyut diteruskan ke rute', () => {
+    renderKartu({ goyang: true, denyut: true });
+
+    expect(mockRute.props?.goyang).toBe(true);
+    expect(mockRute.props?.denyut).toBe(true);
+  });
+
+  it('tanpa goyang dan denyut, rute meneruskan keduanya apa adanya', () => {
+    renderKartu();
+
+    expect(mockRute.props?.goyang).toBeUndefined();
+    expect(mockRute.props?.denyut).toBeUndefined();
   });
 
   it('teks kiri baris bawah boleh menyusut supaya total tidak terpotong', () => {

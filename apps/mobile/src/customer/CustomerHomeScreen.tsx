@@ -15,7 +15,7 @@
  * jadi tampilan tidak bergantung pada dekorator WatermelonDB.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Q } from '@nozbe/watermelondb';
@@ -44,6 +44,10 @@ import { IlustrasiKirim } from '../components/IlustrasiKirim';
 import { MainHeader } from '../components/AppBar';
 import { OrderCard } from '../components/OrderCard';
 import { ScreenFrame } from '../components/ScreenFrame';
+import { ListEnterRow, useListEnter } from '../components/motion/listEnter';
+import { useAyunHelm } from '../components/motion/useAyunHelm';
+import { useInitialWindow } from '../components/motion/InitialWindow';
+import { enterFromBelow, fadeOut, shift } from '../components/motion/presets';
 import { useNetworkStatus } from '../map/useNetworkStatus';
 import {
   readAlamat,
@@ -86,6 +90,33 @@ type ItemBeranda =
 const JUDUL_AKTIF_LAIN = 'judul-aktif-lain';
 const JUDUL_SEBELUMNYA = 'judul-sebelumnya';
 
+/** Geser posisi baris daftar, dipakai satu kali jadi konstanta modul. */
+const GESER_BARIS = shift();
+
+/** Geser ruang daftar saat isinya berubah. */
+const GESER = shift();
+
+/** Bentuk masuk kartu aktif. */
+const MASUK_KARTU = enterFromBelow(60);
+
+/** Bentuk keluar kartu aktif. */
+const KELUAR_KARTU = fadeOut();
+
+/** Berapa item pertama yang digerakkan saat masuk. */
+const JUMLAH_AWAL = 10;
+
+/** Jeda sebelum item pertama bergerak. */
+const JEDA_AWAL = 260;
+
+/** Jeda sebelum helm berayun. */
+const JEDA_AYUN = 120;
+
+/** Jeda sebelum garis biru di layar kosong digambar. */
+const JEDA_ILUSTRASI = 260;
+
+/** Jeda sebelum bilah bawah naik. */
+const JEDA_BILAH = 200;
+
 export function CustomerHomeScreenBase({
   myOrders = [],
   onLogout,
@@ -96,11 +127,21 @@ export function CustomerHomeScreenBase({
   const { colors } = useTheme();
   // Jam dibaca saat render, jadi tidak ada timer yang berjalan sendiri.
   const sekarangMs = Date.now();
-  // Keadaan app aktif dibaca di sini, jadi layar ikut render ulang saat
-  // aplikasi masuk latar dan kembali ke depan.
-  useAppAktif();
+  const appAktif = useAppAktif();
+  const dalamJendela = useInitialWindow();
+  const { sudut, ayunkan } = useAyunHelm();
   const { menyegarkan, segarkan } = useSegarkanBeranda(terlihat);
   const statusJaringan = useNetworkStatus();
+
+  // Ayunan helm cuma sekali, jadi layar yang dirender ulang tidak mengulang
+  // ayunan. Ref dipakai supaya perubahan fungsi ayunkan tidak mengulang
+  // ayunan juga.
+  const sudahAyun = useRef(false);
+  useEffect(() => {
+    if (sudahAyun.current) return;
+    sudahAyun.current = true;
+    ayunkan(JEDA_AYUN);
+  }, [ayunkan]);
 
   const baris = useMemo<BarisLayar[]>(
     () =>
@@ -151,18 +192,38 @@ export function CustomerHomeScreenBase({
     navigation?.navigate('OrderTracking', { orderId });
   };
 
-  const renderItem = ({ item: isi }: { item: ItemBeranda }): React.JSX.Element => {
+  // Id item dijaga identitasnya lewat kunci gabungan, jadi daftar tidak
+  // mengulang urutan barisnya tiap kali layar dirender ulang.
+  const kunciId = item.map((isi) => isi.id).join('|');
+  const idItem = useMemo<string[]>(
+    () => (kunciId.length > 0 ? kunciId.split('|') : []),
+    [kunciId],
+  );
+  const tracker = useListEnter(idItem, {
+    initialCount: JUMLAH_AWAL,
+    jedaAwal: JEDA_AWAL,
+  });
+
+  const renderItem = ({
+    item: isi,
+    index,
+  }: {
+    item: ItemBeranda;
+    index: number;
+  }): React.JSX.Element => {
     if (isi.jenis === 'judul') {
       return (
-        <Text
-          style={[
-            styles.judul,
-            { color: colors.textSubtle },
-            isi.kedua ? styles.judulKedua : null,
-          ]}
-        >
-          {isi.teks}
-        </Text>
+        <ListEnterRow tracker={tracker} id={isi.id} index={index}>
+          <Text
+            style={[
+              styles.judul,
+              { color: colors.textSubtle },
+              isi.kedua ? styles.judulKedua : null,
+            ]}
+          >
+            {isi.teks}
+          </Text>
+        </ListEnterRow>
       );
     }
 
@@ -170,53 +231,73 @@ export function CustomerHomeScreenBase({
     const kotaKodePos = gabungKotaKodePos(alamat.city, alamat.postalCode);
 
     return (
-      <OrderCard
-        variant="row"
-        orderNumber={formatOrderNumber(isi.baris.id)}
-        addressMain={alamat.street ?? 'Alamat tidak tersedia'}
-        addressSub={kotaKodePos}
-        status={isi.baris.status}
-        statusText={orderStatusLabel(isi.baris.status)}
-        amountText={formatCurrency(
-          readTotalCents(isi.baris.row),
-          readCurrency(isi.baris.row),
-        )}
-        timeText={formatOrderTime(isi.baris.dibuatMs, sekarangMs)}
-        onPress={() => bukaStatus(isi.baris.id)}
-      />
+      <ListEnterRow tracker={tracker} id={isi.id} index={index}>
+        <OrderCard
+          variant="row"
+          orderNumber={formatOrderNumber(isi.baris.id)}
+          addressMain={alamat.street ?? 'Alamat tidak tersedia'}
+          addressSub={kotaKodePos}
+          status={isi.baris.status}
+          statusText={orderStatusLabel(isi.baris.status)}
+          amountText={formatCurrency(
+            readTotalCents(isi.baris.row),
+            readCurrency(isi.baris.row),
+          )}
+          timeText={formatOrderTime(isi.baris.dibuatMs, sekarangMs)}
+          onPress={() => bukaStatus(isi.baris.id)}
+        />
+      </ListEnterRow>
     );
   };
 
   const kartu = susunan.aktif;
+  const langkahKartu = kartu ? langkahStatus(kartu.status) : null;
+  const goyang = terlihat && appAktif && langkahKartu === 3;
+  const denyut = terlihat && appAktif;
 
   return (
     <ScreenFrame
       peran="customer"
+      jedaNaikBilahBawah={JEDA_BILAH}
       connection={{
         status: statusJaringan,
         pendingCount: 0,
         failedCount: 0,
       }}
       header={
-        <MainHeader title="Order saya" subtitle="Customer" onLogout={onLogout}>
+        <MainHeader
+          title="Order saya"
+          subtitle="Customer"
+          onLogout={onLogout}
+          ayunHelm={sudut}
+        >
           {kartu ? (
-            <KartuOrderAktif
-              orderNumber={formatOrderNumber(kartu.id)}
-              status={kartu.status}
-              statusText={orderStatusLabel(kartu.status)}
-              street={readAlamat(kartu.row).street}
-              kotaKodePos={gabungKotaKodePos(
-                readAlamat(kartu.row).city,
-                readAlamat(kartu.row).postalCode,
-              )}
-              langkah={langkahStatus(kartu.status)}
-              timeText={formatOrderTime(kartu.dibuatMs, sekarangMs)}
-              amountText={formatCurrency(
-                readTotalCents(kartu.row),
-                readCurrency(kartu.row),
-              )}
-              onPress={() => bukaStatus(kartu.id)}
-            />
+            <Animated.View
+              key={kartu.id}
+              testID="kartu-aktif"
+              entering={MASUK_KARTU}
+              exiting={KELUAR_KARTU}
+            >
+              <KartuOrderAktif
+                orderNumber={formatOrderNumber(kartu.id)}
+                status={kartu.status}
+                statusText={orderStatusLabel(kartu.status)}
+                street={readAlamat(kartu.row).street}
+                kotaKodePos={gabungKotaKodePos(
+                  readAlamat(kartu.row).city,
+                  readAlamat(kartu.row).postalCode,
+                )}
+                langkah={langkahKartu}
+                timeText={formatOrderTime(kartu.dibuatMs, sekarangMs)}
+                amountText={formatCurrency(
+                  readTotalCents(kartu.row),
+                  readCurrency(kartu.row),
+                )}
+                goyang={goyang}
+                denyut={denyut}
+                onPress={() => bukaStatus(kartu.id)}
+              />
+            </Animated.View>
           ) : null}
         </MainHeader>
       }
@@ -230,17 +311,23 @@ export function CustomerHomeScreenBase({
         />
       }
     >
-      <Animated.FlatList
-        style={styles.daftar}
-        data={item}
-        keyExtractor={(isi) => isi.id}
-        renderItem={renderItem}
-        contentContainerStyle={styles.isiDaftar}
-        refreshControl={
-          <RefreshControl refreshing={menyegarkan} onRefresh={segarkan} />
-        }
-        ListEmptyComponent={isiKosong(memuat, kartu !== null, colors.textSubtle)}
-      />
+      <Animated.View
+        style={styles.ruangDaftar}
+        layout={dalamJendela ? undefined : GESER}
+      >
+        <Animated.FlatList
+          style={styles.daftar}
+          data={item}
+          keyExtractor={(isi) => isi.id}
+          renderItem={renderItem}
+          contentContainerStyle={styles.isiDaftar}
+          itemLayoutAnimation={dalamJendela ? undefined : GESER_BARIS}
+          refreshControl={
+            <RefreshControl refreshing={menyegarkan} onRefresh={segarkan} />
+          }
+          ListEmptyComponent={isiKosong(memuat, kartu !== null, colors.textSubtle)}
+        />
+      </Animated.View>
     </ScreenFrame>
   );
 }
@@ -287,7 +374,7 @@ function isiKosong(
   return (
     <View style={styles.wadahKosong}>
       <EmptyState
-        gambar={<IlustrasiKirim />}
+        gambar={<IlustrasiKirim jeda={JEDA_ILUSTRASI} />}
         title="Belum ada order"
         body="Buat order pertama Anda. Bayar tunai saat barang sampai."
       />
@@ -369,6 +456,9 @@ function CustomerHomeScreenWrapper({
 export const CustomerHomeScreen = withDatabase(CustomerHomeScreenWrapper);
 
 const styles = StyleSheet.create({
+  ruangDaftar: {
+    flex: 1,
+  },
   daftar: {
     flex: 1,
   },

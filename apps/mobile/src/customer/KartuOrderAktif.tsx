@@ -19,6 +19,14 @@ import { radius, size, space, stroke, type } from '../theme/tokens';
 
 const TITIK_TENGAH = '\u00b7';
 
+/**
+ * Jeda sebelum motor datang ke titik langkah.
+ *
+ * Wadahnya sudah masuk lebih dulu, jadi motornya menunggu sebentar sebelum
+ * meluncur.
+ */
+const JEDA_DATANG = 320;
+
 export interface KartuOrderAktifProps {
   orderNumber: string;
   status: OrderStatus;
@@ -31,6 +39,10 @@ export interface KartuOrderAktifProps {
   langkah: LangkahRute;
   timeText: string;
   amountText: string;
+  /** True kalau motor harus goyang, dipakai selama order dalam perjalanan. */
+  goyang?: boolean;
+  /** True kalau riak harus berdenyut. */
+  denyut?: boolean;
   onPress: () => void;
 }
 
@@ -43,6 +55,8 @@ export function KartuOrderAktif({
   langkah,
   timeText,
   amountText,
+  goyang,
+  denyut,
   onPress,
 }: KartuOrderAktifProps): React.JSX.Element {
   const { colors } = useTheme();
@@ -72,7 +86,13 @@ export function KartuOrderAktif({
         <Text style={[styles.kota, { color: colors.textMuted }]}>{kotaKodePos}</Text>
       ) : null}
       <View style={styles.rute}>
-        <TrackRoute langkah={langkah} />
+        <TrackRoute
+          langkah={langkah}
+          goyang={goyang}
+          denyut={denyut}
+          jedaDatang={JEDA_DATANG}
+          cahayaDatang
+        />
       </View>
       <View style={styles.bawah}>
         <Text
