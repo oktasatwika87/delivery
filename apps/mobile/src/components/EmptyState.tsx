@@ -23,12 +23,16 @@ export interface EmptyStateAction {
   onPress: () => void;
 }
 
-export interface EmptyStateProps {
-  icon: IconName;
+/** Isi bagian atas layar kosong: ikon atau gambar. */
+export type EmptyStateContent =
+  | { icon: IconName; gambar?: undefined }
+  | { gambar: React.ReactElement; icon?: undefined };
+
+export type EmptyStateProps = EmptyStateContent & {
   title: string;
   body?: string;
   action?: EmptyStateAction;
-}
+};
 
 const gaya = perTema((c) =>
   StyleSheet.create({
@@ -47,6 +51,9 @@ const gaya = perTema((c) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
+    gambar: {
+      marginBottom: space[2],
+    },
     judul: {
       ...type.titleMd,
       color: c.text,
@@ -61,20 +68,22 @@ const gaya = perTema((c) =>
   }),
 );
 
-export function EmptyState({
-  icon,
-  title,
-  body,
-  action,
-}: EmptyStateProps): React.JSX.Element {
+export function EmptyState(props: EmptyStateProps): React.JSX.Element {
+  const { title, body, action } = props;
   const { name, colors } = useTheme();
   const s = gaya[name];
 
   return (
     <View style={s.wadah}>
-      <View style={s.lingkaran}>
-        <Icon name={icon} size={UKURAN_IKON} color={colors.text} />
-      </View>
+      {props.gambar ? (
+        <View testID="wadah-gambar" style={s.gambar}>
+          {props.gambar}
+        </View>
+      ) : props.icon ? (
+        <View style={s.lingkaran}>
+          <Icon name={props.icon} size={UKURAN_IKON} color={colors.text} />
+        </View>
+      ) : null}
       <Text style={s.judul}>{title}</Text>
       {body ? <Text style={s.isi}>{body}</Text> : null}
       {action ? (

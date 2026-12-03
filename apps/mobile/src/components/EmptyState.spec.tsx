@@ -5,12 +5,12 @@
  */
 
 import React from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 
 import { EmptyState } from './EmptyState';
 import { Icon } from '../theme/Icon';
-import { themes } from '../theme/tokens';
+import { space, themes } from '../theme/tokens';
 
 const LEBAR_ISI = 280;
 
@@ -59,5 +59,25 @@ describe('EmptyState', () => {
     expect(
       StyleSheet.flatten(getByText('Order yang masuk akan tampil di sini').props.style).color,
     ).toBe(themes.gelap.textMuted);
+  });
+
+  it('dengan gambar, gambar tampil dan ikon tidak ada', () => {
+    const { getByTestId, UNSAFE_queryByType } = render(
+      <EmptyState gambar={<View testID="gambar-kosong" />} title="Belum ada order" />,
+    );
+
+    expect(getByTestId('gambar-kosong')).toBeTruthy();
+    expect(UNSAFE_queryByType(Icon)).toBeNull();
+  });
+
+  it('gambar diberi jarak bawah supaya tidak menempel ke judul', () => {
+    const { getByTestId } = render(
+      <EmptyState gambar={<View testID="gambar-kosong" />} title="Belum ada order" />,
+    );
+
+    const gayaGambar = StyleSheet.flatten(
+      getByTestId('wadah-gambar').props.style,
+    );
+    expect(gayaGambar.marginBottom).toBe(space[2]);
   });
 });
