@@ -4,6 +4,9 @@
  * Hook ini cuma memberi nilai sudut lengan, tangan, dan badan. Pemanggil yang
  * menentukan kapan gerakan ini jalan dan kapan berhenti, karena cuma
  * pemanggil yang tahu layar sedang menampilkan apa.
+ *
+ * Jumlah lambaian boleh dibatasi lewat parameter kedua. Bawaannya minus satu
+ * berarti tanpa batas, jadi pemanggil lama tidak ikut berubah.
  */
 
 import { useEffect } from 'react';
@@ -48,11 +51,24 @@ const TITIK_TANGAN: Titik[] = [
   { persen: 100, nilai: 0 },
 ];
 
-export function useLambai(aktif: boolean) {
+export function useLambai(aktif: boolean, kali: number = -1) {
   const lengan = useSharedValue(SUDUT_LENGAN_TURUN);
   const tangan = useSharedValue(0);
   const badan = useSharedValue(0);
   const kurangiGerak = useReducedMotion();
+
+  // Jumlah lambaian lengan dan tangan. Minus satu berarti tanpa batas.
+  const batasLengan = kali > 0 ? kali : -1;
+  /**
+   * Jumlah anggukan badan.
+   *
+   * Badan mengangguk lebih cepat dari lambaian, jadi jumlah anggukannya
+   * dihitung dari lamanya lambaian dibagi lamanya satu anggukan.
+   */
+  const batasBadan =
+    kali > 0
+      ? Math.round((kali * motion.duration.lambai) / motion.duration.anggukBadan)
+      : -1;
 
   useEffect(() => {
     if (!aktif) {
@@ -91,12 +107,12 @@ export function useLambai(aktif: boolean) {
 
     lengan.value = withRepeat(
       deretTitik(TITIK_LENGAN, motion.duration.lambai, bolakBalikEasing, KONFIGURASI_GERAK),
-      -1,
+      batasLengan,
       false,
     );
     tangan.value = withRepeat(
       deretTitik(TITIK_TANGAN, motion.duration.lambai, bolakBalikEasing, KONFIGURASI_GERAK),
-      -1,
+      batasLengan,
       false,
     );
     badan.value = withRepeat(
@@ -112,7 +128,7 @@ export function useLambai(aktif: boolean) {
           ...KONFIGURASI_GERAK,
         }),
       ),
-      -1,
+      batasBadan,
       false,
     );
 
@@ -121,7 +137,7 @@ export function useLambai(aktif: boolean) {
       cancelAnimation(tangan);
       cancelAnimation(badan);
     };
-  }, [aktif, kurangiGerak, lengan, tangan, badan]);
+  }, [aktif, kurangiGerak, lengan, tangan, badan, batasLengan, batasBadan]);
 
   return { lengan, tangan, badan };
 }

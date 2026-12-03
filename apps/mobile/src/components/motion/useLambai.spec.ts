@@ -70,6 +70,43 @@ describe('useLambai', () => {
     }
   });
 
+  it('bawaannya lambaian tanpa batas', () => {
+    const ulang = jest.spyOn(reanimated, 'withRepeat');
+
+    try {
+      renderHook(() => useLambai(true));
+
+      expect(ulang).toHaveBeenCalledWith(expect.anything(), -1, false);
+    } finally {
+      ulang.mockRestore();
+    }
+  });
+
+  it('kalau batanya diisi lambaian dibatasi jumlahnya', () => {
+    const ulang = jest.spyOn(reanimated, 'withRepeat');
+
+    try {
+      renderHook(() => useLambai(true, 2));
+
+      expect(ulang).toHaveBeenCalledWith(expect.anything(), 2, false);
+      expect(ulang).toHaveBeenCalledWith(
+        expect.anything(),
+        Math.round((2 * motion.duration.lambai) / motion.duration.anggukBadan),
+        false,
+      );
+    } finally {
+      ulang.mockRestore();
+    }
+  });
+
+  it('kalau batanya diisi lengan dan tangan berhenti di posisi awal', () => {
+    const { result } = renderHook(() => useLambai(true, 2));
+
+    expect(result.current.lengan.value).toBe(50);
+    expect(result.current.tangan.value).toBe(0);
+    expect(result.current.badan.value).toBe(0);
+  });
+
   it('saat dimatikan lengan dan tangan kembali ke posisi awal', () => {
     const timing = jest.spyOn(reanimated, 'withTiming');
 
