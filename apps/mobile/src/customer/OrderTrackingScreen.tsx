@@ -289,6 +289,7 @@ function KepalaStatus({
   order,
   view,
   goyang,
+  denyut,
   gerak,
   ukurRute,
 }: {
@@ -296,6 +297,8 @@ function KepalaStatus({
   view: CustomerTrackView;
   /** True kalau motor di rute harus goyang. */
   goyang: boolean;
+  /** True kalau riak di rute harus berdenyut. */
+  denyut: boolean;
   /** Nilai bersama yang ikut berubah waktu layar digulir. */
   gerak: GerakGulir;
   /** Penukur posisi rute di dalam isi gulir. */
@@ -342,6 +345,7 @@ function KepalaStatus({
           order={order}
           view={view}
           goyang={goyang}
+          denyut={denyut}
           gerak={gerak}
           ukurRute={ukurRute}
         />
@@ -402,6 +406,7 @@ function IsiKepala({
   order,
   view,
   goyang,
+  denyut,
   gerak,
   ukurRute,
 }: {
@@ -409,6 +414,8 @@ function IsiKepala({
   view: CustomerTrackView;
   /** True kalau motor di rute harus goyang. */
   goyang: boolean;
+  /** True kalau riak di rute harus berdenyut. */
+  denyut: boolean;
   /** Nilai bersama yang ikut berubah waktu layar digulir. */
   gerak: GerakGulir;
   /** Penukur posisi rute di dalam isi gulir. */
@@ -495,6 +502,7 @@ function IsiKepala({
         <TrackRoute
           langkah={view.langkah}
           goyang={goyang}
+          denyut={denyut}
           keluaranMotor={gerak.keadaanMotor}
           opasitasMotor={gerak.opasitasMotor}
         />
@@ -1061,6 +1069,14 @@ function IsiOrder({
   const goyang = terlihat && appAktif && view.langkah === 3;
 
   /**
+   * Riak berdenyut selama order masih mencari driver.
+   *
+   * Riak tidak berdenyut tanpa yang melihat, misalnya saat Chat terbuka di atas
+   * layar ini atau aplikasi sedang di latar.
+   */
+  const denyut = terlihat && appAktif;
+
+  /**
    * Isi struk ringkas.
    *
    * Jumlah barang dan total diambil dari sumber yang sama dengan struk
@@ -1190,6 +1206,7 @@ function IsiOrder({
         order={order}
         view={view}
         goyang={goyang}
+        denyut={denyut}
         gerak={gerak}
         ukurRute={ukurRute}
       />

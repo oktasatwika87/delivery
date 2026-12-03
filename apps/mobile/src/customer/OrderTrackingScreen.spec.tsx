@@ -133,6 +133,8 @@ jest.mock('../map/networkMonitor', () => ({
 var mockLangkahRute: number | null = null;
 /** Status goyang motor yang terakhir dirender, supaya tes bisa mengeceknya. */
 var mockGoyangRute: boolean | undefined = undefined;
+/** Status denyut riak yang terakhir dirender, supaya tes bisa mengeceknya. */
+var mockDenyutRute: boolean | undefined = undefined;
 
 jest.mock('../components/TrackRoute', () => {
   const ReactLokal = require('react');
@@ -141,9 +143,11 @@ jest.mock('../components/TrackRoute', () => {
     TrackRoute: (props: {
       langkah: number | null;
       goyang?: boolean;
+      denyut?: boolean;
     }): React.ReactElement => {
       mockLangkahRute = props.langkah;
       mockGoyangRute = props.goyang;
+      mockDenyutRute = props.denyut;
       return ReactLokal.createElement(ReactNative.View, { testID: 'rute-status' });
     },
     sudutIkonMotor: (angguk: number, sudut: number): string => `${angguk + sudut}deg`,
@@ -388,6 +392,7 @@ beforeEach(() => {
   mockOnOpenChat.mockReset();
   mockLangkahRute = null;
   mockGoyangRute = undefined;
+  mockDenyutRute = undefined;
   resetSubscribers();
 });
 
@@ -478,6 +483,30 @@ describe('layar status order customer', () => {
     });
 
     expect(mockGoyangRute).toBe(false);
+  });
+
+  it('riak berdenyut saat layar terlihat dan aplikasi aktif', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    expect(mockDenyutRute).toBe(true);
+  });
+
+  it('riak tidak berdenyut saat layar tidak terlihat', async () => {
+    mockGetOrderById.mockResolvedValue(orderDengan({ status: 'ASSIGNED' }));
+    render(elemenLayar(false));
+    await flush();
+
+    expect(mockDenyutRute).toBe(false);
+  });
+
+  it('riak tidak berdenyut saat aplikasi di latar', async () => {
+    await tampilkan({ status: 'ASSIGNED' });
+
+    act(() => {
+      pendengarAppState()('background');
+    });
+
+    expect(mockDenyutRute).toBe(false);
   });
 
   it('gaya label langkah: selesai, sekarang, dan belum', async () => {

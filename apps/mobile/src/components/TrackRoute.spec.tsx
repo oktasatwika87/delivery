@@ -79,6 +79,27 @@ function rute(langkah: LangkahRute, goyang = false): React.JSX.Element {
   return <TrackRoute langkah={langkah} goyang={goyang} />;
 }
 
+/** Rute dengan pengaturan tambahan, dipakai tes gerak yang diatur dari luar. */
+function ruteDengan(
+  langkah: LangkahRute,
+  pengaturan: {
+    goyang?: boolean;
+    denyut?: boolean;
+    jedaDatang?: number;
+    cahayaDatang?: boolean;
+  } = {},
+): React.JSX.Element {
+  return (
+    <TrackRoute
+      langkah={langkah}
+      goyang={pengaturan.goyang ?? false}
+      denyut={pengaturan.denyut ?? true}
+      jedaDatang={pengaturan.jedaDatang}
+      cahayaDatang={pengaturan.cahayaDatang ?? false}
+    />
+  );
+}
+
 function wadah(pohon: Pohon) {
   return pohon.getByTestId('rute-status', { includeHiddenElements: true });
 }
@@ -1061,5 +1082,92 @@ describe('TrackRoute', () => {
 
     const gaya = StyleSheet.flatten(motor(pohon).props.style);
     expect(gaya.opacity).toBe(0.4);
+  });
+
+  it('denyut mati: riak diam dengan ukuran yang sama seperti gerakan dikurangi', () => {
+    const pohon = render(ruteDengan(1, { denyut: false }));
+    ukur(pohon);
+
+    const cincin = riak(pohon);
+    expect(cincin).toHaveLength(2);
+    expect(cincin[0].props.animatedProps.r).toBe(15);
+    expect(cincin[0].props.animatedProps.opacity).toBe(0.5);
+    expect(cincin[1].props.animatedProps.r).toBe(24);
+    expect(cincin[1].props.animatedProps.opacity).toBe(0.22);
+  });
+
+  it('denyut nyala lagi: riak berdenyut lagi setelah dinyalakan ulang', () => {
+    jest.restoreAllMocks();
+    const spyUlang = jest.spyOn(reanimated, 'withRepeat');
+
+    const pohon = render(ruteDengan(1, { denyut: true }));
+    ukur(pohon);
+    const saatMount = spyUlang.mock.calls.length;
+    expect(saatMount).toBeGreaterThan(0);
+
+    pohon.rerender(ruteDengan(1, { denyut: false }));
+    expect(spyUlang.mock.calls.length).toBe(saatMount);
+
+    pohon.rerender(ruteDengan(1, { denyut: true }));
+    expect(spyUlang.mock.calls.length).toBeGreaterThan(saatMount);
+  });
+
+  it('tanpa prop baru: jeda datang tetap 150 dan cahaya tidak menyala saat datang', () => {
+    jest.restoreAllMocks();
+    const spyTiming = jest.spyOn(reanimated, 'withTiming');
+    const spyJeda = jest.spyOn(reanimated, 'withDelay');
+
+    const pohon = render(ruteDengan(3));
+    ukur(pohon);
+
+    expect(spyJeda).toHaveBeenCalledWith(JEDA_DATANG, expect.anything());
+    expect(spyJeda).toHaveBeenCalledWith(JEDA_DATANG + DURASI_MOTOR, expect.anything());
+    expect(spyTiming).not.toHaveBeenCalledWith(1, {
+      duration: DURASI_CAHAYA,
+      easing: presets.standardEasing,
+    });
+  });
+
+  it('jeda datang sendiri: progres dan angguk menunggu sesuai jeda itu', () => {
+    jest.restoreAllMocks();
+    const spyJeda = jest.spyOn(reanimated, 'withDelay');
+
+    const pohon = render(ruteDengan(3, { jedaDatang: 320 }));
+    ukur(pohon);
+
+    expect(spyJeda).toHaveBeenCalledWith(320, expect.anything());
+    expect(spyJeda).toHaveBeenCalledWith(320 + DURASI_MOTOR, expect.anything());
+  });
+
+  it('cahaya datang: cahaya menyala sesudah motornya tiba di titik', () => {
+    jest.restoreAllMocks();
+    const spyTiming = jest.spyOn(reanimated, 'withTiming');
+    const spyJeda = jest.spyOn(reanimated, 'withDelay');
+
+    const pohon = render(ruteDengan(3, { jedaDatang: 320, cahayaDatang: true }));
+    ukur(pohon);
+
+    expect(spyJeda).toHaveBeenCalledWith(320 + DURASI_MOTOR, expect.anything());
+    expect(spyTiming).toHaveBeenCalledWith(1, {
+      duration: DURASI_CAHAYA,
+      easing: presets.standardEasing,
+    });
+  });
+
+  it('dengan kurangi gerakan: motor tidak datang dan cahaya tidak menyala', () => {
+    jest.restoreAllMocks();
+    jest.spyOn(reanimated, 'useReducedMotion').mockReturnValue(true);
+    const spyTiming = jest.spyOn(reanimated, 'withTiming');
+    const spyJeda = jest.spyOn(reanimated, 'withDelay');
+
+    const pohon = render(ruteDengan(3, { jedaDatang: 320, cahayaDatang: true }));
+    ukur(pohon);
+
+    expect(spyJeda).not.toHaveBeenCalledWith(320, expect.anything());
+    expect(spyTiming).not.toHaveBeenCalledWith(1, {
+      duration: DURASI_CAHAYA,
+      easing: presets.standardEasing,
+    });
+    jest.restoreAllMocks();
   });
 });

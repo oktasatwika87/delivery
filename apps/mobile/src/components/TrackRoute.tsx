@@ -396,6 +396,27 @@ export interface TrackRouteProps {
   /** True kalau motor harus goyang, dipakai selama order dalam perjalanan. */
   goyang?: boolean;
   /**
+   * True kalau riak harus berdenyut.
+   *
+   * Riak berhenti saat layar tertutup layar lain atau aplikasi di latar,
+   * jadi tidak ada denyutan tanpa yang melihat.
+   */
+  denyut?: boolean;
+  /**
+   * Jeda sebelum motor datang ke titik langkah.
+   *
+   * Dipakai kalau motornya perlu menunggu, misalnya menunggu wadahnya masuk
+   * lebih dulu.
+   */
+  jedaDatang?: number;
+  /**
+   * True kalau cahaya motor menyala setelah motornya datang.
+   *
+   * Cahaya ini menandai motor yang baru sampai, sama seperti cahaya sesudah
+   * motor meluncur ke titik berikutnya.
+   */
+  cahayaDatang?: boolean;
+  /**
    * Keadaan motor ditulis ke sini.
    *
    * Dipakai supaya badge motor di bar app bisa mengikuti posisi motor yang
@@ -436,28 +457,35 @@ function warnaTitik(
  *
  * Cincin ini penanda order yang masih menunggu driver, jadi ia tetap berdenyut
  * sejak langkah pertama tampil, termasuk di dalam jendela awal.
+ *
+ * Kalau cincinnya diam, denyutannya dibatalkan dan cincinnya digambar diam
+ * dengan ukuran tetap.
  */
 function Riak({
   urutan,
   warna,
+  diam,
 }: {
   urutan: number;
   warna: string;
+  /** True kalau cincinnya diam, jadi tidak berdenyut. */
+  diam: boolean;
 }): React.JSX.Element {
-  const kurangiGerak = useReducedMotion();
   const fase = useSharedValue(0);
 
-  const props = useAnimatedProps<CircleProps>(() =>
-    kurangiGerak
-      ? { r: RADIUS_RIAK[urutan], opacity: OPASITAS_RIAK[urutan] }
-      : {
-          r: RIAK_AWAL + RIAK_SELISIH * (1 - (1 - fase.value) * (1 - fase.value)),
-          opacity: RIAK_OPASITAS * (1 - fase.value),
-        },
+  const props = useAnimatedProps<CircleProps>(
+    () =>
+      diam
+        ? { r: RADIUS_RIAK[urutan], opacity: OPASITAS_RIAK[urutan] }
+        : {
+            r: RIAK_AWAL + RIAK_SELISIH * (1 - (1 - fase.value) * (1 - fase.value)),
+            opacity: RIAK_OPASITAS * (1 - fase.value),
+          },
+    [diam, urutan],
   );
 
   useEffect(() => {
-    if (kurangiGerak) return undefined;
+    if (diam) return undefined;
 
     const denyut = withRepeat(
       withTiming(1, { duration: SIKLUS_RIAK, easing: Easing.linear }),
@@ -469,7 +497,7 @@ function Riak({
     return () => {
       cancelAnimation(fase);
     };
-  }, [fase, kurangiGerak, urutan]);
+  }, [diam, fase, urutan]);
 
   return (
     <LingkaranRiak
@@ -639,6 +667,9 @@ interface RiwayatGerak {
 export function TrackRoute({
   langkah,
   goyang = false,
+  denyut = true,
+  jedaDatang = JEDA_DATANG,
+  cahayaDatang = false,
   keluaranMotor,
   opasitasMotor,
 }: TrackRouteProps): React.JSX.Element {
@@ -746,7 +777,7 @@ export function TrackRoute({
     datangJalan.current = true;
     ikutProgres.value = 1;
     panjang.value = withDelay(
-      JEDA_DATANG,
+      jedaDatang,
       withTiming(
         target,
         { duration: motion.duration.motorStep, easing: motorEasing },
@@ -761,15 +792,35 @@ export function TrackRoute({
     );
     // Ikon motor mengangguk begitu motornya beristirahat di titik langkah.
     angguk.value = withDelay(
-      JEDA_DATANG + motion.duration.motorStep,
+      jedaDatang + motion.duration.motorStep,
       deretTitik(ANGGUK_IKON, motion.duration.angguk, standardEasing),
     );
+    // Cahaya menyala begitu motornya sampai, sama seperti cahaya sesudah
+    // motor meluncur ke titik berikutnya.
+    if (cahayaDatang) {
+      cahaya.value = 0;
+      cahaya.value = withDelay(
+        jedaDatang + motion.duration.motorStep,
+        withTiming(1, { duration: DURASI_CAHAYA, easing: standardEasing }),
+      );
+    }
     selesaiMotor.current =
       Date.now() +
-      JEDA_DATANG +
+      jedaDatang +
       motion.duration.motorStep +
       motion.duration.angguk;
-  }, [langkah, panjang, ikutProgres, kurvaMotor, tMotor, angguk, selesaiDatang]);
+  }, [
+    cahaya,
+    cahayaDatang,
+    jedaDatang,
+    langkah,
+    panjang,
+    ikutProgres,
+    kurvaMotor,
+    tMotor,
+    angguk,
+    selesaiDatang,
+  ]);
 
   const ukur = useCallback(
     (event: LayoutChangeEvent) => {
@@ -955,7 +1006,12 @@ export function TrackRoute({
             />
             {langkah === 1
               ? RADIUS_RIAK.map((_, urutan) => (
-                  <Riak key={`riak-${urutan}`} urutan={urutan} warna={colors.info} />
+                  <Riak
+                    key={`riak-${urutan}`}
+                    urutan={urutan}
+                    warna={colors.info}
+                    diam={kurangiGerak || !denyut}
+                  />
                 ))
               : null}
             {TITIK.map((titik, urutan) => {
