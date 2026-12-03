@@ -146,6 +146,11 @@ function motor(pohon: Pohon) {
   return pohon.getByTestId('motor-rute', { includeHiddenElements: true });
 }
 
+/** Pembungkus motor, yang memegang gerak pudar masuk dan keluar. */
+function pudarMotor(pohon: Pohon) {
+  return pohon.getByTestId('pudar-motor-rute', { includeHiddenElements: true });
+}
+
 /** Bagian transform motor: geser dan kemiringannya. */
 interface TransformMotor {
   translateX?: number;
@@ -516,7 +521,7 @@ describe('TrackRoute', () => {
 
     const pohon = render(rute(2));
     ukur(pohon);
-    expect(motor(pohon).props.exiting).toBeDefined();
+    expect(pudarMotor(pohon).props.exiting).toBeDefined();
 
     pohon.rerender(rute(1));
     pohon.rerender(rute(1));
@@ -586,7 +591,7 @@ describe('TrackRoute', () => {
     const motorBaru = motor(pohon);
 
     expect(motorBaru).not.toBe(motorLama);
-    expect(motorBaru.props.entering).toBeDefined();
+    expect(pudarMotor(pohon).props.entering).toBeDefined();
   });
 
   it('motor tidak dipasang ulang saat langkah dua ke tiga', () => {
@@ -598,7 +603,32 @@ describe('TrackRoute', () => {
     pohon.rerender(rute(3));
 
     expect(motor(pohon)).toBe(motorLama);
+    expect(pudarMotor(pohon).props.entering).toBeUndefined();
+  });
+
+  it('pudar motor dipegang pembungkus tanpa opacity', () => {
+    const pohon = render(rute(1));
+    ukur(pohon);
+    pohon.rerender(rute(2));
+    pohon.rerender(rute(2));
+
+    const gaya = StyleSheet.flatten(pudarMotor(pohon).props.style);
+    expect(pudarMotor(pohon).props.entering).toBeDefined();
+    expect(gaya.opacity).toBeUndefined();
+    expect(gaya.transform).toBeUndefined();
+  });
+
+  it('motor rute tidak memegang gerak pudar', () => {
+    const pohon = render(rute(1));
+    ukur(pohon);
+    pohon.rerender(rute(2));
+    pohon.rerender(rute(2));
+
+    const gaya = StyleSheet.flatten(motor(pohon).props.style);
     expect(motor(pohon).props.entering).toBeUndefined();
+    expect(motor(pohon).props.exiting).toBeUndefined();
+    expect(motor(pohon)).toBeTruthy();
+    expect(gaya.opacity).toBeDefined();
   });
 
   it('langkah satu ke dua memasang motor tepat sekali', () => {
@@ -635,7 +665,7 @@ describe('TrackRoute', () => {
       duration: DURASI_CAHAYA,
       easing: presets.standardEasing,
     });
-    expect(motor(pohon).props.entering).toBeUndefined();
+    expect(pudarMotor(pohon).props.entering).toBeUndefined();
   });
 
   it('dengan kurangi gerakan perubahan langkah langsung tanpa gerak', () => {
@@ -653,7 +683,7 @@ describe('TrackRoute', () => {
       duration: DURASI_CAHAYA,
       easing: presets.standardEasing,
     });
-    expect(motor(pohon).props.entering).toBeUndefined();
+    expect(pudarMotor(pohon).props.entering).toBeUndefined();
   });
 
   it('sebelum lebar terukur perubahan langkah langsung tanpa gerak', () => {

@@ -627,22 +627,30 @@ function MotorRute({
   }));
 
   return (
+    // Gerak pudar masuk dan keluar dipegang view luar supaya tidak berebut
+    // opacity dengan gaya motor.
     <Animated.View
-      testID="motor-rute"
+      testID="pudar-motor-rute"
       entering={
         masuk ? fadeIn(motion.duration.drawLine - motion.duration.fadeIn) : undefined
       }
       exiting={keluar ? fadeOut() : undefined}
-      style={[
-        styles.motor,
-        {
-          backgroundColor: warna,
-        },
-        gaya,
-      ]}
+      pointerEvents="box-none"
+      style={styles.motorPudar}
     >
-      <Animated.View testID="ikon-motor" style={gayaIkon}>
-        <Icon name="two_wheeler" size={size.iconMd} color={colors.onInfoFill} />
+      <Animated.View
+        testID="motor-rute"
+        style={[
+          styles.motor,
+          {
+            backgroundColor: warna,
+          },
+          gaya,
+        ]}
+      >
+        <Animated.View testID="ikon-motor" style={gayaIkon}>
+          <Icon name="two_wheeler" size={size.iconMd} color={colors.onInfoFill} />
+        </Animated.View>
       </Animated.View>
     </Animated.View>
   );
@@ -1068,6 +1076,11 @@ const styles = StyleSheet.create({
     borderRadius: UKURAN_MOTOR / 2,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  motorPudar: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
   },
   cahaya: {
     position: 'absolute',
