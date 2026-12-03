@@ -73,6 +73,37 @@ function LayarStatusOrder({
   );
 }
 
+/**
+ * Layar beranda customer.
+ *
+ * Beranda memakai tema terang, jadi isinya perlu dibungkus sendiri. Kerangka
+ * layar mendapat jendela awal dari sini, sejak layar dibuka.
+ */
+function LayarBeranda({
+  navigation,
+  onLogout,
+}: {
+  navigation: NativeStackScreenProps<
+    CustomerStackParamList,
+    'CustomerHome'
+  >['navigation'];
+  onLogout: () => void;
+}): React.JSX.Element {
+  const terlihat = useIsFocused();
+
+  return (
+    <ThemeProvider name={TEMA_CUSTOMER}>
+      <InitialWindowProvider>
+        <CustomerHomeScreen
+          onLogout={onLogout}
+          navigation={navigation}
+          terlihat={terlihat}
+        />
+      </InitialWindowProvider>
+    </ThemeProvider>
+  );
+}
+
 interface CustomerStackProps {
   onLogout: () => void;
 }
@@ -89,9 +120,7 @@ export function CustomerStack({ onLogout }: CustomerStackProps): React.JSX.Eleme
     >
       <Stack.Screen name="CustomerHome">
         {({ navigation }) => (
-          <InitialWindowProvider>
-            <CustomerHomeScreen onLogout={onLogout} navigation={navigation} />
-          </InitialWindowProvider>
+          <LayarBeranda navigation={navigation} onLogout={onLogout} />
         )}
       </Stack.Screen>
       <Stack.Screen name="OrderCreate">

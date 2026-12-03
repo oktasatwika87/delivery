@@ -1,63 +1,63 @@
 /**
- * Tests for CustomerHomeScreen.
+ * Tes beranda customer.
  *
- * Daftar order customer login. Sumber data: tabel orders lokal yang
- * di-pull dari server (lihat SyncCoordinator). Sumber reaktivitas:
- * withObservables + observeWithColumns(['status', 'total_cents']) -
- * mutasi kolom status atau total_cents pada baris yang sama akan
- * memicu re-emit nilai yang sama (WatermelonDB idiom), jadi baris
- * render ulang saat status berubah dari pull berikutnya.
- *
- * Pola mock HOC (withDatabase identity, withObservables subscribe-and-
- * re-render) dibutuhkan supaya test (a) dan (c) bisa memverifikasi
- * argumen query/observeWithColumns dan mendorong nilai lewat Subject.
+ * Data order dibuat di database Loki sungguhan, karena kolomnya dibaca lewat
+ * _getRaw. Kueri dan observabelnya ditiru, jadi tes bisa mengatur isi layar
+ * dan memeriksa argumen kuerinya.
  */
 
 import React from 'react';
-import {
-  act,
-  fireEvent,
-  render,
-  waitFor,
-} from '@testing-library/react-native';
+import { FlatList } from 'react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Subject } from 'rxjs';
+import { Database } from '@nozbe/watermelondb';
+import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
+import logger from '@nozbe/watermelondb/utils/common/logger';
 
-// --- Mock Q (where, sortBy, desc) -------------------------------------------------------------------------
-const mockQWhere = jest.fn((col: string, val: unknown) => ({
+import { schema } from '../db/schema';
+import { OrderModel } from '../db/models/OrderModel';
+import { ThemeProvider, TEMA_CUSTOMER } from '../theme/ThemeProvider';
+import { CustomerHomeScreen } from './CustomerHomeScreen';
+
+// mock-prefix wajib karena diakses dari jest.mock factory (hoisting).
+const mockQWhere = jest.fn((kolom: string, nilai: unknown) => ({
   __type: 'where',
-  col,
-  val,
+  kolom,
+  nilai,
 }));
-const mockQSortBy = jest.fn((col: string, dir: unknown) => ({
+const mockQSortBy = jest.fn((kolom: string, arah: unknown) => ({
   __type: 'sortBy',
-  col,
-  dir,
+  kolom,
+  arah,
 }));
 
-jest.mock('@nozbe/watermelondb', () => ({
-  Q: {
-    where: (col: string, val: unknown) => mockQWhere(col, val),
-    sortBy: (col: string, dir: unknown) => mockQSortBy(col, dir),
-    desc: 'desc',
-  },
-}));
+jest.mock('@nozbe/watermelondb', () => {
+  const asli = jest.requireActual<typeof import('@nozbe/watermelondb')>(
+    '@nozbe/watermelondb',
+  );
+  return {
+    ...asli,
+    Q: {
+      where: (kolom: string, nilai: unknown) => mockQWhere(kolom, nilai),
+      sortBy: (kolom: string, arah: unknown) => mockQSortBy(kolom, arah),
+      desc: 'desc',
+    },
+  };
+});
 
-// --- Mock Subject + database collection ---------------------------------------------------------------
-const ordersSubject = new Subject<unknown[]>();
-
+// Database yang dipakai kueri ditiru, jadi kueri tidak menyentuh database
+// Loki. Baris ordernya tetap baris sungguhan.
 const mockObserveWithColumns = jest.fn(() => ordersSubject);
 const mockQuery = jest.fn(() => ({ observeWithColumns: mockObserveWithColumns }));
-const mockCollection = { query: mockQuery };
-const mockDatabaseGet = jest.fn(() => mockCollection);
+const mockDatabaseGet = jest.fn(() => ({ query: mockQuery }));
 const mockDatabase = { get: mockDatabaseGet };
 
-// --- Mock @nozbe/watermelondb/react ----------------------------------------------------------------
 jest.mock('@nozbe/watermelondb/react', () => {
-  // eslint-disable-next-line @typescript-eslint/no-shadow
-  const { createElement, useState, useEffect } = jest.requireActual<typeof import('react')>('react');
+  const react = jest.requireActual<typeof import('react')>('react');
   return {
     withDatabase: (Component: React.ComponentType<Record<string, unknown>>) =>
-      (props: Record<string, unknown>) => createElement(Component, { ...props, database: mockDatabase }),
+      (props: Record<string, unknown>) =>
+        react.createElement(Component, { ...props, database: mockDatabase }),
     withObservables: (
       triggerProps: string[],
       getObs: (
@@ -73,11 +73,13 @@ jest.mock('@nozbe/watermelondb/react', () => {
         Base: React.ComponentType<Record<string, unknown>>,
       ): React.ComponentType<Record<string, unknown>> => {
         function HOCWrapper(props: Record<string, unknown>): React.JSX.Element {
-          const [obsValues, setObsValues] = useState<Record<string, unknown>>({});
+          const [obsValues, setObsValues] = react.useState<Record<string, unknown>>(
+            {},
+          );
           const triggerKey = triggerProps
             .map((p) => String(props[p]))
             .join('|');
-          useEffect(() => {
+          react.useEffect(() => {
             const observables = getObs(props);
             const subs: Array<{ unsubscribe: () => void }> = [];
             for (const [key, value] of Object.entries(observables)) {
@@ -92,7 +94,7 @@ jest.mock('@nozbe/watermelondb/react', () => {
               for (const s of subs) s.unsubscribe();
             };
           }, [triggerKey]);
-          return createElement(Base, { ...props, ...obsValues });
+          return react.createElement(Base, { ...props, ...obsValues });
         }
         HOCWrapper.displayName = 'WithObservablesHOC';
         return HOCWrapper;
@@ -101,55 +103,170 @@ jest.mock('@nozbe/watermelondb/react', () => {
   };
 });
 
-// --- Mock session.getCurrentUserId --------------------------------------------------------------
+// Pengaman data order yang dikirim ke layar.
+const ordersSubject = new Subject<OrderModel[]>();
+
+// Status jaringan dipakai layar, jadi ditiru supaya tes tidak bergantung
+// pada koneksi mesin.
+jest.mock('../map/useNetworkStatus', () => ({
+  useNetworkStatus: () => 'online',
+}));
+
+// Penyegaran data ditiru, supaya tes bisa memeriksa pemanggil dan nilai
+// indikatornya.
+const mockTerlihatDipakai: boolean[] = [];
+const mockMenyegarkan = { nilai: false };
+const mockSegarkan = jest.fn();
+
+jest.mock('./useSegarkanBeranda', () => ({
+  useSegarkanBeranda: (terlihat: boolean) => {
+    mockTerlihatDipakai.push(terlihat);
+    return { menyegarkan: mockMenyegarkan.nilai, segarkan: mockSegarkan };
+  },
+}));
+
+// Keadaan app aktif ditiru, supaya tes bisa mengatur app di depan atau latar.
+let mockAppAktif = true;
+
+jest.mock('./useAppAktif', () => ({
+  useAppAktif: () => mockAppAktif,
+}));
+
+// Rute di dalam kartu ditiru, jadi tes tidak menggambar rute sungguhan.
+const mockRute: { props: { langkah: unknown } | null } = { props: null };
+
+jest.mock('../components/TrackRoute', () => ({
+  TrackRoute: (props: { langkah: unknown }) => {
+    mockRute.props = props;
+    return null;
+  },
+}));
+
+// Pengguna yang sedang login ditiru.
 const mockGetCurrentUserId = jest.fn();
+
 jest.mock('../sync/session', () => ({
   getCurrentUserId: () => mockGetCurrentUserId(),
 }));
 
-// Impor komponen setelah mocks
-import { CustomerHomeScreen } from './CustomerHomeScreen';
+const MENIT = 60 * 1000;
+const JAM = 60 * MENIT;
+/** Waktu dasar tes, supaya lama order bisa dihitung dari satu titik. */
+const SEKARANG = Date.now();
 
-// --- Helpers --------------------------------------------------------------------------------------
-function makeOrder(
-  overrides: Partial<{
-    id: string;
-    customerId: string;
-    status: string;
-    totalCents: number;
-    currency: string;
-  }> = {},
-): {
-  id: string;
-  customerId: string;
-  status: string;
-  totalCents: number;
-  currency: string;
-} {
-  return {
-    id: 'order-uuid-1a2b3c4d',
-    customerId: 'user-1',
-    status: 'ASSIGNED',
-    totalCents: 50000,
-    currency: 'IDR',
-    ...overrides,
-  };
+function buatDatabase(): Database {
+  const adapter = new LokiJSAdapter({
+    schema,
+    useWebWorker: false,
+    useIncrementalIndexedDB: false,
+    onSetUpError: (e: Error) => {
+      throw e;
+    },
+  });
+  return new Database({
+    adapter,
+    modelClasses: [OrderModel],
+  });
 }
 
-function renderScreen(): { mockNavigate: jest.Mock; getByText: (text: string | RegExp) => ReturnType<ReturnType<typeof render>['getByText']>; queryByText: (text: string | RegExp) => ReturnType<ReturnType<typeof render>['queryByText']> } {
+interface IsianBaris {
+  id: string;
+  status: string;
+  totalCents?: number;
+  currency?: string;
+  dibuatMs?: number;
+  diubahMs?: number;
+  street?: string;
+  city?: string;
+  postalCode?: string;
+}
+
+let db: Database;
+
+beforeAll(() => {
+  // Log Loki hanya berisik, jadi dimatikan supaya keluaran tes tetap enak
+  // dibaca.
+  logger.silence();
+  db = buatDatabase();
+});
+
+async function seedBaris(isi: IsianBaris): Promise<OrderModel> {
+  let baris: OrderModel | null = null;
+  const dibuat = isi.dibuatMs ?? SEKARANG - JAM;
+  const diubah = isi.diubahMs ?? dibuat;
+  await db.write(async () => {
+    const prepared = db.get<OrderModel>('orders').prepareCreateFromDirtyRaw({
+      id: isi.id,
+      _status: 'synced',
+      _changed: '',
+      customer_id: 'user-1',
+      driver_id: null,
+      status: isi.status,
+      items_json: '[]',
+      address_json: JSON.stringify({
+        street: isi.street ?? null,
+        city: isi.city ?? null,
+        postalCode: isi.postalCode ?? null,
+      }),
+      total_cents: isi.totalCents ?? 50000,
+      currency: isi.currency ?? 'IDR',
+      notes: null,
+      server_version: 1,
+      deleted_at: null,
+      failed_sync_attempts: 0,
+      cancelled_by: null,
+      cancel_reason: null,
+      last_conflict_reason: null,
+      last_conflict_at: null,
+      created_at: dibuat,
+      updated_at: diubah,
+    });
+    await db.batch(prepared);
+    baris = await db.get<OrderModel>('orders').find(isi.id);
+  });
+  if (baris === null) throw new Error('baris order tidak tersimpan');
+  return baris;
+}
+
+/**
+ * Render beranda.
+ *
+ * Pembacaan userId selesai asynchronous, jadi ditunggu di dalam act supaya
+ * tidak bumping peringatan act.
+ */
+async function renderBeranda(
+  terlihat = true,
+): Promise<ReturnType<typeof render> & { mockNavigate: jest.Mock; onLogout: jest.Mock }> {
   const mockNavigate = jest.fn();
-  const mockNavigation = { navigate: mockNavigate };
-  const result = render(
-    <CustomerHomeScreen
-      onLogout={jest.fn()}
-      navigation={mockNavigation}
-    />,
+  const onLogout = jest.fn();
+  const tampilan = render(
+    <ThemeProvider name={TEMA_CUSTOMER}>
+      <CustomerHomeScreen
+        onLogout={onLogout}
+        navigation={{ navigate: mockNavigate }}
+        terlihat={terlihat}
+      />
+    </ThemeProvider>,
   );
-  return {
-    mockNavigate,
-    getByText: result.getByText,
-    queryByText: result.queryByText,
-  };
+  await act(async () => {
+    await Promise.resolve();
+  });
+  return { ...tampilan, mockNavigate, onLogout };
+}
+
+/** Render beranda lalu kirim data order ke layar. */
+async function renderDengan(
+  baris: OrderModel[],
+  terlihat = true,
+): Promise<ReturnType<typeof render> & { mockNavigate: jest.Mock; onLogout: jest.Mock }> {
+  const hasil = await renderBeranda(terlihat);
+  await waitFor(() => {
+    expect(mockQuery).toHaveBeenCalled();
+  });
+  await act(async () => {
+    ordersSubject.next(baris);
+  });
+  return hasil;
 }
 
 beforeEach(() => {
@@ -158,197 +275,326 @@ beforeEach(() => {
   mockObserveWithColumns.mockClear();
   mockQuery.mockClear();
   mockDatabaseGet.mockClear();
+  mockSegarkan.mockClear();
+  mockTerlihatDipakai.length = 0;
+  mockMenyegarkan.nilai = false;
+  mockAppAktif = true;
+  mockRute.props = null;
   mockGetCurrentUserId.mockReset();
   mockGetCurrentUserId.mockResolvedValue('user-1');
 });
 
-describe('CustomerHomeScreen', () => {
-  it('(a) query dibuat dengan where customer_id = id user login dan sort created_at desc', async () => {
-    mockGetCurrentUserId.mockResolvedValue('user-1');
+afterEach(() => {
+  jest.restoreAllMocks();
+});
 
-    renderScreen();
+describe('CustomerHomeScreen', () => {
+  it('(a) kueri memakai customer_id, deleted_at null, dan urut created_at desc', async () => {
+    await renderBeranda();
 
     await waitFor(() => {
       expect(mockQuery).toHaveBeenCalledTimes(1);
     });
 
     expect(mockQWhere).toHaveBeenCalledWith('customer_id', 'user-1');
+    expect(mockQWhere).toHaveBeenCalledWith('deleted_at', null);
     expect(mockQSortBy).toHaveBeenCalledWith('created_at', 'desc');
     expect(mockQuery).toHaveBeenCalledWith(
-      expect.objectContaining({ __type: 'where', col: 'customer_id', val: 'user-1' }),
-      expect.objectContaining({ __type: 'sortBy', col: 'created_at' }),
+      expect.objectContaining({ __type: 'where', kolom: 'customer_id' }),
+      expect.objectContaining({ __type: 'where', kolom: 'deleted_at', nilai: null }),
+      expect.objectContaining({ __type: 'sortBy', kolom: 'created_at' }),
     );
   });
 
-  it('(b) baris menampilkan id pendek, "Mencari driver" untuk ASSIGNED, dan total Rp', async () => {
-    mockGetCurrentUserId.mockResolvedValue('user-1');
-    const order = makeOrder({
+  it('(b) baris daftar menampilkan nomor pendek, label status, dan total Rp', async () => {
+    const baris = await seedBaris({
       id: 'order-abcdef1234567890',
-      status: 'ASSIGNED',
+      status: 'DELIVERED',
       totalCents: 50000,
-      currency: 'IDR',
+      dibuatMs: SEKARANG - 2 * JAM,
+      diubahMs: SEKARANG - 2 * JAM,
     });
 
-    const { getByText } = renderScreen();
+    const { queryByText } = await renderDengan([baris]);
 
-    await waitFor(() => {
-      expect(mockObserveWithColumns).toHaveBeenCalledTimes(1);
-    });
-    act(() => {
-      ordersSubject.next([order]);
-    });
-
-    await waitFor(() => {
-      expect(getByText('#ORDER-AB')).toBeTruthy();
-    });
-    expect(getByText('Mencari driver')).toBeTruthy();
-    expect(getByText('Rp 50.000')).toBeTruthy();
+    expect(queryByText(/#ORDER-AB/)).not.toBeNull();
+    expect(queryByText('Terkirim')).not.toBeNull();
+    expect(queryByText('Rp 50.000')).not.toBeNull();
   });
 
-  it('(c) observeWithColumns dipanggil dengan kolom status dan total_cents; emit record termutasi memperbarui label', async () => {
-    mockGetCurrentUserId.mockResolvedValue('user-1');
-    const order = makeOrder({ status: 'ASSIGNED' });
+  it('(c) observeWithColumns dipanggil dengan kolom status, total_cents, updated_at', async () => {
+    await renderDengan([]);
 
-    const { getByText, queryByText } = renderScreen();
-
-    await waitFor(() => {
-      expect(mockObserveWithColumns).toHaveBeenCalledTimes(1);
-    });
-    expect(mockObserveWithColumns).toHaveBeenCalledWith(['status', 'total_cents']);
-
-    act(() => {
-      ordersSubject.next([order]);
-    });
-
-    await waitFor(() => {
-      expect(getByText('Mencari driver')).toBeTruthy();
-    });
-
-    // Ubah objek record YANG SAMA ke PREPARING, lalu kirim ulang.
-    order.status = 'PREPARING';
-    act(() => {
-      ordersSubject.next([order]);
-    });
-
-    await waitFor(() => {
-      expect(getByText('Driver ditemukan')).toBeTruthy();
-    });
-    expect(queryByText('Mencari driver')).toBeNull();
+    expect(mockObserveWithColumns).toHaveBeenCalledWith([
+      'status',
+      'total_cents',
+      'updated_at',
+    ]);
   });
 
-  it('(d) ketuk baris memanggil navigasi ke tracking dengan id order', async () => {
-    mockGetCurrentUserId.mockResolvedValue('user-1');
-    const order = makeOrder({ id: 'order-trackme-1' });
+  it('(c) baris termutasi memperbarui label status', async () => {
+    const aktif = await seedBaris({
+      id: 'orderaktif0001',
+      status: 'ASSIGNED',
+      dibuatMs: SEKARANG - MENIT,
+      diubahMs: SEKARANG - MENIT,
+    });
+    const selesai = await seedBaris({
+      id: 'orderselesai001',
+      status: 'DELIVERED',
+      dibuatMs: SEKARANG - 2 * JAM,
+      diubahMs: SEKARANG - 2 * JAM,
+    });
 
-    const { mockNavigate, getByText } = renderScreen();
+    const { queryByText } = await renderDengan([aktif, selesai]);
+
+    expect(queryByText('Terkirim')).not.toBeNull();
+
+    await db.write(async () => {
+      await selesai.update((m) => {
+        m.status = 'CANCELLED';
+      });
+    });
+    await act(async () => {
+      ordersSubject.next([aktif, selesai]);
+    });
 
     await waitFor(() => {
-      expect(mockObserveWithColumns).toHaveBeenCalledTimes(1);
+      expect(queryByText('Dibatalkan')).not.toBeNull();
     });
-    act(() => {
-      ordersSubject.next([order]);
-    });
-
-    const orderTitleEl = await waitFor(() => getByText('#ORDER-TR'));
-
-    fireEvent.press(orderTitleEl);
-
-    expect(mockNavigate).toHaveBeenCalledWith('OrderTracking', { orderId: 'order-trackme-1' });
+    expect(queryByText('Terkirim')).toBeNull();
   });
 
-  it('(e) daftar kosong menampilkan "Belum ada order."', async () => {
-    mockGetCurrentUserId.mockResolvedValue('user-1');
-
-    const { getByText } = renderScreen();
-
-    await waitFor(() => {
-      expect(mockObserveWithColumns).toHaveBeenCalledTimes(1);
+  it('(d) ketuk baris daftar dan kartu aktif membuka status order', async () => {
+    const aktif = await seedBaris({
+      id: 'orderaktif0002',
+      status: 'ASSIGNED',
+      dibuatMs: SEKARANG - MENIT,
+      diubahMs: SEKARANG - MENIT,
     });
-    act(() => {
-      ordersSubject.next([]);
+    const selesai = await seedBaris({
+      id: 'orderselesai002',
+      status: 'DELIVERED',
+      dibuatMs: SEKARANG - 2 * JAM,
+      diubahMs: SEKARANG - 2 * JAM,
     });
 
-    await waitFor(() => {
-      expect(getByText('Belum ada order.')).toBeTruthy();
+    const { mockNavigate, queryByLabelText, queryByText } = await renderDengan([
+      aktif,
+      selesai,
+    ]);
+
+    fireEvent.press(queryByText(/Order #ORDERSE/));
+    expect(mockNavigate).toHaveBeenCalledWith('OrderTracking', {
+      orderId: 'orderselesai002',
     });
-    expect(getByText('Order saya')).toBeTruthy();
+
+    fireEvent.press(
+      queryByLabelText('Order aktif, Mencari driver. Buka status order'),
+    );
+    expect(mockNavigate).toHaveBeenCalledWith('OrderTracking', {
+      orderId: 'orderaktif0002',
+    });
   });
 
-  it('(f) userId kosong: tidak ada query', async () => {
+  it('(e) daftar kosong menampilkan Belum ada order dan kalimat body', async () => {
+    const { queryByText } = await renderDengan([]);
+
+    expect(queryByText('Belum ada order')).not.toBeNull();
+    expect(
+      queryByText('Buat order pertama Anda. Bayar tunai saat barang sampai.'),
+    ).not.toBeNull();
+    expect(queryByText('Belum ada order.')).toBeNull();
+  });
+
+  it('(f) userId kosong tidak menjalankan kueri', async () => {
     mockGetCurrentUserId.mockResolvedValue(null);
 
-    const { getByText } = renderScreen();
+    const { queryByText } = await renderBeranda();
 
-    // Tunggu sampai wrapper resolve userId = null dan HOC re-run
-    await new Promise<void>((resolve) => setTimeout(resolve, 50));
-
+    await waitFor(() => {
+      expect(queryByText('Belum ada order')).not.toBeNull();
+    });
     expect(mockQuery).not.toHaveBeenCalled();
     expect(mockQWhere).not.toHaveBeenCalled();
     expect(mockQSortBy).not.toHaveBeenCalled();
-    expect(getByText('Belum ada order.')).toBeTruthy();
   });
 
-  it('(g) tombol Logout tampil; ditekan memanggil onLogout', async () => {
-    mockGetCurrentUserId.mockResolvedValue('user-1');
-    const onLogout = jest.fn();
-    const mockNavigate = jest.fn();
-    const mockNavigation = { navigate: mockNavigate };
-    const { getByText } = render(
-      <CustomerHomeScreen onLogout={onLogout} navigation={mockNavigation} />,
-    );
+  it('(g) tombol Keluar di kepala memanggil onLogout', async () => {
+    const { onLogout, queryByLabelText, queryByText } = await renderBeranda();
 
-    const logoutBtn = getByText('Logout');
-    fireEvent.press(logoutBtn);
+    fireEvent.press(queryByLabelText('Keluar'));
 
     expect(onLogout).toHaveBeenCalledTimes(1);
+    expect(queryByText('Logout')).toBeNull();
   });
 
-  it('(h) tombol Buat Order Baru ditekan memanggil navigate(OrderCreate)', async () => {
-    mockGetCurrentUserId.mockResolvedValue('user-1');
-    const onLogout = jest.fn();
-    const mockNavigate = jest.fn();
-    const mockNavigation = { navigate: mockNavigate };
-    const { getByText } = render(
-      <CustomerHomeScreen onLogout={onLogout} navigation={mockNavigation} />,
-    );
+  it('(h) tombol Buat Order Baru membuka layar order baru', async () => {
+    const { mockNavigate, queryByText } = await renderDengan([]);
 
-    await waitFor(() => {
-      expect(mockObserveWithColumns).toHaveBeenCalledTimes(1);
-    });
-    act(() => {
-      ordersSubject.next([]);
-    });
+    fireEvent.press(queryByText('Buat Order Baru'));
 
-    fireEvent.press(getByText('Buat Order Baru'));
     expect(mockNavigate).toHaveBeenCalledWith('OrderCreate');
   });
 
-  it('(i) 15 order di daftar: ke-15 baris tampil dan tombol Logout serta Buat Order Baru tetap ada', async () => {
-    mockGetCurrentUserId.mockResolvedValue('user-1');
-    // id unik di 8 char pertama supaya slice(0,8) tiap order beda
-    const orders = Array.from({ length: 15 }, (_, i) =>
-      makeOrder({ id: `ordr${String(i).padStart(4, '0')}xyz` }),
-    );
-
-    const { getByText } = renderScreen();
-
-    await waitFor(() => {
-      expect(mockObserveWithColumns).toHaveBeenCalledTimes(1);
-    });
-    act(() => {
-      ordersSubject.next(orders);
-    });
-
-    // Semua 15 id order muncul (slice(0,8) di komponen)
+  it('(i) 15 order tetap punya tombol Keluar dan Buat Order Baru', async () => {
+    const baris = [];
     for (let i = 0; i < 15; i++) {
-      const shortId = `#ORDR${String(i).padStart(4, '0')}`.toUpperCase();
-      await waitFor(() => {
-        expect(getByText(new RegExp(shortId))).toBeTruthy();
-      });
+      baris.push(
+        await seedBaris({
+          id: `orderdaftar${String(i).padStart(3, '0')}`,
+          status: 'DELIVERED',
+          dibuatMs: SEKARANG - (i + 1) * MENIT,
+          diubahMs: SEKARANG - (i + 1) * MENIT,
+        }),
+      );
     }
 
-    // Tombol tetap ada
-    expect(getByText('Logout')).toBeTruthy();
-    expect(getByText('Buat Order Baru')).toBeTruthy();
+    const { queryByText } = await renderDengan(baris);
+
+    expect(queryByText('Keluar')).not.toBeNull();
+    expect(queryByText('Buat Order Baru')).not.toBeNull();
+  });
+
+  it('kartu aktif memakai order aktif terbaru, order aktif lain dikelompokkan', async () => {
+    const aktifBaru = await seedBaris({
+      id: 'aktifbaru0001',
+      status: 'ASSIGNED',
+      dibuatMs: SEKARANG - MENIT,
+      diubahMs: SEKARANG - MENIT,
+    });
+    const aktifLama = await seedBaris({
+      id: 'aktiflama0002',
+      status: 'ASSIGNED',
+      dibuatMs: SEKARANG - 5 * MENIT,
+      diubahMs: SEKARANG - 5 * MENIT,
+    });
+    const selesai = await seedBaris({
+      id: 'selesai000003',
+      status: 'DELIVERED',
+      dibuatMs: SEKARANG - 2 * MENIT,
+      diubahMs: SEKARANG - 2 * MENIT,
+    });
+
+    const { getAllByText, queryByLabelText, queryByText } = await renderDengan([
+      aktifBaru,
+      aktifLama,
+      selesai,
+    ]);
+
+    expect(
+      queryByLabelText('Order aktif, Mencari driver. Buka status order'),
+    ).not.toBeNull();
+    expect(queryByText('Order aktif lainnya')).not.toBeNull();
+    expect(queryByText('Order sebelumnya')).not.toBeNull();
+
+    const urutan = getAllByText(/Order #/).map((el) => String(el.props.children));
+    expect(urutan[0]).toContain('AKTIFBAR');
+    expect(urutan[1]).toContain('AKTIFLAM');
+    expect(urutan[2]).toContain('SELESAI0');
+  });
+
+  it('order terkirim 14 menit lalu jadi kartu utama', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(SEKARANG);
+
+    const baris = await seedBaris({
+      id: 'orderbaru000001',
+      status: 'DELIVERED',
+      dibuatMs: SEKARANG - 20 * MENIT,
+      diubahMs: SEKARANG - 14 * MENIT,
+    });
+
+    const { queryByLabelText } = await renderDengan([baris]);
+
+    expect(queryByLabelText('Order aktif, Terkirim. Buka status order')).not.toBeNull();
+  });
+
+  it('order terkirim 16 menit lalu pindah ke daftar sebelumnya', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(SEKARANG);
+
+    const baris = await seedBaris({
+      id: 'orderlamanya0002',
+      status: 'DELIVERED',
+      dibuatMs: SEKARANG - 20 * MENIT,
+      diubahMs: SEKARANG - 16 * MENIT,
+    });
+
+    const { queryByLabelText, queryByText } = await renderDengan([baris]);
+
+    expect(queryByLabelText(/Order aktif,/)).toBeNull();
+    expect(queryByText('Order sebelumnya')).not.toBeNull();
+    expect(queryByText(/#ORDERLAM/)).not.toBeNull();
+  });
+
+  it('kartu tanpa order lain menampilkan kalimat selesai, bukan layar kosong', async () => {
+    const aktif = await seedBaris({
+      id: 'orderaktifcccc03',
+      status: 'ASSIGNED',
+      dibuatMs: SEKARANG - MENIT,
+      diubahMs: SEKARANG - MENIT,
+    });
+
+    const { queryByText } = await renderDengan([aktif]);
+
+    expect(queryByText('Order yang sudah selesai akan tampil di sini.')).not.toBeNull();
+    expect(queryByText('Belum ada order')).toBeNull();
+  });
+
+  it('selama memuat kepala dan tombol order baru tetap tampil', async () => {
+    mockGetCurrentUserId.mockReturnValue(new Promise<string | null>(() => {}));
+
+    const { queryByText } = await renderBeranda();
+
+    expect(queryByText('Order saya')).not.toBeNull();
+    expect(queryByText('Buat Order Baru')).not.toBeNull();
+    expect(queryByText('Belum ada order')).toBeNull();
+    expect(
+      queryByText('Order yang sudah selesai akan tampil di sini.'),
+    ).toBeNull();
+  });
+
+  it('penyegaran data memakai status terlihat dari layar', async () => {
+    const hasil = await renderBeranda(false);
+
+    expect(mockTerlihatDipakai).toContain(false);
+
+    const daftar = hasil.UNSAFE_getByType(FlatList);
+    const refresh = daftar.props.refreshControl;
+    expect(refresh.props.refreshing).toBe(false);
+
+    await act(async () => {
+      refresh.props.onRefresh();
+    });
+    expect(mockSegarkan).toHaveBeenCalledTimes(1);
+
+    mockMenyegarkan.nilai = true;
+    hasil.rerender(
+      <ThemeProvider name={TEMA_CUSTOMER}>
+        <CustomerHomeScreen
+          onLogout={jest.fn()}
+          navigation={{ navigate: jest.fn() }}
+          terlihat={false}
+        />
+      </ThemeProvider>,
+    );
+
+    const daftarBaru = hasil.UNSAFE_getByType(FlatList);
+    expect(daftarBaru.props.refreshControl.props.refreshing).toBe(true);
+  });
+
+  it('kota dan kode pos tampil sebagai satu baris', async () => {
+    const baris = await seedBaris({
+      id: 'orderalamat0001',
+      status: 'DELIVERED',
+      dibuatMs: SEKARANG - 2 * JAM,
+      diubahMs: SEKARANG - 2 * JAM,
+      street: 'Jl. Merdeka 10',
+      city: 'Denpasar',
+      postalCode: '80111',
+    });
+
+    const { queryByText } = await renderDengan([baris]);
+
+    expect(queryByText('Denpasar 80111')).not.toBeNull();
   });
 });

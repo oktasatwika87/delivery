@@ -1,97 +1,303 @@
 /**
- * Customer Home Screen.
+ * Beranda customer.
  *
- * Daftar order milik customer login. Sumber data: tabel orders lokal yang
- * di-pull dari server (lihat SyncCoordinator). Order baru yang dibuat lewat
- * OrderCreateScreen baru muncul di sini setelah pull berikutnya - create
- * order itu online-only (POST /orders), tidak menulis DB lokal.
+ * Layar ini menampilkan order milik customer yang sedang login. Sumbernya
+ * tabel orders lokal yang sudah disinkronkan dari server, jadi order yang
+ * baru dibuat di layar order baru hanya muncul di sini setelah sync
+ * berikutnya.
  *
- * Reactivity: withObservables dengan observeWithColumns(['status',
- * 'total_cents']). mutate kolom status/total_cents pada baris yang sudah
- * diload akan memicu re-emit nilai yang sama (WatermelonDB idiom), jadi
- * baris render ulang saat status berubah dari pull berikutnya tanpa
- * reload halaman.
+ * Isi beranda dibagi tiga: kartu utama untuk order yang sedang berjalan,
+ * kelompok order aktif yang lain, dan kelompok order yang sudah selesai.
+ * Hitungan kelompoknya memakai susunBeranda, jadi aturannya bisa diuji
+ * terpisah dari layarnya.
  *
- * Kalau userId kosong: tidak ada query yang dijalankan dan layar tampil
- * "Belum ada order." - tidak pernah fallback ke semua order.
+ * Baris order dibaca lewat orderRowRead, bukan lewat kolom dekorator,
+ * jadi tampilan tidak bergantung pada dekorator WatermelonDB.
  */
 
-import React, { useEffect, useState } from 'react';
-import {
-  Button,
-  FlatList,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { RefreshControl, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Q } from '@nozbe/watermelondb';
 import type { Database } from '@nozbe/watermelondb';
 import { withDatabase, withObservables } from '@nozbe/watermelondb/react';
 import { of } from 'rxjs';
 import type { Observable } from 'rxjs';
+import Animated from 'react-native-reanimated';
 
 import type { CustomerStackParamList } from './CustomerStack';
 import type { OrderModel } from '../db/models/OrderModel';
 import { getCurrentUserId } from '../sync/session';
 import { orderStatusLabel } from '../orderStatusLabel';
 import { formatCurrency } from '../formatCurrency';
+import { formatOrderNumber } from '../formatOrderNumber';
+import { formatOrderTime } from '../formatOrderTime';
+import { useAppAktif } from './useAppAktif';
+import { useSegarkanBeranda } from './useSegarkanBeranda';
+import { susunBeranda } from './susunBeranda';
+import type { BarisBeranda } from './susunBeranda';
+import { langkahStatus } from './customerTrackView';
+import { KartuOrderAktif } from './KartuOrderAktif';
+import { Button } from '../components/Button';
+import { EmptyState } from '../components/EmptyState';
+import { IlustrasiKirim } from '../components/IlustrasiKirim';
+import { MainHeader } from '../components/AppBar';
+import { OrderCard } from '../components/OrderCard';
+import { ScreenFrame } from '../components/ScreenFrame';
+import { useNetworkStatus } from '../map/useNetworkStatus';
+import {
+  readAlamat,
+  readCurrency,
+  readOrderStatus,
+  readTotalCents,
+  readWaktu,
+} from '../screens/orderRowRead';
+import { useTheme } from '../theme/ThemeProvider';
+import { space, type } from '../theme/tokens';
 
-type NavProp = Pick<NativeStackNavigationProp<CustomerStackParamList, 'CustomerHome'>, 'navigate'>;
+type NavProp = Pick<
+  NativeStackNavigationProp<CustomerStackParamList, 'CustomerHome'>,
+  'navigate'
+>;
 
-interface CustomerHomeScreenProps {
+export interface CustomerHomeScreenProps {
   database?: Database;
   myOrders?: OrderModel[];
   onLogout: () => void;
   navigation?: NavProp;
   userId?: string | null;
+  /** True selama id user belum terbaca. */
+  memuat: boolean;
+  /** True kalau layar sedang kelihatan. */
+  terlihat: boolean;
 }
+
+/** Baris order yang dipakai menyusun beranda. */
+interface BarisLayar extends BarisBeranda {
+  row: OrderModel;
+}
+
+/** Satu isi daftar beranda: judul kelompok atau baris order. */
+type ItemBeranda =
+  | { jenis: 'judul'; id: string; teks: string; kedua: boolean }
+  | { jenis: 'baris'; id: string; baris: BarisLayar };
+
+/** Id judul kelompok di dalam daftar. */
+const JUDUL_AKTIF_LAIN = 'judul-aktif-lain';
+const JUDUL_SEBELUMNYA = 'judul-sebelumnya';
 
 export function CustomerHomeScreenBase({
   myOrders = [],
   onLogout,
   navigation,
+  memuat,
+  terlihat,
 }: CustomerHomeScreenProps): React.JSX.Element {
-  return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Order saya</Text>
-      <FlatList
-        style={styles.list}
-        data={myOrders}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <TouchableOpacity
-            style={styles.row}
-            onPress={() => navigation?.navigate('OrderTracking', { orderId: item.id })}
-          >
-            <Text style={styles.rowTitle}>#{item.id.slice(0, 8).toUpperCase()}</Text>
-            <Text style={styles.rowStatus}>{orderStatusLabel(item.status)}</Text>
-            <Text style={styles.rowTotal}>
-              {formatCurrency(item.totalCents, item.currency)}
-            </Text>
-          </TouchableOpacity>
+  const { colors } = useTheme();
+  // Jam dibaca saat render, jadi tidak ada timer yang berjalan sendiri.
+  const sekarangMs = Date.now();
+  // Keadaan app aktif dibaca di sini, jadi layar ikut render ulang saat
+  // aplikasi masuk latar dan kembali ke depan.
+  useAppAktif();
+  const { menyegarkan, segarkan } = useSegarkanBeranda(terlihat);
+  const statusJaringan = useNetworkStatus();
+
+  const baris = useMemo<BarisLayar[]>(
+    () =>
+      myOrders.map((row) => ({
+        id: row.id,
+        status: readOrderStatus(row),
+        dibuatMs: readWaktu(row, 'created_at'),
+        diubahMs: readWaktu(row, 'updated_at'),
+        row,
+      })),
+    [myOrders],
+  );
+
+  const susunan = susunBeranda(baris, sekarangMs);
+
+  const item = useMemo<ItemBeranda[]>(() => {
+    const hasil: ItemBeranda[] = [];
+    if (susunan.aktifLain.length > 0) {
+      hasil.push({
+        jenis: 'judul',
+        id: JUDUL_AKTIF_LAIN,
+        teks: 'Order aktif lainnya',
+        kedua: false,
+      });
+      for (const barisLain of susunan.aktifLain) {
+        hasil.push({ jenis: 'baris', id: barisLain.id, baris: barisLain });
+      }
+    }
+    if (susunan.sebelumnya.length > 0) {
+      hasil.push({
+        jenis: 'judul',
+        id: JUDUL_SEBELUMNYA,
+        teks: 'Order sebelumnya',
+        kedua: susunan.aktifLain.length > 0,
+      });
+      for (const barisSebelumnya of susunan.sebelumnya) {
+        hasil.push({
+          jenis: 'baris',
+          id: barisSebelumnya.id,
+          baris: barisSebelumnya,
+        });
+      }
+    }
+    return hasil;
+  }, [susunan]);
+
+  const bukaStatus = (orderId: string): void => {
+    navigation?.navigate('OrderTracking', { orderId });
+  };
+
+  const renderItem = ({ item: isi }: { item: ItemBeranda }): React.JSX.Element => {
+    if (isi.jenis === 'judul') {
+      return (
+        <Text
+          style={[
+            styles.judul,
+            { color: colors.textSubtle },
+            isi.kedua ? styles.judulKedua : null,
+          ]}
+        >
+          {isi.teks}
+        </Text>
+      );
+    }
+
+    const alamat = readAlamat(isi.baris.row);
+    const kotaKodePos = gabungKotaKodePos(alamat.city, alamat.postalCode);
+
+    return (
+      <OrderCard
+        variant="row"
+        orderNumber={formatOrderNumber(isi.baris.id)}
+        addressMain={alamat.street ?? 'Alamat tidak tersedia'}
+        addressSub={kotaKodePos}
+        status={isi.baris.status}
+        statusText={orderStatusLabel(isi.baris.status)}
+        amountText={formatCurrency(
+          readTotalCents(isi.baris.row),
+          readCurrency(isi.baris.row),
         )}
-        ListEmptyComponent={<Text style={styles.empty}>Belum ada order.</Text>}
+        timeText={formatOrderTime(isi.baris.dibuatMs, sekarangMs)}
+        onPress={() => bukaStatus(isi.baris.id)}
       />
-      <View style={styles.spacer} />
-      <Button
-        title="Buat Order Baru"
-        onPress={() => navigation?.navigate('OrderCreate')}
+    );
+  };
+
+  const kartu = susunan.aktif;
+
+  return (
+    <ScreenFrame
+      peran="customer"
+      connection={{
+        status: statusJaringan,
+        pendingCount: 0,
+        failedCount: 0,
+      }}
+      header={
+        <MainHeader title="Order saya" subtitle="Customer" onLogout={onLogout}>
+          {kartu ? (
+            <KartuOrderAktif
+              orderNumber={formatOrderNumber(kartu.id)}
+              status={kartu.status}
+              statusText={orderStatusLabel(kartu.status)}
+              street={readAlamat(kartu.row).street}
+              kotaKodePos={gabungKotaKodePos(
+                readAlamat(kartu.row).city,
+                readAlamat(kartu.row).postalCode,
+              )}
+              langkah={langkahStatus(kartu.status)}
+              timeText={formatOrderTime(kartu.dibuatMs, sekarangMs)}
+              amountText={formatCurrency(
+                readTotalCents(kartu.row),
+                readCurrency(kartu.row),
+              )}
+              onPress={() => bukaStatus(kartu.id)}
+            />
+          ) : null}
+        </MainHeader>
+      }
+      bottomBar={
+        <Button
+          variant="primary"
+          size="lg"
+          icon="add"
+          title="Buat Order Baru"
+          onPress={() => navigation?.navigate('OrderCreate')}
+        />
+      }
+    >
+      <Animated.FlatList
+        style={styles.daftar}
+        data={item}
+        keyExtractor={(isi) => isi.id}
+        renderItem={renderItem}
+        contentContainerStyle={styles.isiDaftar}
+        refreshControl={
+          <RefreshControl refreshing={menyegarkan} onRefresh={segarkan} />
+        }
+        ListEmptyComponent={isiKosong(memuat, kartu !== null, colors.textSubtle)}
       />
-      <View style={styles.buttonSpacer} />
-      <Button title="Logout" onPress={onLogout} />
+    </ScreenFrame>
+  );
+}
+
+/**
+ * Kota dan kode pos digabung jadi satu baris.
+ *
+ * Kalau keduanya kosong, barisnya tidak ditampilkan sama sekali.
+ */
+function gabungKotaKodePos(
+  city: string | null,
+  postalCode: string | null,
+): string | undefined {
+  const bagian = [city, postalCode].filter(
+    (nilai): nilai is string => nilai !== null && nilai.length > 0,
+  );
+  if (bagian.length === 0) return undefined;
+  return bagian.join(' ');
+}
+
+/**
+ * Isi daftar saat tidak ada satu pun baris.
+ *
+ * Selama data belum terbaca layar tetap kosong saja. Kalau ada order yang
+ * sedang berjalan, kalimat pendek cukup supaya pengguna tahu order berikutnya
+ * akan muncul di sini. Kalau memang tidak ada order sama sekali, tampil layar
+ * kosong yang memberi tahu apa yang harus dilakukan.
+ */
+function isiKosong(
+  memuat: boolean,
+  adaKartu: boolean,
+  warna: string,
+): React.JSX.Element | null {
+  if (memuat) return null;
+
+  if (adaKartu) {
+    return (
+      <Text style={[styles.kalimat, { color: warna }]}>
+        Order yang sudah selesai akan tampil di sini.
+      </Text>
+    );
+  }
+
+  return (
+    <View style={styles.wadahKosong}>
+      <EmptyState
+        gambar={<IlustrasiKirim />}
+        title="Belum ada order"
+        body="Buat order pertama Anda. Bayar tunai saat barang sampai."
+      />
     </View>
   );
 }
 
 /**
  * Fungsi observably: dipanggil oleh withObservables saat userId trigger
- * prop berubah. Mengembalikan observable myOrders yang membaca dari
- * WatermelonDB dan memancarkan ulang saat kolom status atau total_cents
- * baris berubah (lihat observeWithColumns).
- *
- * Dipisah dari komponen agar bisa dites secara terpisah (mock HOC).
+ * prop berubah. Order yang sudah dihapus tidak ikut ditampilkan.
  */
 function myOrdersObservable({
   database,
@@ -107,9 +313,10 @@ function myOrdersObservable({
     .get<OrderModel>('orders')
     .query(
       Q.where('customer_id', userId),
+      Q.where('deleted_at', null),
       Q.sortBy('created_at', Q.desc),
     )
-    .observeWithColumns(['status', 'total_cents']);
+    .observeWithColumns(['status', 'total_cents', 'updated_at']);
   return { myOrders: observable };
 }
 
@@ -119,23 +326,21 @@ const CustomerHomeScreenWithObs = withObservables(
 )(CustomerHomeScreenBase);
 
 /**
- * Wrapper: baca userId dari session (keychain) sekali waktu mount,
- * lalu teruskan ke HOC. Kalau userId null/kosong, teruskan apa adanya:
- * HOC akan ganti ke of([]) dan tidak menjalankan query DB.
- *
- * useEffect dengan cleanup cancelled flag - race window antara unload
- * dan getCurrentUserId() resolve diabaikan.
+ * Wrapper: baca userId dari session (keychain) sekali waktu mount, lalu
+ * teruskan ke HOC. Selama id belum terbaca layar masih memuat.
  */
 function CustomerHomeScreenWrapper({
   database,
   onLogout,
   navigation,
+  terlihat,
 }: {
   database: Database;
   onLogout: () => void;
   navigation?: NavProp;
+  terlihat: boolean;
 }): React.JSX.Element {
-  const [userId, setUserId] = useState<string | null>(null);
+  const [userId, setUserId] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
@@ -152,9 +357,11 @@ function CustomerHomeScreenWrapper({
   return (
     <CustomerHomeScreenWithObs
       database={database}
-      userId={userId}
+      userId={userId ?? null}
+      memuat={userId === undefined}
       onLogout={onLogout}
       navigation={navigation}
+      terlihat={terlihat}
     />
   );
 }
@@ -162,51 +369,28 @@ function CustomerHomeScreenWrapper({
 export const CustomerHomeScreen = withDatabase(CustomerHomeScreenWrapper);
 
 const styles = StyleSheet.create({
-  container: {
+  daftar: {
     flex: 1,
-    backgroundColor: '#fff',
-    padding: 24,
   },
-  title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#222',
-    marginBottom: 16,
+  isiDaftar: {
+    flexGrow: 1,
+    paddingTop: space[4],
+    paddingHorizontal: space[4],
+    paddingBottom: space[4],
+    gap: space[3],
   },
-  empty: {
-    fontSize: 16,
-    color: '#666',
+  judul: {
+    ...type.labelSm,
+  },
+  judulKedua: {
+    marginTop: space[2],
+  },
+  kalimat: {
+    ...type.bodySm,
     textAlign: 'center',
-    marginTop: 24,
   },
-  list: {
+  wadahKosong: {
     flex: 1,
-  },
-  row: {
-    backgroundColor: '#f9fafb',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 8,
-  },
-  rowTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#222',
-  },
-  rowStatus: {
-    fontSize: 14,
-    color: '#444',
-    marginTop: 4,
-  },
-  rowTotal: {
-    fontSize: 14,
-    color: '#666',
-    marginTop: 4,
-  },
-  spacer: {
-    height: 24,
-  },
-  buttonSpacer: {
-    height: 12,
+    justifyContent: 'center',
   },
 });

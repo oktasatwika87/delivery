@@ -3,8 +3,8 @@
  *
  * Tumpukan customer memakai animasi geser dari kanan, dan layar status order
  * didaftarkan lewat komponen tingkat modul dengan tema terang. Tiruan
- * Navigator merekam opsi layar dan komponen tiap route, lalu tes memanggil
- * komponen status order secara langsung.
+ * Navigator merekam opsi layar, komponen tiap route, dan fungsi render tiap
+ * route, lalu tes memanggil layarnya secara langsung.
  */
 
 // mock-prefix wajib karena diakses dari jest.mock factory (hoisting).
@@ -50,6 +50,28 @@ const mockStatusOrder: { props: PropsStatusOrder | null; namaTema: string | null
   namaTema: null,
 };
 
+/** Props yang diterima layar beranda. */
+interface PropsBeranda {
+  onLogout: () => void;
+  navigation: unknown;
+  terlihat: boolean;
+}
+
+/** Catatan props dan tema yang diterima layar beranda. */
+const mockBeranda: { props: PropsBeranda | null; namaTema: string | null } = {
+  props: null,
+  namaTema: null,
+};
+
+/** Fungsi render tiap route, dipakai tes untuk merender layarnya. */
+const mockRenderRoute: Record<
+  string,
+  (props: { navigation: unknown }) => ReactElement
+> = {};
+
+/** Navigasi tiruan untuk layar beranda. */
+const mockNavigasiBeranda = { navigate: jest.fn(), goBack: jest.fn() };
+
 // Simpan referensi ke React untuk dipakai di dalam factory jest.mock
 // (yang di-hoist ke atas modul). Nama berawalan `mock` agar boleh diakses.
 const mockReact = jest.requireActual<typeof import('react')>('react');
@@ -74,15 +96,20 @@ jest.mock('@react-navigation/native-stack', () => ({
     Screen: ({
       name: routeName,
       component,
+      children: renderChildren,
     }: {
       name: string;
       component?: ComponentType<PropsLayarStatusOrder>;
+      children?: (props: { navigation: unknown }) => ReactElement;
     }): null => {
       if (component !== undefined) {
         mockScreenComponents[routeName] = component;
         if (routeName === 'OrderTracking') {
           mockKomponenStatusOrder = component;
         }
+      }
+      if (renderChildren !== undefined) {
+        mockRenderRoute[routeName] = renderChildren;
       }
       return null;
     },
@@ -113,6 +140,21 @@ jest.mock('./OrderTrackingScreen', () => {
     OrderTrackingScreen: (props: PropsStatusOrder): null => {
       mockStatusOrder.props = props;
       mockStatusOrder.namaTema = tema.useTheme().name;
+      return null;
+    },
+  };
+});
+
+// Layar beranda ditiru dengan cara yang sama, jadi tes bisa memeriksa tema
+// dan props yang diteruskan ke layar itu.
+jest.mock('./CustomerHomeScreen', () => {
+  const tema = jest.requireActual<typeof import('../theme/ThemeProvider')>(
+    '../theme/ThemeProvider',
+  );
+  return {
+    CustomerHomeScreen: (props: PropsBeranda): null => {
+      mockBeranda.props = props;
+      mockBeranda.namaTema = tema.useTheme().name;
       return null;
     },
   };
@@ -250,22 +292,28 @@ jest.mock('../map/networkMonitor', () => ({
   },
 }));
 
-import type { ComponentType, ReactNode } from 'react';
+import type { ComponentType, ReactElement, ReactNode } from 'react';
 import { render } from '@testing-library/react-native';
 import * as reanimated from 'react-native-reanimated';
 
 import { CustomerStack } from './CustomerStack';
+import { TEMA_CUSTOMER } from '../theme/ThemeProvider';
 
 describe('CustomerStack', () => {
   beforeEach(() => {
     for (const key of Object.keys(mockScreenComponents)) {
       delete mockScreenComponents[key];
     }
+    for (const key of Object.keys(mockRenderRoute)) {
+      delete mockRenderRoute[key];
+    }
     mockOpsiNavigator.headerShown = undefined;
     mockOpsiNavigator.animation = undefined;
     mockKomponenStatusOrder = null;
     mockStatusOrder.props = null;
     mockStatusOrder.namaTema = null;
+    mockBeranda.props = null;
+    mockBeranda.namaTema = null;
     mockFokus = true;
     mockJumlahJendela.dipasang = 0;
   });
@@ -370,5 +418,51 @@ describe('CustomerStack', () => {
     const propsBaru = mockStatusOrder.props;
     if (propsBaru === null) throw new Error('layar status order tidak dirender');
     expect(propsBaru.terlihat).toBe(false);
+  });
+
+  it('beranda customer dirender dengan tema customer di dalam jendela awal', () => {
+    render(<CustomerStack onLogout={jest.fn()} />);
+
+    const renderRoute = mockRenderRoute.CustomerHome;
+    if (!renderRoute) throw new Error('rute beranda tidak terdaftar');
+
+    render(renderRoute({ navigation: mockNavigasiBeranda }));
+
+    expect(mockBeranda.namaTema).toBe(TEMA_CUSTOMER);
+    expect(mockJumlahJendela.dipasang).toBeGreaterThan(0);
+  });
+
+  it('beranda customer tahu kalau sedang terlihat', () => {
+    render(<CustomerStack onLogout={jest.fn()} />);
+
+    const renderRoute = mockRenderRoute.CustomerHome;
+    if (!renderRoute) throw new Error('rute beranda tidak terdaftar');
+
+    const tampilan = render(renderRoute({ navigation: mockNavigasiBeranda }));
+
+    const props = mockBeranda.props;
+    if (props === null) throw new Error('beranda tidak dirender');
+    expect(props.terlihat).toBe(true);
+
+    mockFokus = false;
+    tampilan.rerender(renderRoute({ navigation: mockNavigasiBeranda }));
+
+    const propsBaru = mockBeranda.props;
+    if (propsBaru === null) throw new Error('beranda tidak dirender');
+    expect(propsBaru.terlihat).toBe(false);
+  });
+
+  it('beranda customer menerima aksi keluar dari tumpukan', () => {
+    const onLogout = jest.fn();
+    render(<CustomerStack onLogout={onLogout} />);
+
+    const renderRoute = mockRenderRoute.CustomerHome;
+    if (!renderRoute) throw new Error('rute beranda tidak terdaftar');
+
+    render(renderRoute({ navigation: mockNavigasiBeranda }));
+
+    const props = mockBeranda.props;
+    if (props === null) throw new Error('beranda tidak dirender');
+    expect(props.onLogout).toBe(onLogout);
   });
 });
