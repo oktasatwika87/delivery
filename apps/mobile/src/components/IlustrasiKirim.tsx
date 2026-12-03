@@ -18,6 +18,8 @@ const TINGGI = 120;
 const TEBAL_GARIS = 4;
 /** Panjang lengkung garis biru, dibulatkan ke atas. */
 const PANJANG_GARIS_BIRU = 52;
+/** Jalur gambar rumah, dipakai juga di adegan jalan. */
+export const JALUR_RUMAH = 'M116 98 V72 L133 58 L150 72 V98 Z M127 98 V86 H139 V98';
 
 export interface IlustrasiKirimProps {
   /** Jeda sebelum garis biru digambar, dalam milidetik. */
@@ -56,7 +58,7 @@ export function IlustrasiKirim({
           strokeLinejoin="round"
         />
         <Path
-          d="M116 98 V72 L133 58 L150 72 V98 Z M127 98 V86 H139 V98"
+          d={JALUR_RUMAH}
           stroke={colors.textMuted}
           strokeWidth={TEBAL_GARIS}
           strokeLinecap="round"
