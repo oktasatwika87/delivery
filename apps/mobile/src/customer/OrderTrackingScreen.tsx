@@ -11,7 +11,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent, TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { LinearGradient, Rect, Stop } from 'react-native-svg';
+import Svg from 'react-native-svg';
 import Animated, {
   runOnJS,
   useAnimatedScrollHandler,
@@ -37,6 +37,7 @@ import { StatusLabel } from '../components/StatusLabel';
 import { TrackRoute } from '../components/TrackRoute';
 import type { KeadaanMotor, LangkahRute } from '../components/TrackRoute';
 import { InitialWindowProvider, useInitialWindow } from '../components/motion/InitialWindow';
+import { LatarGradasi } from '../components/LatarGradasi';
 import { DrawnStroke } from '../components/motion/DrawnPath';
 import {
   deretTitik,
@@ -219,9 +220,6 @@ function gayaTerskala(gaya: TextStyle, faktor: number): TextStyle {
   return skala;
 }
 
-/** Id gradasi dibuat unik supaya dua kepala tidak saling menimpa. */
-let hitunganGradasi = 0;
-
 /**
  * Nilai bersama yang ikut berubah waktu layar digulir.
  *
@@ -305,7 +303,6 @@ function KepalaStatus({
   ukurRute: (peristiwa: LayoutChangeEvent) => void;
 }): React.JSX.Element {
   const { colors } = useTheme();
-  const [idGradasi] = useState(() => `gradasi-kepala-${hitunganGradasi++}`);
   const [ukuran, setUkuran] = useState<{ lebar: number; tinggi: number } | null>(null);
 
   const ukur = useCallback((event: LayoutChangeEvent) => {
@@ -326,19 +323,12 @@ function KepalaStatus({
       style={[styles.kepala, { backgroundColor: colors.header }]}
     >
       {ukuran ? (
-        <Svg style={StyleSheet.absoluteFill} width={ukuran.lebar} height={ukuran.tinggi}>
-          <LinearGradient id={idGradasi} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={colors.header} />
-            <Stop offset="1" stopColor={colors.headerEnd} />
-          </LinearGradient>
-          <Rect
-            x="0"
-            y="0"
-            width={ukuran.lebar}
-            height={ukuran.tinggi}
-            fill={`url(#${idGradasi})`}
-          />
-        </Svg>
+        <LatarGradasi
+          lebar={ukuran.lebar}
+          tinggi={ukuran.tinggi}
+          warnaAtas={colors.header}
+          warnaBawah={colors.headerEnd}
+        />
       ) : null}
       <ThemeProvider name="gelap">
         <IsiKepala

@@ -7,12 +7,47 @@
 
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
+import { LinearGradient, Stop } from 'react-native-svg';
 import { useSharedValue } from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 
 import { AppBar, jepit, MainHeader } from './AppBar';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { themes } from '../theme/tokens';
+
+/** Nilai ayunan helm yang terakhir diterima logo. */
+var mockAyunLogo: SharedValue<number> | undefined = undefined;
+/** Nilai ayunan helm yang dibuat kepala utama. */
+var mockNilaiAyun: SharedValue<number> | undefined = undefined;
+
+/** Kepala utama yang furnish helmnya dengan nilai ayunan sendiri. */
+function KepalaDenganAyun(): React.JSX.Element {
+  const ayun = useSharedValue(3);
+  mockNilaiAyun = ayun;
+  return (
+    <MainHeader
+      title="Kurir"
+      subtitle="Area Bandung"
+      onLogout={() => {}}
+      ayunHelm={ayun}
+    />
+  );
+}
+
+jest.mock('../theme/Logo', () => {
+  const mockReact = jest.requireActual<typeof import('react')>('react');
+  const mockTampilan = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    Logo: (props: { height?: number; ayun?: SharedValue<number> }) => {
+      mockAyunLogo = props.ayun;
+      return mockReact.createElement(mockTampilan.View, {
+        accessible: true,
+        accessibilityLabel: 'M Delivery',
+      });
+    },
+  };
+});
 
 /** AppBar dengan judul ganti yang kemajuannya sudah ditentukan. */
 function AppBarDenganKemajuan({
@@ -27,6 +62,10 @@ function AppBarDenganKemajuan({
 }
 
 describe('MainHeader', () => {
+  beforeEach(() => {
+    mockAyunLogo = undefined;
+  });
+
   it('judul, subjudul, dan logo tampil', () => {
     const { getByText, getByLabelText } = render(
       <MainHeader title="Kurir" subtitle="Area Bandung" onLogout={() => {}} />,
@@ -78,6 +117,60 @@ describe('MainHeader', () => {
     expect(gayaTombol.backgroundColor).toBe(themes.gelap.surface);
     expect(gayaTombol.borderColor).toBe(themes.gelap.lineControl);
     expect(gayaTombol.height).toBe(48);
+  });
+
+  it('tema terang: gradasi kepala muncul setelah ukuran terbaca', () => {
+    const pohon = render(
+      <ThemeProvider name="terang">
+        <MainHeader title="Kurir" subtitle="Area Bandung" onLogout={() => {}} />
+      </ThemeProvider>,
+    );
+
+    expect(pohon.UNSAFE_queryAllByType(LinearGradient)).toHaveLength(0);
+
+    const kepala = pohon.getByTestId('kepala-utama');
+    act(() => {
+      fireEvent(kepala, 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 64 } },
+      });
+    });
+
+    const gradien = pohon.UNSAFE_getAllByType(LinearGradient);
+    expect(gradien).toHaveLength(1);
+    const stops = pohon.UNSAFE_getAllByType(Stop);
+    expect(stops).toHaveLength(2);
+    expect(stops[0].props.stopColor).toBe(themes.terang.header);
+    expect(stops[1].props.stopColor).toBe(themes.terang.headerEnd);
+  });
+
+  it('tema gelap: kepala tetap tanpa gradasi', () => {
+    const pohon = render(
+      <ThemeProvider name="gelap">
+        <MainHeader title="Kurir" subtitle="Area Bandung" onLogout={() => {}} />
+      </ThemeProvider>,
+    );
+
+    const kepala = pohon.getByTestId('kepala-utama');
+    act(() => {
+      fireEvent(kepala, 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 64 } },
+      });
+    });
+
+    expect(pohon.UNSAFE_queryAllByType(LinearGradient)).toHaveLength(0);
+  });
+
+  it('ayunan helm diteruskan ke logo', () => {
+    const pohon = render(<KepalaDenganAyun />);
+
+    expect(mockAyunLogo).toBe(mockNilaiAyun);
+    expect(pohon.getByLabelText('M Delivery')).toBeTruthy();
+  });
+
+  it('tanpa ayunan helm, logo tidak menerima nilai ayunan', () => {
+    render(<MainHeader title="Kurir" subtitle="Area Bandung" onLogout={() => {}} />);
+
+    expect(mockAyunLogo).toBeUndefined();
   });
 });
 

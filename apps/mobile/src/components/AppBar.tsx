@@ -9,8 +9,9 @@
  * bungkus tema gelap. Wadahnya sendiri memakai warna kepala dari tema peran.
  */
 
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import type { LayoutChangeEvent } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
 
@@ -18,6 +19,7 @@ import { Icon } from '../theme/Icon';
 import { Logo } from '../theme/Logo';
 import { ThemeProvider, useTheme } from '../theme/ThemeProvider';
 import { radius, size, space, stroke, type } from '../theme/tokens';
+import { LatarGradasi } from './LatarGradasi';
 
 const TINGGI_LOGO = 43;
 
@@ -36,6 +38,8 @@ export interface MainHeaderProps {
   subtitle: string;
   onLogout: () => void;
   children?: React.ReactNode;
+  /** Sudut ayunan helm logo, dipakai supaya helm ikut berayun. */
+  ayunHelm?: SharedValue<number>;
 }
 
 export interface AppBarProps {
@@ -59,13 +63,50 @@ export function MainHeader({
   subtitle,
   onLogout,
   children,
+  ayunHelm,
 }: MainHeaderProps): React.JSX.Element {
   const { colors } = useTheme();
+  /**
+   * True kalau tema peran memakai gradasi kepala.
+   *
+   * Tema driver kepalanya satu warna, jadi tidak perlu gradasi dan tidak
+   * perlu mengukur dirinya.
+   */
+  const pakaiGradasi = colors.header !== colors.headerEnd;
+  const [ukuran, setUkuran] = useState<{ lebar: number; tinggi: number } | null>(null);
+
+  const ukur = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    setUkuran((sebelumnya) =>
+      sebelumnya !== null &&
+      sebelumnya.lebar === width &&
+      sebelumnya.tinggi === height
+        ? sebelumnya
+        : { lebar: width, tinggi: height },
+    );
+  }, []);
 
   return (
-    <View style={[styles.kepala, { backgroundColor: colors.header }]}>
+    <View
+      testID="kepala-utama"
+      onLayout={pakaiGradasi ? ukur : undefined}
+      style={[styles.kepala, { backgroundColor: colors.header }]}
+    >
+      {pakaiGradasi && ukuran ? (
+        <LatarGradasi
+          lebar={ukuran.lebar}
+          tinggi={ukuran.tinggi}
+          warnaAtas={colors.header}
+          warnaBawah={colors.headerEnd}
+        />
+      ) : null}
       <ThemeProvider name="gelap">
-        <IsiKepala title={title} subtitle={subtitle} onLogout={onLogout} />
+        <IsiKepala
+          title={title}
+          subtitle={subtitle}
+          onLogout={onLogout}
+          ayunHelm={ayunHelm}
+        />
         {children}
       </ThemeProvider>
     </View>
@@ -77,12 +118,13 @@ function IsiKepala({
   title,
   subtitle,
   onLogout,
+  ayunHelm,
 }: MainHeaderProps): React.JSX.Element {
   const { colors } = useTheme();
 
   return (
     <View style={styles.baris}>
-      <Logo height={TINGGI_LOGO} />
+      <Logo height={TINGGI_LOGO} ayun={ayunHelm} />
       <View style={styles.judulArea}>
         <Text style={[styles.judul, { color: colors.text }]}>{title}</Text>
         <Text style={[styles.subjudul, { color: colors.textSubtle }]}>{subtitle}</Text>
