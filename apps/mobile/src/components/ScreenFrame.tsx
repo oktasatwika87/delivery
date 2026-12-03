@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConnectionBar } from './ConnectionBar';
 import type { ConnectionBarProps, PeranKoneksi } from './ConnectionBar';
-import { shift } from './motion/presets';
+import { shift, naikDariBawah } from './motion/presets';
 import { useInitialWindow } from './motion/InitialWindow';
 import { ThemeProvider, useTheme } from '../theme/ThemeProvider';
 import { stroke, space } from '../theme/tokens';
@@ -34,6 +34,11 @@ export interface ScreenFrameProps {
   children: React.ReactNode;
   /** Isi bilah bawah. Kalau tidak diisi, bilah tidak dipasang. */
   bottomBar?: React.ReactNode;
+  /**
+   * Jeda sebelum bilah bawah naik dari bawah. Kalau tidak diisi, bilah tidak
+   * punya gerak masuk.
+   */
+  jedaNaikBilahBawah?: number;
   /** Peran layar, diteruskan ke bilah koneksi. Bawaannya driver. */
   peran?: PeranKoneksi;
 }
@@ -43,6 +48,7 @@ export function ScreenFrame({
   connection,
   children,
   bottomBar,
+  jedaNaikBilahBawah,
   peran = 'driver',
 }: ScreenFrameProps): React.JSX.Element {
   const { colors } = useTheme();
@@ -78,7 +84,9 @@ export function ScreenFrame({
       <Animated.View style={styles.isiLayar} layout={dalamJendela ? undefined : GESER}>
         {header}
         {children}
-        {bottomBar ? <BilahBawah>{bottomBar}</BilahBawah> : null}
+        {bottomBar ? (
+          <BilahBawah jedaNaik={jedaNaikBilahBawah}>{bottomBar}</BilahBawah>
+        ) : null}
       </Animated.View>
     </View>
   );
@@ -86,6 +94,8 @@ export function ScreenFrame({
 
 interface BilahBawahProps {
   children: React.ReactNode;
+  /** Jeda sebelum bilah naik dari bawah. Tanpa nilai, bilah tidak bergerak. */
+  jedaNaik?: number;
 }
 
 /**
@@ -94,13 +104,14 @@ interface BilahBawahProps {
  * Dipisah jadi komponen sendiri karena hanya bagian ini yang perlu tahu
  * tinggi area aman di bawah layar.
  */
-function BilahBawah({ children }: BilahBawahProps): React.JSX.Element {
+function BilahBawah({ children, jedaNaik }: BilahBawahProps): React.JSX.Element {
   const { colors } = useTheme();
   const dalamJendela = useInitialWindow();
   const insets = useSafeAreaInsets();
 
   return (
     <Animated.View
+      entering={jedaNaik === undefined ? undefined : naikDariBawah(jedaNaik)}
       style={[
         styles.bilahBawah,
         {

@@ -85,6 +85,7 @@ function gaya(term: Instansi): ViewStyle {
 interface Opsi {
   bottomBar?: React.ReactNode;
   connection?: ConnectionBarProps;
+  jedaNaikBilahBawah?: number;
 }
 
 function renderKerangka(opsi: Opsi = {}) {
@@ -94,6 +95,7 @@ function renderKerangka(opsi: Opsi = {}) {
         header={<View testID="kepala-layar" />}
         connection={opsi.connection ?? KONEKSI}
         bottomBar={opsi.bottomBar}
+        jedaNaikBilahBawah={opsi.jedaNaikBilahBawah}
       >
         <>
           <View testID="isi-satu" />
@@ -255,5 +257,24 @@ describe('kerangka layar', () => {
 
     expect(isi.props.layout).toBeDefined();
     expect(isiBilahBawah(isi).props.layout).toBeDefined();
+  });
+
+  test('bilah bawah naik dari bawah kalau jeda naiknya diisi', () => {
+    const { getByTestId } = renderKerangka({
+      bottomBar: <View testID="bawah" />,
+      jedaNaikBilahBawah: 200,
+    });
+
+    const isi = isiLayar(getByTestId('kepala-layar'));
+
+    expect(isiBilahBawah(isi).props.entering).toBeDefined();
+  });
+
+  test('bilah bawah tanpa jeda naiknya tidak punya gerak masuk', () => {
+    const { getByTestId } = renderKerangka({ bottomBar: <View testID="bawah" /> });
+
+    const isi = isiLayar(getByTestId('kepala-layar'));
+
+    expect(isiBilahBawah(isi).props.entering).toBeUndefined();
   });
 });

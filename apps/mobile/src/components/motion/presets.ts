@@ -435,6 +435,43 @@ export function exitDown(jarak: number): (values: ExitAnimationsValues) => Layou
 }
 
 /**
+ * Masuk dari bawah setinggi dirinya sendiri.
+ *
+ * Isi yang baru dipasang mulai dari bawah setinggi dirinya lalu naik ke
+ * tempatnya, tanpa pudar. Dipakai untuk bilah bawah yang muncul belakangan,
+ * supaya bilah itu kelihatan naik, bukan tiba-tiba muncul di tempat.
+ *
+ * Jedanya dipakai untuk menunda naik supaya bilah bisa muncul dulu sebelum
+ * mulai bergerak.
+ */
+export function naikDariBawah(
+  jeda = 0,
+): (values: EntryAnimationsValues) => LayoutAnimation {
+  return (values) => {
+    'worklet';
+    return {
+      initialValues: {
+        transform: [{ translateY: values.targetHeight }],
+      },
+      animations: {
+        transform: [
+          {
+            translateY: withDelay(
+              jeda,
+              withTiming(0, {
+                duration: motion.duration.enter,
+                easing: standardEasing,
+                ...KONFIGURASI_GERAK,
+              }),
+            ),
+          },
+        ],
+      },
+    };
+  };
+}
+
+/**
  * Jeda antarbaris saat masuknya daftar.
  *
  * Jeda berhenti bertambah di batas maxDelay, jadi baris paling bawah tidak

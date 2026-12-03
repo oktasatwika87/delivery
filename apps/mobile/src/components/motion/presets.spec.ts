@@ -16,6 +16,7 @@ import {
   fadeOut,
   KONFIGURASI_GERAK,
   motorEasing,
+  naikDariBawah,
   pantulEasing,
   shift,
   shrinkOut,
@@ -246,6 +247,40 @@ describe('pola gerak', () => {
     expect(pantulEasing).toBeDefined();
     expect(pantulEasing).not.toBe(standardEasing);
     expect(pantulEasing).not.toBe(exitEasing);
+  });
+
+  it('naik dari bawah: mulai setinggi dirinya lalu naik tanpa pudar', () => {
+    const timing = jest.spyOn(reanimated, 'withTiming');
+    const delay = jest.spyOn(reanimated, 'withDelay');
+
+    try {
+      const hasil = naikDariBawah(200)({ ...nilaiMasuk(), targetHeight: 76 });
+
+      expect(sasaranTranslateY(hasil.initialValues)).toBe(76);
+      expect(hasil.animations.opacity).toBeUndefined();
+      expect(sasaranTranslateY(hasil.animations)).toBe(0);
+      expect(delay).toHaveBeenCalledWith(200, expect.anything());
+      expect(timing).toHaveBeenCalledWith(0, {
+        duration: motion.duration.enter,
+        easing: standardEasing,
+        ...KONFIGURASI_GERAK,
+      });
+    } finally {
+      timing.mockRestore();
+      delay.mockRestore();
+    }
+  });
+
+  it('naik dari bawah tanpa jeda mulai langsung', () => {
+    const delay = jest.spyOn(reanimated, 'withDelay');
+
+    try {
+      naikDariBawah()({ ...nilaiMasuk(), targetHeight: 76 });
+
+      expect(delay).toHaveBeenCalledWith(0, expect.anything());
+    } finally {
+      delay.mockRestore();
+    }
   });
 });
 

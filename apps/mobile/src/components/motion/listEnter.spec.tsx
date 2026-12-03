@@ -16,6 +16,7 @@ import {
 interface OpsiPelacak {
   initialCount: number;
   active?: boolean;
+  jedaAwal?: number;
 }
 
 /**
@@ -47,6 +48,7 @@ function renderPelacak(
       const tracker = useListEnter(idsSekarang, {
         initialCount: opsi.initialCount,
         active,
+        jedaAwal: opsi.jedaAwal,
       });
       // Baris baru diputuskan hanya kalau datanya berubah, jadi render
       // ulang lain tidak dihitung sebagai baris baru.
@@ -215,6 +217,22 @@ describe('pelacak masuk daftar', () => {
     rerender(['b', 'a'], false, true);
 
     expect(hasil[0].kind).toBe('fromAbove');
+  });
+
+  it('baris awal menunggu jeda awal lalu masuk berurutan', () => {
+    const { hasil } = renderPelacak(['a', 'b'], {
+      initialCount: 2,
+      jedaAwal: 260,
+    });
+
+    expect(hasil.map((satu) => satu.kind)).toEqual(['stagger', 'stagger']);
+    expect(hasil.map((satu) => satu.delay)).toEqual([260, 310]);
+  });
+
+  it('tanpa jeda awal baris awal tetap nol dan lima puluh', () => {
+    const { hasil } = renderPelacak(['a', 'b'], { initialCount: 2 });
+
+    expect(hasil.map((satu) => satu.delay)).toEqual([0, 50]);
   });
 });
 

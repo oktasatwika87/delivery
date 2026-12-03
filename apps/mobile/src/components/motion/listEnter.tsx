@@ -38,6 +38,11 @@ interface OpsiListEnter {
    * yang baru masuk.
    */
   active?: boolean;
+  /**
+   * Jeda tambahan sebelum baris pertama bergerak. Dipakai untuk menunda
+   * masuknya daftar supaya layar sempat tampil lebih dulu.
+   */
+  jedaAwal?: number;
 }
 
 /**
@@ -50,7 +55,7 @@ export function useListEnter(
   ids: readonly string[],
   opsi: OpsiListEnter,
 ): ListEnterTracker {
-  const { initialCount, active = true } = opsi;
+  const { initialCount, active = true, jedaAwal = 0 } = opsi;
 
   const [urutan, setUrutan] = useState<string[] | null>(null);
   const urutanRef = useRef<string[] | null>(null);
@@ -61,6 +66,10 @@ export function useListEnter(
   // disembunyikan, tanpa perlu dibuat ulang tiap render.
   const aktifRef = useRef(active);
   aktifRef.current = active;
+  // Nilai jeda awal terbaru, supaya decide tahu berapa lama daftar harus
+  // menunggu sebelum baris pertama bergerak.
+  const jedaAwalRef = useRef(jedaAwal);
+  jedaAwalRef.current = jedaAwal;
 
   // Data pertama dicatat saat render, bukan di efek, jadi urutan baris yang
   // pertama masuk sudah pasti walau data baru menyusul beberapa render
@@ -88,7 +97,10 @@ export function useListEnter(
         const daftar = urutanRef.current ?? [];
         const posisi = daftar.indexOf(id);
         if (posisi >= 0 && !terpakaiRef.current.has(id)) {
-          return { kind: 'stagger', delay: staggerDelay(posisi) };
+          return {
+            kind: 'stagger',
+            delay: jedaAwalRef.current + staggerDelay(posisi),
+          };
         }
 
         // Daftar yang disembunyikan tidak menggerakkan baris baru, soalnya
