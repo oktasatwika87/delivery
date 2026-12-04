@@ -345,4 +345,12 @@ describe('layar sukses order selesai diantar', () => {
     expect(isiTengah.getByText('Order #ORDER-12')).toBeTruthy();
     expect(within(getByTestId('kaki-sukses')).getByText('Kembali ke daftar order')).toBeTruthy();
   });
+
+  test('gambar kurir ada di layar', async () => {
+    await seedOrder(db, { id: 'order-a', status: 'DELIVERED', updatedAt: HARI_INI });
+
+    const { getByTestId } = await renderLayar(db);
+
+    expect(getByTestId('kurir-sukses', { includeHiddenElements: true })).toBeTruthy();
+  });
 });

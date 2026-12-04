@@ -34,6 +34,8 @@ import { deriveDaySummary, MATA_UANG_TUNAI } from './daySummary';
 import { Button } from '../components/Button';
 import { DaySummary } from '../components/DaySummary';
 import { ScreenFrame } from '../components/ScreenFrame';
+import { KurirBersandar } from '../components/KurirBersandar';
+import { LEBIH_ATAS_KURIR } from '../components/hitunganKurir';
 import { DrawnStroke } from '../components/motion/DrawnPath';
 import { shift } from '../components/motion/presets';
 import { useTheme } from '../theme/ThemeProvider';
@@ -48,6 +50,15 @@ const PANJANG_CENTANG = Math.hypot(14, 14) + Math.hypot(27, 28);
 
 /** Path centang, dari titik kiri bawah ke titik kanan atas. */
 const JALUR_CENTANG = 'M32 53 L46 67 L73 39';
+
+/**
+ * Kurir muncul setelah angka hari ini selesai bergulir.
+ *
+ * Angkanya bergulir setelah centang selesai digambar, jadi kurirnya muncul
+ * belakangan lagi, sesudah layar sudah tenang.
+ */
+const JEDA_KURIR =
+  JEDA_CENTANG + motion.duration.drawLine + motion.duration.rollNumber;
 
 const UKURAN_LINGKARAN = 104;
 
@@ -121,6 +132,11 @@ export function OrderDoneBase({
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
           >
+            {/*
+             * Kurir dipasang sebelum lingkaran, jadi ia muncul dari
+             * belakangnya.
+             */}
+            <KurirBersandar jeda={JEDA_KURIR} />
             <Svg width={UKURAN_LINGKARAN} height={UKURAN_LINGKARAN} viewBox="0 0 104 104">
               <Circle cx={52} cy={52} r={52} fill={colors.accent} />
               <DrawnStroke
@@ -235,6 +251,7 @@ const styles = StyleSheet.create({
   lingkaran: {
     width: UKURAN_LINGKARAN,
     height: UKURAN_LINGKARAN,
+    marginTop: LEBIH_ATAS_KURIR,
   },
   judul: {
     ...type.titleXl,
