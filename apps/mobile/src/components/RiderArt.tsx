@@ -33,11 +33,11 @@ const ATAS_VIEW_BOX = 8;
 /** Tebal garis gambar utama. */
 const TEBAL_GARIS = 4;
 /** Tebal cangkang helm. */
-const TEBAL_CANGKANG = 13.33;
+export const TEBAL_CANGKANG = 13.33;
 /** Tebal kaca helm. */
-const TEBAL_KACA = 8;
+export const TEBAL_KACA = 8;
 /** Tebal pet helm. */
-const TEBAL_PET = 20;
+export const TEBAL_PET = 20;
 /** Tebal jari-jari roda. */
 const TEBAL_JARI = 2.5;
 /** Bentuk jari-jari roda. */
