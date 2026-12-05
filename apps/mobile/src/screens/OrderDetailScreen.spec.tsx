@@ -17,6 +17,7 @@ import { OrderStatus, PaymentMethod, PaymentStatus } from '@delivery/shared';
 import type { NetworkStatus } from '../map/networkMonitor';
 import type { OrderModel } from '../db/models/OrderModel';
 import { DETAK_BASI_MS } from '../sync/useDetakBasi';
+import * as reanimated from 'react-native-reanimated';
 import type {
   ExitAnimationsValues,
   LayoutAnimation,
@@ -1436,7 +1437,7 @@ describe('driver status button behavior', () => {
     mockEnqueueUpdateStatus.mockResolvedValue({ success: true, pendingActionId: 'pa-1' });
     mockDrainPendingActions.mockRejectedValue(new TypeError('Network request failed'));
 
-    const { getByText } = renderScreen();
+    const { getByText, getByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Mulai antar')).toBeTruthy();
     });
@@ -1445,13 +1446,10 @@ describe('driver status button behavior', () => {
       fireEvent.press(getByText('Mulai antar'));
     });
 
-    const alertCalls = (Alert.alert as jest.Mock).mock.calls;
-    const alertArgs = alertCalls[0];
-    const buttons = alertArgs[2] as Array<{ text: string; onPress?: () => void }>;
-    const yaButton = buttons.find((b) => b.text === 'Ya');
-
+    // Mulai antar memakai lembar konfirmasi, jadi konfirmasinya ditekan di
+    // lembar, bukan di dialog.
     await act(async () => {
-      yaButton?.onPress?.();
+      fireEvent.press(getByLabelText('Ya, mulai antar'));
     });
 
     // Aksi masuk outbox dengan target PREPARING -> OUT_FOR_DELIVERY.
@@ -1470,7 +1468,7 @@ describe('driver status button behavior', () => {
     Object.assign(mockOrder, { status: OrderStatus.PREPARING, driverId: 'driver-456', serverVersion: 3 });
     mockEnqueueUpdateStatus.mockResolvedValue({ success: true, pendingActionId: 'pa-1' });
 
-    const { getByText } = renderScreen();
+    const { getByText, getByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Mulai antar')).toBeTruthy();
     });
@@ -1479,13 +1477,8 @@ describe('driver status button behavior', () => {
       fireEvent.press(getByText('Mulai antar'));
     });
 
-    const alertCalls = (Alert.alert as jest.Mock).mock.calls;
-    const alertArgs = alertCalls[0];
-    const buttons = alertArgs[2] as Array<{ text: string; onPress?: () => void }>;
-    const yaButton = buttons.find((b) => b.text === 'Ya');
-
     await act(async () => {
-      yaButton?.onPress?.();
+      fireEvent.press(getByLabelText('Ya, mulai antar'));
     });
 
     expect(mockEnqueueUpdateStatus).toHaveBeenCalledWith('order-123', 'OUT_FOR_DELIVERY');
@@ -1497,7 +1490,7 @@ describe('driver status button behavior', () => {
     Object.assign(mockOrder, { status: OrderStatus.PREPARING, driverId: 'driver-456', serverVersion: 3 });
     mockEnqueueUpdateStatus.mockResolvedValue({ success: false, error: 'Not authenticated' });
 
-    const { getByText } = renderScreen();
+    const { getByText, getByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Mulai antar')).toBeTruthy();
     });
@@ -1506,13 +1499,8 @@ describe('driver status button behavior', () => {
       fireEvent.press(getByText('Mulai antar'));
     });
 
-    const alertCalls = (Alert.alert as jest.Mock).mock.calls;
-    const alertArgs = alertCalls[0];
-    const buttons = alertArgs[2] as Array<{ text: string; onPress?: () => void }>;
-    const yaButton = buttons.find((b) => b.text === 'Ya');
-
     await act(async () => {
-      yaButton?.onPress?.();
+      fireEvent.press(getByLabelText('Ya, mulai antar'));
     });
 
     expect(Alert.alert).toHaveBeenCalledWith('Gagal', 'Status gagal dicatat. Coba lagi.');
@@ -1783,7 +1771,7 @@ describe('driver status button behavior', () => {
     Object.assign(mockOrder, { status: OrderStatus.PREPARING, driverId: 'driver-456', serverVersion: 1 });
     mockEnqueueUpdateStatus.mockResolvedValue({ success: true, pendingActionId: 'pa-getar-4' });
 
-    const { getByText } = renderScreen();
+    const { getByText, getByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Mulai antar')).toBeTruthy();
     });
@@ -1792,10 +1780,8 @@ describe('driver status button behavior', () => {
       fireEvent.press(getByText('Mulai antar'));
     });
 
-    const buttons = (Alert.alert as jest.Mock).mock.calls[0][2] as Array<{ text: string; onPress?: () => void }>;
-    const yaButton = buttons.find((b) => b.text === 'Ya');
     await act(async () => {
-      yaButton?.onPress?.();
+      fireEvent.press(getByLabelText('Ya, mulai antar'));
     });
 
     expect(hapticDelivered).not.toHaveBeenCalled();
@@ -3660,7 +3646,7 @@ describe('urutan Selesai diantar', () => {
     mockEnqueueUpdateStatus.mockResolvedValue({ success: true, pendingActionId: 'pa-urut-7' });
 
     const hasil = renderScreen();
-    const { getByText } = hasil;
+    const { getByText, getByLabelText } = hasil;
     await waitFor(() => {
       expect(getByText('Mulai antar')).toBeTruthy();
     });
@@ -3668,12 +3654,157 @@ describe('urutan Selesai diantar', () => {
     await act(async () => {
       fireEvent.press(getByText('Mulai antar'));
     });
-    const ya = tombolYa();
     await act(async () => {
-      ya?.onPress?.();
+      fireEvent.press(getByLabelText('Ya, mulai antar'));
     });
 
     await new Promise((selesai) => setTimeout(selesai, 500));
     expect(mockReplace).not.toHaveBeenCalled();
+  });
+});
+
+// Tests: Mulai antar memakai lembar konfirmasi driver, bukan dialog.
+// Selesai diantar tetap memakai dialog.
+
+describe('lembar konfirmasi Mulai antar', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetCurrentUserId.mockResolvedValue('driver-456');
+    mockHasPendingAction.mockResolvedValue(false);
+    mockEnqueueUpdateStatus.mockReset();
+    mockDrainPendingActions.mockReset();
+    mockDrainPendingActions.mockResolvedValue([]);
+    mockUpdateOrderStatus.mockReset();
+    mockGetOrderById.mockReset();
+    mockOrderPrepareUpdate.mockReset();
+    mockOrderPrepareUpdate.mockImplementation(function(
+      this: OrderModel,
+      fn: (r: OrderModel) => void,
+    ) {
+      fn(this);
+      return this;
+    });
+    mockDatabaseBatch.mockReset();
+    mockPayments.length = 0;
+    mockPendingActions.length = 0;
+    paymentsSubscriptionCallback = null;
+    pendingActionsSubscriptionCallback = null;
+    mockReplace.mockClear();
+    Object.assign(mockOrder, {
+      status: OrderStatus.PREPARING,
+      driverId: 'driver-456',
+      serverVersion: 1,
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test('ketuk Mulai antar tidak memanggil Alert, lembar konfirmasi tampil', async () => {
+    mockEnqueueUpdateStatus.mockResolvedValue({ success: true, pendingActionId: 'pa-lembar-1' });
+
+    const { getByText, getByLabelText } = renderScreen();
+    await waitFor(() => {
+      expect(getByText('Mulai antar')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(getByText('Mulai antar'));
+    });
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(getByText('Mulai antar?')).toBeTruthy();
+    expect(getByLabelText('Ya, mulai antar')).toBeTruthy();
+  });
+
+  test('Tidak di lembar tidak memanggil enqueueUpdateStatus', async () => {
+    mockEnqueueUpdateStatus.mockResolvedValue({ success: true, pendingActionId: 'pa-lembar-2' });
+
+    const { getByText, getByLabelText } = renderScreen();
+    await waitFor(() => {
+      expect(getByText('Mulai antar')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(getByText('Mulai antar'));
+    });
+    await act(async () => {
+      fireEvent.press(getByLabelText('Tidak'));
+    });
+
+    expect(mockEnqueueUpdateStatus).not.toHaveBeenCalled();
+    expect(mockUpdateOrderStatus).not.toHaveBeenCalled();
+  });
+
+  test('galat update status ditunda sampai lembar lepas', async () => {
+    // withTiming tidak langsung memanggil pemanggil selesai, jadi lembar masih
+    // buka sampai pemanggilnya dipanggil sendiri.
+    const pemanggilSelesai: Array<(selesai?: boolean) => void> = [];
+    jest
+      .spyOn(reanimated, 'withTiming')
+      .mockImplementation((nilaiAkhir, _konfigurasi, pemanggil) => {
+        if (pemanggil) pemanggilSelesai.push(pemanggil);
+        return nilaiAkhir;
+      });
+    let selesaikan: (hasil: { success: boolean }) => void = () => {};
+    mockEnqueueUpdateStatus.mockImplementation(
+      () => new Promise<{ success: boolean }>((selesai) => {
+        selesaikan = selesai;
+      }),
+    );
+
+    const { getByText, getByLabelText } = renderScreen();
+    await waitFor(() => {
+      expect(getByText('Mulai antar')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(getByText('Mulai antar'));
+    });
+    await act(async () => {
+      fireEvent.press(getByLabelText('Ya, mulai antar'));
+    });
+
+    // Aksi masih jalan, galatnya belum ada.
+    expect(Alert.alert).not.toHaveBeenCalled();
+
+    await act(async () => {
+      selesaikan({ success: false });
+    });
+
+    // Lembar masih buka, jadi galatnya ditahan.
+    expect(Alert.alert).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pemanggilSelesai.forEach((panggil) => panggil(true));
+    });
+
+    expect(Alert.alert).toHaveBeenCalledWith('Gagal', 'Status gagal dicatat. Coba lagi.');
+  });
+
+  test('Selesai diantar tetap memakai dialog', async () => {
+    Object.assign(mockOrder, { status: OrderStatus.OUT_FOR_DELIVERY, serverVersion: 1 });
+    mockPayments.push({
+      id: 'cod-lembar-1',
+      orderId: 'order-123',
+      method: PaymentMethod.CASH,
+      status: PaymentStatus.CAPTURED,
+    });
+
+    const { getByText } = renderScreen();
+    await waitFor(() => {
+      expect(getByText('Selesai diantar')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(getByText('Selesai diantar'));
+    });
+
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'Selesai diantar',
+      'Tandai order ini sudah selesai diantar?',
+      expect.anything(),
+    );
   });
 });

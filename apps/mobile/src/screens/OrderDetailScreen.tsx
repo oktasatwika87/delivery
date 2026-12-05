@@ -44,6 +44,7 @@ import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { CashBox } from '../components/CashBox';
 import type { CashBoxVariant } from '../components/CashBox';
+import { ConfirmSheet } from '../components/ConfirmSheet';
 import { OrderSteps } from '../components/OrderSteps';
 import { ScreenFrame, JARAK_BILAH_BAWAH } from '../components/ScreenFrame';
 import { Icon } from '../theme/Icon';
@@ -83,6 +84,9 @@ type AksiUtama = 'mulai' | 'tunai' | 'selesai';
 
 /** Tahap tahan tombol Selesai diantar: sedang mengirim, lalu sudah berhasil. */
 type TahapSelesai = 'kirim' | 'berhasil';
+
+/** Target status untuk aksi update_status. */
+type TargetStatus = 'OUT_FOR_DELIVERY' | 'DELIVERED';
 
 /** Judul dan ikon tombol utama, satu per macam aksi. */
 const AKSI_UTAMA: Record<AksiUtama, { judul: string; ikon: IconName }> = {
@@ -267,8 +271,16 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   // Tahap tahan tombol Selesai diantar. Selama tombol ditahan, bilah bawah
   // tidak berubah dan layar belum pindah ke layar sukses.
   const [tahapSelesai, setTahapSelesai] = useState<TahapSelesai | null>(null);
+  // Lembar konfirmasi Mulai antar. Isi layar tidak ditahan selama lembar
+  // keluar, jadi gerak motor dan motornya kelihatan jalan.
+  const [lembarMulai, setLembarMulai] = useState(false);
   const inflightCollectRef = useRef(false);
   const inflightStatusRef = useRef(false);
+  // True selama lembar Mulai antar masih buka, jadi galat status ditahan
+  // sampai lembar lepas.
+  const lembarMasihBukaRef = useRef(false);
+  // True kalau ada galat status yang menunggu lembar lepas.
+  const galatTertundaRef = useRef(false);
   const kurangiGerak = useReducedMotion();
 
   // Tahan tombol Batalkan selama kiriman Mulai antar dikirim online, supaya
@@ -527,9 +539,68 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   };
 
   /**
+   * Tampilkan galat status.
+   *
+   * Kalau lembar Mulai antar masih buka, galatnya ditahan supaya tidak
+   * hilang di belakang lembar yang sedang menutup.
+   */
+  const tampilkanGalatStatus = () => {
+    if (lembarMasihBukaRef.current) {
+      galatTertundaRef.current = true;
+      return;
+    }
+    Alert.alert('Gagal', 'Status gagal dicatat. Coba lagi.');
+  };
+
+  /**
+   * Jalankan aksi update status untuk order yang tampil.
+   *
+   * Dipakai oleh dialog Selesai diantar dan lembar Mulai antar, supaya
+   * logikanya tidak dobel.
+   */
+  const jalankanUpdateStatus = async (orderToUpdate: OrderModel, target: TargetStatus) => {
+    if (inflightStatusRef.current) return;
+    inflightStatusRef.current = true;
+    const selesaiDiantar = target === OrderStatus.DELIVERED;
+    try {
+      const result = await enqueueUpdateStatus(orderToUpdate.id, target);
+      if (!result.success) {
+        if (selesaiDiantar) setTahapSelesai(null);
+        tampilkanGalatStatus();
+        return;
+      }
+      // Getarnya tanda aksi sudah diterima HP, jadi tetap bergetar
+      // walau antrean belum sempat terkirim. Mulai antar tidak bergetar.
+      if (selesaiDiantar) {
+        hapticDelivered();
+      }
+      // Kirim antrean tidak ditunggu, supaya layar tidak tertahan.
+      void drainPendingActions(database).catch(() => {
+        // Kalau kirim antrean gagal (offline), aksi tetap tersimpan
+        // 'pending' dan dikirim di kesempatan berikutnya.
+        console.log('[OrderDetail] drain attempt while offline, action queued');
+      });
+      if (selesaiDiantar) {
+        if (kurangiGerak) {
+          navigation.replace('OrderDone', { orderId: orderToUpdate.id });
+        } else {
+          setTahapSelesai('berhasil');
+        }
+      }
+    } catch (err) {
+      console.error('[OrderDetail] failed to enqueue update_status:', err);
+      if (selesaiDiantar) setTahapSelesai(null);
+      tampilkanGalatStatus();
+    } finally {
+      inflightStatusRef.current = false;
+    }
+  };
+
+  /**
    * Mulai antar dan Selesai diantar: aksi update_status diantre lewat
    * outbox, supaya tetap jalan saat offline.
    *
+   * Mulai antar memakai lembar konfirmasi, Selesai diantar memakai dialog.
    * Selesai diantar punya urutan sendiri: tombol utama ditahan dalam bentuk
    * berhasil supaya bilah bawah tidak berubah, lalu layar pindah ke layar
    * sukses. Kirim antrean tidak ditunggu, supaya layar tidak tertahan.
@@ -541,60 +612,24 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
     if (displayStatus !== OrderStatus.PREPARING && displayStatus !== OrderStatus.OUT_FOR_DELIVERY) {
       return;
     }
-    const nextStatus = displayStatus === OrderStatus.PREPARING
-      ? OrderStatus.OUT_FOR_DELIVERY
-      : OrderStatus.DELIVERED;
-    const alertTitle = displayStatus === OrderStatus.PREPARING
-      ? 'Mulai Antar'
-      : 'Selesai diantar';
-    const alertBody = displayStatus === OrderStatus.PREPARING
-      ? 'Tandai order ini sedang dalam perjalanan?'
-      : 'Tandai order ini sudah selesai diantar?';
-    const selesaiDiantar = nextStatus === OrderStatus.DELIVERED;
+    if (displayStatus === OrderStatus.PREPARING) {
+      // Mulai antar lewat lembar konfirmasi.
+      lembarMasihBukaRef.current = true;
+      galatTertundaRef.current = false;
+      setLembarMulai(true);
+      return;
+    }
 
-    Alert.alert(alertTitle, alertBody, [
+    Alert.alert('Selesai diantar', 'Tandai order ini sudah selesai diantar?', [
       { text: 'Batal', style: 'cancel' },
       {
         text: 'Ya',
         onPress: async () => {
           if (inflightStatusRef.current) return;
-          inflightStatusRef.current = true;
           // Tombol ditahan sebelum aksi tercatat, supaya layar tidak sempat
           // digambar tanpa tombol utama dan bilah bawah.
-          if (selesaiDiantar) setTahapSelesai('kirim');
-          try {
-            const result = await enqueueUpdateStatus(orderToUpdate.id, nextStatus);
-            if (!result.success) {
-              if (selesaiDiantar) setTahapSelesai(null);
-              Alert.alert('Gagal', 'Status gagal dicatat. Coba lagi.');
-              return;
-            }
-            // Getarnya tanda aksi sudah diterima HP, jadi tetap bergetar
-            // walau antrean belum sempat terkirim. Mulai antar tidak
-            // bergetar.
-            if (selesaiDiantar) {
-              hapticDelivered();
-            }
-            // Kirim antrean tidak ditunggu, supaya layar tidak tertahan.
-            void drainPendingActions(database).catch(() => {
-              // Kalau kirim antrean gagal (offline), aksi tetap tersimpan
-              // 'pending' dan dikirim di kesempatan berikutnya.
-              console.log('[OrderDetail] drain attempt while offline, action queued');
-            });
-            if (selesaiDiantar) {
-              if (kurangiGerak) {
-                navigation.replace('OrderDone', { orderId: orderToUpdate.id });
-              } else {
-                setTahapSelesai('berhasil');
-              }
-            }
-          } catch (err) {
-            console.error('[OrderDetail] failed to enqueue update_status:', err);
-            if (selesaiDiantar) setTahapSelesai(null);
-            Alert.alert('Gagal', 'Status gagal dicatat. Coba lagi.');
-          } finally {
-            inflightStatusRef.current = false;
-          }
+          setTahapSelesai('kirim');
+          await jalankanUpdateStatus(orderToUpdate, OrderStatus.DELIVERED);
         },
       },
     ]);
@@ -763,6 +798,24 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
     !!currentUserId &&
     (canDriverCancel(order) || (tahanBatal && syaratBatal(order)));
   const adaBilahBawah = kotakDiBilah || aksiUtama !== null || bisaBatal;
+
+  // Lembar konfirmasi Mulai antar. Isi layar tidak ditahan selama lembar
+  // keluar, jadi motornya kelihatan jalan.
+  const konfirmasiMulaiAntar = () => {
+    setLembarMulai(false);
+    if (!order) return;
+    void jalankanUpdateStatus(order, OrderStatus.OUT_FOR_DELIVERY);
+  };
+  const batalMulaiAntar = () => {
+    setLembarMulai(false);
+  };
+  // Lembar sudah lepas, jadi galat yang ditahan boleh ditampilkan.
+  const selesaiLepasLembar = () => {
+    lembarMasihBukaRef.current = false;
+    if (!galatTertundaRef.current) return;
+    galatTertundaRef.current = false;
+    Alert.alert('Gagal', 'Status gagal dicatat. Coba lagi.');
+  };
 
   // Banner COD gagal: ada payment yang gagal dan COD belum tercatat.
   const paymentGagal =
@@ -1068,6 +1121,18 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
           </Animated.View>
         ) : null}
       </ScrollView>
+
+      <ConfirmSheet
+        visible={lembarMulai}
+        peran="driver"
+        bukaBagasi
+        title="Mulai antar?"
+        message="Pastikan barangnya sudah kamu bawa. Status order jadi Sedang diantar."
+        confirmLabel="Ya, mulai antar"
+        onConfirm={konfirmasiMulaiAntar}
+        onCancel={batalMulaiAntar}
+        onSelesaiKeluar={selesaiLepasLembar}
+      />
     </ScreenFrame>
   );
 }
