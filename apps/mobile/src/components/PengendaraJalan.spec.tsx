@@ -8,9 +8,16 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { render } from '@testing-library/react-native';
 import { useSharedValue } from 'react-native-reanimated';
+import { G, Path } from 'react-native-svg';
 
 import { PengendaraJalan, naikBadanJalan, sudutKakiJalan } from './PengendaraJalan';
-import { UKURAN_RIDER } from './RiderArt';
+import {
+  TEBAL_CANGKANG,
+  TEBAL_KACA,
+  TEBAL_PET,
+  UKURAN_RIDER,
+} from './RiderArt';
+import { JALUR_CANGKANG, JALUR_KACA, JALUR_PET } from '../theme/Logo';
 
 /** Gambar dengan nilai bersama yang dibuat sendiri. */
 function Gambar({
@@ -25,6 +32,16 @@ function Gambar({
   const kemajuan = useSharedValue(kemajuanAwal);
   const opasitas = useSharedValue(opasitasAwal);
   return <PengendaraJalan kemajuan={kemajuan} jarak={jarak} opasitas={opasitas} />;
+}
+
+/** Semua jalur gambar, apa adanya. */
+function jalur(pohon: ReturnType<typeof render>): string[] {
+  return pohon.UNSAFE_getAllByType(Path).map((el) => String(el.props.d));
+}
+
+/** Jalur gambar dengan isi tertentu. */
+function jalurSatu(pohon: ReturnType<typeof render>, isi: string) {
+  return pohon.UNSAFE_getAllByType(Path).find((el) => el.props.d === isi);
 }
 
 /** Gaya sosok yang sedang dirender. */
@@ -68,5 +85,46 @@ describe('PengendaraJalan', () => {
     expect(gaya.transform[1]).toEqual({
       translateY: naikBadanJalan(0.5) * UKURAN_RIDER.skala,
     });
+  });
+
+  it('helm sosok memakai helm yang sama dengan pengendara', () => {
+    const pohon = render(<Gambar />);
+
+    const daftar = jalur(pohon);
+    expect(daftar).toContain(JALUR_CANGKANG);
+    expect(daftar).toContain(JALUR_KACA);
+    expect(daftar).toContain(JALUR_PET);
+
+    const helm = pohon
+      .UNSAFE_getAllByType(G)
+      .find((el) => el.props.transform === 'translate(-14 21) scale(.3 .3)');
+    expect(helm).toBeTruthy();
+  });
+
+  it('tebal garis helm sosok sama dengan helm pengendara', () => {
+    const pohon = render(<Gambar />);
+
+    const cangkang = jalurSatu(pohon, JALUR_CANGKANG);
+    expect(cangkang?.props.strokeWidth).toBe(TEBAL_CANGKANG);
+
+    const kaca = jalurSatu(pohon, JALUR_KACA);
+    expect(kaca?.props.strokeWidth).toBe(TEBAL_KACA);
+
+    const pet = jalurSatu(pohon, JALUR_PET);
+    expect(pet?.props.strokeWidth).toBe(TEBAL_PET);
+  });
+
+  it('badan dan kaki sosok mulai dari pinggul yang lebih tinggi', () => {
+    const pohon = render(<Gambar />);
+
+    const daftar = jalur(pohon);
+    expect(daftar).toContain('M0 50 L-2 24');
+    expect(daftar).toContain('M72 50 L72 88');
+  });
+
+  it('lengan sosok mulai dari bahu yang lebih tinggi', () => {
+    const pohon = render(<Gambar />);
+
+    expect(jalur(pohon)).toContain('M70 24 L70 48');
   });
 });

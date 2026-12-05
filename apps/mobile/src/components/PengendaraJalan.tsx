@@ -18,7 +18,15 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { G, Path } from 'react-native-svg';
 
-import { TEBAL_GARIS, ukuranRider, type UkuranRider } from './RiderArt';
+import {
+  TEBAL_CANGKANG,
+  TEBAL_GARIS,
+  TEBAL_KACA,
+  TEBAL_PET,
+  ukuranRider,
+  type UkuranRider,
+} from './RiderArt';
+import { JALUR_CANGKANG, JALUR_KACA, JALUR_PET } from '../theme/Logo';
 import { useTheme } from '../theme/ThemeProvider';
 
 /** Area gambar dalam satuan viewBox. */
@@ -29,26 +37,29 @@ const ATAS_VIEW_BOX = 8;
 /** Berapa jauh objek digeser ke depan motor, dalam satuan viewBox. */
 const GESER_X = 72;
 /** Titik pinggul, dalam koordinat figur. */
-const PINGGUL = { x: 0, y: 58 };
+const PINGGUL = { x: 0, y: 50 };
 /** Titik bahu, dalam koordinat figur. */
-const BAHU = { x: -2, y: 34 };
+const BAHU = { x: -2, y: 24 };
 /** Panjang kaki, dari pinggul ke telapak. */
-const PANJANG_KAKI = 30;
+const PANJANG_KAKI = 38;
 /** Panjang lengan, dari bahu ke tangan. */
-const PANJANG_LENGAN = 22;
+const PANJANG_LENGAN = 24;
 /** Sisi kotak gambar kaki dalam satuan viewBox. */
-const SISI_KAKI = 64;
+const SISI_KAKI = 80;
 /** Sisi kotak gambar lengan dalam satuan viewBox. */
-const SISI_LENGAN = 48;
+const SISI_LENGAN = 52;
 /** Seberapa besar lengan berayun dibanding kakinya. */
 const AYUN_LENGAN = 0.8;
 
 /** Badan, dari pinggul ke bahu. */
-const JALUR_BADAN = 'M0 58 L-2 32';
-/** Helm. */
-const JALUR_HELM = 'M-15 26 C-15 17 -9 12 -3 12 C4 12 9 17 9 26 Z';
-/** Kaca helm. */
-const JALUR_KACA = 'M-6 16 C-10 17 -13 20 -13 24 L-6 24 Z';
+const JALUR_BADAN = 'M0 50 L-2 24';
+/**
+ * Letak helm di dalam grup yang digeser.
+ *
+ * Ini cermin helm pengendara terhadap bahunya: helm pengendara ada 12 di
+ * depan dan 3 di atas bahu, sedangkan sosoknya menghadap kiri.
+ */
+const TRANSFORM_HELM = 'translate(-14 21) scale(.3 .3)';
 
 /**
  * Sudut kaki saat orang berjalan.
@@ -218,8 +229,32 @@ export function PengendaraJalan({
               strokeLinecap="round"
               strokeLinejoin="round"
             />
-            <Path d={JALUR_HELM} fill={colors.accent} />
-            <Path d={JALUR_KACA} fill={colors.logoVisor} />
+            <G transform={TRANSFORM_HELM}>
+              <Path
+                d={JALUR_CANGKANG}
+                fill={colors.accent}
+                stroke={colors.accent}
+                strokeWidth={TEBAL_CANGKANG}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <Path
+                d={JALUR_KACA}
+                fill="none"
+                stroke={colors.logoVisor}
+                strokeWidth={TEBAL_KACA}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <Path
+                d={JALUR_PET}
+                fill="none"
+                stroke={colors.accent}
+                strokeWidth={TEBAL_PET}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </G>
           </G>
         </Svg>
         <Anggota
