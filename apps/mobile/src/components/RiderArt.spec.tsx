@@ -123,6 +123,18 @@ function GambarCondong({
   return <RiderArt condong={condong} arah={arah} />;
 }
 
+/** Gambar dengan tutup bagasi yang sedang bergerak. */
+function GambarTutup({ tutupAwal = -75 }: { tutupAwal?: number }): React.JSX.Element {
+  const tutup = useSharedValue(tutupAwal);
+  return <RiderArt tutup={tutup} />;
+}
+
+/** Gambar dengan pengendara yang sedang pudar. */
+function GambarOrang({ orangAwal = 0.4 }: { orangAwal?: number }): React.JSX.Element {
+  const orang = useSharedValue(orangAwal);
+  return <RiderArt orang={orang} />;
+}
+
 /** Gaya gambar motor yang sedang dirender. */
 function gayaGambar(pohon: ReturnType<typeof render>) {
   return StyleSheet.flatten(
@@ -458,5 +470,41 @@ describe('RiderArt', () => {
     expect(pivotCondong(-1)).toEqual({ x: 36, y: 88 });
     expect(sudutCondong(10, 1)).toBe(10);
     expect(sudutCondong(10, -1)).toBe(-10);
+  });
+
+  it('gambar tanpa prop bagasi dan orang tetap sama seperti sekarang', () => {
+    const pohon = render(gambar());
+
+    expect(pohon.queryByTestId('tutup-bagasi', { includeHiddenElements: true })).toBeNull();
+    expect(pohon.queryByTestId('lapisan-orang', { includeHiddenElements: true })).toBeNull();
+    expect(pohon.UNSAFE_getAllByType(Rect)).toHaveLength(1);
+  });
+
+  it('tutup bagasi menggantikan kotak barang dan berputar di engselnya', () => {
+    const pohon = render(<GambarTutup />);
+
+    expect(pohon.UNSAFE_queryAllByType(Rect)).toHaveLength(0);
+
+    const tutup = StyleSheet.flatten(
+      pohon.getByTestId('tutup-bagasi', { includeHiddenElements: true }).props.style,
+    );
+    expect(tutup.transform).toEqual([{ rotate: '-75deg' }]);
+  });
+
+  it('pengendaranya pudar jadi lapis sendiri dan motornya tetap tampil', () => {
+    const pohon = render(<GambarOrang />);
+
+    const orang = StyleSheet.flatten(
+      pohon.getByTestId('lapisan-orang', { includeHiddenElements: true }).props.style,
+    );
+    expect(orang.opacity).toBe(0.4);
+
+    const isi = within(pohon.getByTestId('lapisan-orang', { includeHiddenElements: true }));
+    expect(isi.getByTestId('lapisan-helm', { includeHiddenElements: true })).toBeTruthy();
+
+    const badan = StyleSheet.flatten(
+      pohon.getByTestId('lapisan-badan', { includeHiddenElements: true }).props.style,
+    );
+    expect(badan.opacity).toBeUndefined();
   });
 });

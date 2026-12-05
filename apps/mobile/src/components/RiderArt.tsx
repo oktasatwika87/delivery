@@ -31,7 +31,7 @@ const TINGGI_VIEW_BOX = 104;
 const ATAS_VIEW_BOX = 8;
 
 /** Tebal garis gambar utama. */
-const TEBAL_GARIS = 4;
+export const TEBAL_GARIS = 4;
 /** Tebal cangkang helm. */
 export const TEBAL_CANGKANG = 13.33;
 /** Tebal kaca helm. */
@@ -47,6 +47,10 @@ const UKURAN_JARI = 24;
 
 /** Tutup kotak barang di belakang orang. */
 const JALUR_KOTAK = 'M18 36 H48';
+/** Badan bagasi, bagian bawah kotak barang. */
+const JALUR_BAGASI = 'M18 36 V45 Q18 50 23 50 H43 Q48 50 48 45 V36 Z';
+/** Tutup bagasi, bagian atas kotak barang. */
+const JALUR_TUTUP = 'M18 36 V33 Q18 28 23 28 H43 Q48 28 48 33 V36 Z';
 /** Badan motor dan orangnya. */
 const JALUR_BADAN =
   'M22 70 C20 58 28 50 42 50 H74 C79 55 78 67 70 72 H100 C104 62 108 48 112 38 M106 36 H122 M112 40 L124 76';
@@ -70,6 +74,15 @@ const PIVOT_LENGAN = { x: 74, y: 24 };
 const PIVOT_TANGAN = { x: 90, y: 12 };
 /** Sisi kotak gambar lengan dalam satuan viewBox. */
 const SISI_LENGAN = 40;
+/** Titik putar tutup bagasi, yaitu engselnya di bawah kotak barang. */
+const PIVOT_TUTUP = { x: 18, y: 36 };
+/**
+ * Sisi kotak gambar tutup bagasi dalam satuan viewBox.
+ *
+ * Tutup menjulur sampai 30 dari engsel, jadi kotaknya harus lebih besar dari
+ * sisi kotak lengan supaya bagian yang menjulur tidak keluar dari gambar.
+ */
+const SISI_TUTUP = 64;
 /** Sudut lengan saat lengan sudah turun sepenuhnya. */
 export const SUDUT_LENGAN_TURUN = 50;
 /** Titik condong gambar, yaitu di bawah roda depan. */
@@ -167,6 +180,12 @@ function kotakLengan(pivot: { x: number; y: number }): string {
   return `${pivot.x - asal} ${pivot.y - asal} ${SISI_LENGAN} ${SISI_LENGAN}`;
 }
 
+/** Kotak gambar tutup bagasi yang titik putarnya di tengah. */
+function kotakTutup(): string {
+  const asal = SISI_TUTUP / 2;
+  return `${PIVOT_TUTUP.x - asal} ${PIVOT_TUTUP.y - asal} ${SISI_TUTUP} ${SISI_TUTUP}`;
+}
+
 export interface RiderArtProps {
   /** Pergeseran gambar dari posisi diam, positif ke kanan. */
   geser?: SharedValue<number>;
@@ -187,15 +206,56 @@ export interface RiderArtProps {
   badan?: SharedValue<number>;
   /** Kemiringan seluruh gambar dalam derajat, positif condong ke depan. */
   condong?: SharedValue<number>;
+  /**
+   * Sudut tutup bagasi dalam derajat, nol tertutup, minus 75 terbuka.
+   *
+   * Kalau diberi, kotak barang digambar sebagai bagasi yang bisa dibuka.
+   */
+  tutup?: SharedValue<number>;
+  /**
+   * Seberapa terlihat orang yang duduk di motor, satu tampil, nol hilang.
+   *
+   * Kalau diberi, orangnya digambar di lapis sendiri supaya motornya tetap
+   * tampil saat orangnya menghilang.
+   */
+  orang?: SharedValue<number>;
 }
 
 interface LayerBadanProps {
   ukuran: UkuranRider;
   warna: string;
+  adaTutup: boolean;
+  adaOrang: boolean;
 }
 
-/** Lapisan badan motor, orangnya, dan kotak barangnya. */
-function LayerBadan({ ukuran, warna }: LayerBadanProps): React.JSX.Element {
+/**
+ * Lapisan badan motor, orangnya, dan kotak barangnya.
+ *
+ * Kalau bagasinya bisa dibuka, kotak barangnya digambar sebagai bagasi dan
+ * sudutnya dipisah ke lapis sendiri. Kalau orangnya bisa pudar, jalur orangnya
+ * juga dipisah ke lapis sendiri.
+ */
+function LayerBadan({
+  ukuran,
+  warna,
+  adaTutup,
+  adaOrang,
+}: LayerBadanProps): React.JSX.Element {
+  const isiKotak: React.JSX.Element[] = adaTutup
+    ? [<Path key="badan-bagasi" d={JALUR_BAGASI} />]
+    : [
+        <Rect key="kotak" x={18} y={28} width={30} height={22} rx={5} />,
+        <Path key="garis-kotak" d={JALUR_KOTAK} />,
+      ];
+
+  const isiGambar: React.JSX.Element[] = [
+    ...isiKotak,
+    <Path key="badan-motor" d={JALUR_BADAN} />,
+  ];
+  if (!adaOrang) {
+    isiGambar.push(<Path key="orang" d={JALUR_ORANG} />);
+  }
+
   return (
     <Animated.View
       testID="lapisan-badan"
@@ -209,10 +269,7 @@ function LayerBadan({ ukuran, warna }: LayerBadanProps): React.JSX.Element {
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          <Rect x={18} y={28} width={30} height={22} rx={5} />
-          <Path d={JALUR_KOTAK} />
-          <Path d={JALUR_BADAN} />
-          <Path d={JALUR_ORANG} />
+          {isiGambar}
         </G>
       </Svg>
     </Animated.View>
@@ -362,6 +419,111 @@ function LayerHelm({ ukuran, warnaCangkang, warnaKaca }: LayerHelmProps): React.
   );
 }
 
+interface LayerTutupProps {
+  ukuran: UkuranRider;
+  tutup: SharedValue<number>;
+  warna: string;
+}
+
+/**
+ * Lapisan tutup bagasi.
+ *
+ * Tutup berputar dari engselnya, jadi gambarnya diletakkan di kotak yang titik
+ * putarnya di tengah, supaya saat berputar tutupnya tetap menempel di engsel.
+ */
+function LayerTutup({ ukuran, tutup, warna }: LayerTutupProps): React.JSX.Element {
+  const skala = ukuran.skala;
+
+  const gaya = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${tutup.value}deg` }],
+  }));
+
+  return (
+    <Animated.View
+      testID="tutup-bagasi"
+      style={[
+        styles.rotasi,
+        {
+          left: (PIVOT_TUTUP.x - SISI_TUTUP / 2) * skala,
+          top: (PIVOT_TUTUP.y + ATAS_VIEW_BOX - SISI_TUTUP / 2) * skala,
+          width: SISI_TUTUP * skala,
+          height: SISI_TUTUP * skala,
+        },
+        gaya,
+      ]}
+    >
+      <Svg
+        width={SISI_TUTUP * skala}
+        height={SISI_TUTUP * skala}
+        viewBox={kotakTutup()}
+      >
+        <Path
+          d={JALUR_TUTUP}
+          fill="none"
+          stroke={warna}
+          strokeWidth={TEBAL_GARIS}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </Svg>
+    </Animated.View>
+  );
+}
+
+interface LayerOrangProps {
+  ukuran: UkuranRider;
+  warna: string;
+  warnaCangkang: string;
+  warnaKaca: string;
+  orang: SharedValue<number>;
+  lengan?: SharedValue<number>;
+  tangan: SharedValue<number>;
+}
+
+/**
+ * Lapisan orang yang naik motor.
+ *
+ * Orangnya dipisah dari motornya supaya opasitasnya bisa diatur sendiri.
+ * Lengan dan helmnya ikut di dalam lapis ini, karena keduanya menempel di
+ * badan orang.
+ */
+function LayerOrang({
+  ukuran,
+  warna,
+  warnaCangkang,
+  warnaKaca,
+  orang,
+  lengan,
+  tangan,
+}: LayerOrangProps): React.JSX.Element {
+  const gaya = useAnimatedStyle(() => ({
+    opacity: orang.value,
+  }));
+
+  return (
+    <Animated.View
+      testID="lapisan-orang"
+      style={[styles.lapisan, { width: ukuran.lebar, height: ukuran.tinggi }, gaya]}
+    >
+      <Svg width={ukuran.lebar} height={ukuran.tinggi} viewBox={VIEW_BOX}>
+        <G
+          fill="none"
+          stroke={warna}
+          strokeWidth={TEBAL_GARIS}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <Path d={JALUR_ORANG} />
+        </G>
+      </Svg>
+      {lengan ? (
+        <LayerLengan ukuran={ukuran} lengan={lengan} tangan={tangan} warna={warna} />
+      ) : null}
+      <LayerHelm ukuran={ukuran} warnaCangkang={warnaCangkang} warnaKaca={warnaKaca} />
+    </Animated.View>
+  );
+}
+
 interface LayerIkutBadanProps {
   ukuran: UkuranRider;
   warna: string;
@@ -370,6 +532,8 @@ interface LayerIkutBadanProps {
   badan: SharedValue<number>;
   lengan?: SharedValue<number>;
   tangan: SharedValue<number>;
+  tutup?: SharedValue<number>;
+  orang?: SharedValue<number>;
 }
 
 /**
@@ -386,6 +550,8 @@ function LayerIkutBadan({
   badan,
   lengan,
   tangan,
+  tutup,
+  orang,
 }: LayerIkutBadanProps): React.JSX.Element {
   const skala = ukuran.skala;
 
@@ -398,11 +564,30 @@ function LayerIkutBadan({
       testID="lapisan-ikut-badan"
       style={[styles.lapisan, { width: ukuran.lebar, height: ukuran.tinggi }, gaya]}
     >
-      <LayerBadan ukuran={ukuran} warna={warna} />
-      {lengan ? (
+      <LayerBadan
+        ukuran={ukuran}
+        warna={warna}
+        adaTutup={tutup !== undefined}
+        adaOrang={orang !== undefined}
+      />
+      {tutup ? <LayerTutup ukuran={ukuran} tutup={tutup} warna={warna} /> : null}
+      {orang ? (
+        <LayerOrang
+          ukuran={ukuran}
+          warna={warna}
+          warnaCangkang={warnaCangkang}
+          warnaKaca={warnaKaca}
+          orang={orang}
+          lengan={lengan}
+          tangan={tangan}
+        />
+      ) : null}
+      {!orang && lengan ? (
         <LayerLengan ukuran={ukuran} lengan={lengan} tangan={tangan} warna={warna} />
       ) : null}
-      <LayerHelm ukuran={ukuran} warnaCangkang={warnaCangkang} warnaKaca={warnaKaca} />
+      {!orang ? (
+        <LayerHelm ukuran={ukuran} warnaCangkang={warnaCangkang} warnaKaca={warnaKaca} />
+      ) : null}
     </Animated.View>
   );
 }
@@ -501,6 +686,8 @@ export function RiderArt({
   tangan,
   badan,
   condong,
+  tutup,
+  orang,
 }: RiderArtProps = {}): React.JSX.Element {
   const { colors } = useTheme();
   const geserBawaan = useSharedValue(0);
@@ -566,6 +753,8 @@ export function RiderArt({
         badan={nilaiBadan}
         lengan={lengan ? nilaiLengan : undefined}
         tangan={nilaiTangan}
+        tutup={tutup}
+        orang={orang}
       />
       <LayerRoda
         ukuran={ukuran}
@@ -585,6 +774,9 @@ const styles = StyleSheet.create({
     top: 0,
   },
   lengan: {
+    position: 'absolute',
+  },
+  rotasi: {
     position: 'absolute',
   },
   jari: {
