@@ -95,13 +95,40 @@ function Gambar({
 function GambarLengan({
   lenganAwal = 0,
   tanganAwal = 0,
+  lenganDiDepan = false,
 }: {
   lenganAwal?: number;
   tanganAwal?: number;
+  lenganDiDepan?: boolean;
 }): React.JSX.Element {
   const lengan = useSharedValue(lenganAwal);
   const tangan = useSharedValue(tanganAwal);
-  return <RiderArt lengan={lengan} tangan={tangan} />;
+  return <RiderArt lengan={lengan} tangan={tangan} lenganDiDepan={lenganDiDepan} />;
+}
+
+/** Gambar dengan orang yang naik motor dan lengan yang sedang melambai. */
+function GambarLenganOrang({
+  lenganAwal = 0,
+  tanganAwal = 0,
+  orangAwal = 0.4,
+  lenganDiDepan = false,
+}: {
+  lenganAwal?: number;
+  tanganAwal?: number;
+  orangAwal?: number;
+  lenganDiDepan?: boolean;
+}): React.JSX.Element {
+  const lengan = useSharedValue(lenganAwal);
+  const tangan = useSharedValue(tanganAwal);
+  const orang = useSharedValue(orangAwal);
+  return (
+    <RiderArt
+      lengan={lengan}
+      tangan={tangan}
+      orang={orang}
+      lenganDiDepan={lenganDiDepan}
+    />
+  );
 }
 
 /** Gambar dengan badan yang sedang bergerak. */
@@ -417,6 +444,34 @@ describe('RiderArt', () => {
       (id) => id !== 'lapisan-ikut-badan',
     );
     expect(urutan).toEqual(['lapisan-badan', 'lapisan-lengan', 'lapisan-helm', 'lapisan-roda']);
+  });
+
+  it('lengan digambar sebelum helm kalau tidak diminta maju', () => {
+    const pohon = render(<GambarLengan lenganAwal={0} />);
+
+    const urutan = lapisanGambar(pohon);
+    expect(urutan.indexOf('lapisan-lengan')).toBeLessThan(urutan.indexOf('lapisan-helm'));
+  });
+
+  it('lengan digambar setelah helm kalau diminta maju', () => {
+    const pohon = render(<GambarLengan lenganAwal={0} lenganDiDepan />);
+
+    const urutan = lapisanGambar(pohon);
+    expect(urutan.indexOf('lapisan-lengan')).toBeGreaterThan(urutan.indexOf('lapisan-helm'));
+  });
+
+  it('lengan digambar sebelum helm saat orang naik motor', () => {
+    const pohon = render(<GambarLenganOrang lenganAwal={0} />);
+
+    const urutan = lapisanGambar(pohon);
+    expect(urutan.indexOf('lapisan-lengan')).toBeLessThan(urutan.indexOf('lapisan-helm'));
+  });
+
+  it('lengan digambar setelah helm saat orang naik motor dan diminta maju', () => {
+    const pohon = render(<GambarLenganOrang lenganAwal={0} lenganDiDepan />);
+
+    const urutan = lapisanGambar(pohon);
+    expect(urutan.indexOf('lapisan-lengan')).toBeGreaterThan(urutan.indexOf('lapisan-helm'));
   });
 
   it('nilai badan menggeser lapisan yang menempel di badan', () => {

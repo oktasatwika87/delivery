@@ -748,6 +748,7 @@ function GambarDriver({
         badan={badan}
         tutup={tutup}
         orang={orang}
+        lenganDiDepan
       />
       <View style={styles.sosok}>
         <PengendaraJalan

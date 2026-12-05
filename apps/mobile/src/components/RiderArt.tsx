@@ -219,6 +219,12 @@ export interface RiderArtProps {
    * tampil saat orangnya menghilang.
    */
   orang?: SharedValue<number>;
+  /**
+   * Kalau diberi, lengan digambar di depan helm.
+   *
+   * Berguna untuk lambai yang tangannya ada di belakang helm.
+   */
+  lenganDiDepan?: boolean;
 }
 
 interface LayerBadanProps {
@@ -478,6 +484,7 @@ interface LayerOrangProps {
   orang: SharedValue<number>;
   lengan?: SharedValue<number>;
   tangan: SharedValue<number>;
+  lenganDiDepan?: boolean;
 }
 
 /**
@@ -495,6 +502,7 @@ function LayerOrang({
   orang,
   lengan,
   tangan,
+  lenganDiDepan,
 }: LayerOrangProps): React.JSX.Element {
   const gaya = useAnimatedStyle(() => ({
     opacity: orang.value,
@@ -516,10 +524,13 @@ function LayerOrang({
           <Path d={JALUR_ORANG} />
         </G>
       </Svg>
-      {lengan ? (
+      {lengan && !lenganDiDepan ? (
         <LayerLengan ukuran={ukuran} lengan={lengan} tangan={tangan} warna={warna} />
       ) : null}
       <LayerHelm ukuran={ukuran} warnaCangkang={warnaCangkang} warnaKaca={warnaKaca} />
+      {lengan && lenganDiDepan ? (
+        <LayerLengan ukuran={ukuran} lengan={lengan} tangan={tangan} warna={warna} />
+      ) : null}
     </Animated.View>
   );
 }
@@ -534,6 +545,7 @@ interface LayerIkutBadanProps {
   tangan: SharedValue<number>;
   tutup?: SharedValue<number>;
   orang?: SharedValue<number>;
+  lenganDiDepan?: boolean;
 }
 
 /**
@@ -552,6 +564,7 @@ function LayerIkutBadan({
   tangan,
   tutup,
   orang,
+  lenganDiDepan,
 }: LayerIkutBadanProps): React.JSX.Element {
   const skala = ukuran.skala;
 
@@ -580,13 +593,17 @@ function LayerIkutBadan({
           orang={orang}
           lengan={lengan}
           tangan={tangan}
+          lenganDiDepan={lenganDiDepan}
         />
       ) : null}
-      {!orang && lengan ? (
+      {!orang && lengan && !lenganDiDepan ? (
         <LayerLengan ukuran={ukuran} lengan={lengan} tangan={tangan} warna={warna} />
       ) : null}
       {!orang ? (
         <LayerHelm ukuran={ukuran} warnaCangkang={warnaCangkang} warnaKaca={warnaKaca} />
+      ) : null}
+      {!orang && lengan && lenganDiDepan ? (
+        <LayerLengan ukuran={ukuran} lengan={lengan} tangan={tangan} warna={warna} />
       ) : null}
     </Animated.View>
   );
@@ -688,6 +705,7 @@ export function RiderArt({
   condong,
   tutup,
   orang,
+  lenganDiDepan = false,
 }: RiderArtProps = {}): React.JSX.Element {
   const { colors } = useTheme();
   const geserBawaan = useSharedValue(0);
@@ -755,6 +773,7 @@ export function RiderArt({
         tangan={nilaiTangan}
         tutup={tutup}
         orang={orang}
+        lenganDiDepan={lenganDiDepan}
       />
       <LayerRoda
         ukuran={ukuran}

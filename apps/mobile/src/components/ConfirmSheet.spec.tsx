@@ -1037,6 +1037,20 @@ describe('ConfirmSheet untuk driver', () => {
     expect(pohon.UNSAFE_queryByType(PengendaraJalan)).not.toBeNull();
   });
 
+  it('peran driver menggambar lengan lambai di depan helm', () => {
+    const pohon = render(lembarDriver());
+
+    const gambar = pohon.UNSAFE_getByType(RiderArt);
+    expect(gambar.props.lenganDiDepan).toBe(true);
+  });
+
+  it('tanpa peran, lengan lambai tidak digambar di depan helm', () => {
+    const pohon = render(lembar());
+
+    const gambar = pohon.UNSAFE_getByType(RiderArt);
+    expect(gambar.props.lenganDiDepan).toBeUndefined();
+  });
+
   it('peran driver tanpa bagasi, Ya memanggil onConfirm sekali lalu lembar dilepas', () => {
     const onConfirm = jest.fn();
     const pohon = render(lembarDriver({ onConfirm }));
