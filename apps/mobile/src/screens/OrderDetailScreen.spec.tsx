@@ -17,6 +17,7 @@ import { OrderStatus, PaymentMethod, PaymentStatus } from '@delivery/shared';
 import type { NetworkStatus } from '../map/networkMonitor';
 import type { OrderModel } from '../db/models/OrderModel';
 import { DETAK_BASI_MS } from '../sync/useDetakBasi';
+import { formatCurrency } from '../formatCurrency';
 import * as reanimated from 'react-native-reanimated';
 import type {
   ExitAnimationsValues,
@@ -734,26 +735,22 @@ describe('COD button behavior (outbox wiring)', () => {
     alertSpy.mockRestore();
   });
 
-  test('shows confirmation alert with correct text', async () => {
-    const { getByText } = renderScreen();
+  test('shows confirmation sheet with correct text', async () => {
+    const { getByText, getByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Terima Tunai (COD)')).toBeTruthy();
     });
     await act(async () => {
       fireEvent.press(getByText('Terima Tunai (COD)'));
     });
-    expect(Alert.alert).toHaveBeenCalledWith(
-      'Terima Tunai (COD)',
-      expect.stringContaining('Rp'),
-      expect.arrayContaining([
-        expect.objectContaining({ text: 'Batal' }),
-        expect.objectContaining({ text: 'Ya, Terima' }),
-      ])
-    );
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(getByText(`Terima tunai ${formatCurrency(50000, 'IDR')}?`)).toBeTruthy();
+    expect(getByLabelText('Ya, uang diterima')).toBeTruthy();
+    expect(getByLabelText('Tidak')).toBeTruthy();
   });
 
   test('calls enqueueCollectCod with order id and amount on confirm', async () => {
-    const { getByText } = renderScreen();
+    const { getByText, getByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Terima Tunai (COD)')).toBeTruthy();
     });
@@ -761,20 +758,15 @@ describe('COD button behavior (outbox wiring)', () => {
       fireEvent.press(getByText('Terima Tunai (COD)'));
     });
 
-    const alertCalls = (Alert.alert as jest.Mock).mock.calls;
-    const alertArgs = alertCalls[0];
-    const buttons = alertArgs[2] as Array<{ text: string; onPress?: () => void }>;
-    const yaButton = buttons.find((b) => b.text === 'Ya, Terima');
-
     await act(async () => {
-      yaButton?.onPress?.();
+      fireEvent.press(getByLabelText('Ya, uang diterima'));
     });
 
     expect(mockEnqueueCollectCod).toHaveBeenCalledWith('order-123', 50000);
   });
 
   test('drain is called after successful enqueue', async () => {
-    const { getByText } = renderScreen();
+    const { getByText, getByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Terima Tunai (COD)')).toBeTruthy();
     });
@@ -782,13 +774,8 @@ describe('COD button behavior (outbox wiring)', () => {
       fireEvent.press(getByText('Terima Tunai (COD)'));
     });
 
-    const alertCalls = (Alert.alert as jest.Mock).mock.calls;
-    const alertArgs = alertCalls[0];
-    const buttons = alertArgs[2] as Array<{ text: string; onPress?: () => void }>;
-    const yaButton = buttons.find((b) => b.text === 'Ya, Terima');
-
     await act(async () => {
-      yaButton?.onPress?.();
+      fireEvent.press(getByLabelText('Ya, uang diterima'));
     });
 
     expect(mockDrainPendingActions).toHaveBeenCalled();
@@ -797,7 +784,7 @@ describe('COD button behavior (outbox wiring)', () => {
   test('shows error alert when enqueueCollectCod fails', async () => {
     mockEnqueueCollectCod.mockResolvedValue({ success: false, error: 'Not authenticated' });
 
-    const { getByText } = renderScreen();
+    const { getByText, getByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Terima Tunai (COD)')).toBeTruthy();
     });
@@ -805,39 +792,58 @@ describe('COD button behavior (outbox wiring)', () => {
       fireEvent.press(getByText('Terima Tunai (COD)'));
     });
 
-    const alertCalls = (Alert.alert as jest.Mock).mock.calls;
-    const alertArgs = alertCalls[0];
-    const buttons = alertArgs[2] as Array<{ text: string; onPress?: () => void }>;
-    const yaButton = buttons.find((b) => b.text === 'Ya, Terima');
-
     await act(async () => {
-      yaButton?.onPress?.();
+      fireEvent.press(getByLabelText('Ya, uang diterima'));
     });
 
     expect(Alert.alert).toHaveBeenCalledWith('Gagal', 'Tidak bisa mencatat pembayaran tunai. Coba lagi.');
   });
 
   test('double-tap is prevented by inflight guard', async () => {
-    const { getByText } = renderScreen();
+    // Antre pertama dibuat menggantung, jadi penjaga masih aktif saat lembar
+    // dibuka lagi.
+    let selesaiAntre: (hasil: HasilAntre) => void = () => {};
+    mockEnqueueCollectCod.mockImplementationOnce(
+      () => new Promise<HasilAntre>((resolve) => {
+        selesaiAntre = resolve;
+      }),
+    );
+
+    const { getByText, getByLabelText, queryByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Terima Tunai (COD)')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(getByText('Terima Tunai (COD)'));
+    });
+    await act(async () => {
+      fireEvent.press(getByLabelText('Ya, uang diterima'));
+    });
+    expect(queryByLabelText('Ya, uang diterima')).toBeNull();
+
+    // Tombol masih tampil karena aksinya belum tercatat. Ya kedua diterima
+    // lembar, jadi yang menolak antre kedua hanya penjaga di layar.
+    await act(async () => {
+      fireEvent.press(getByText('Terima Tunai (COD)'));
+    });
+    await act(async () => {
+      fireEvent.press(getByLabelText('Ya, uang diterima'));
+    });
+    expect(queryByLabelText('Ya, uang diterima')).toBeNull();
+    expect(mockEnqueueCollectCod).toHaveBeenCalledTimes(1);
+
+    // Sesudah antre pertama selesai, penjaga dilepas.
+    await act(async () => {
+      selesaiAntre({ success: true, pendingActionId: 'cod-pending-123' });
     });
     await act(async () => {
       fireEvent.press(getByText('Terima Tunai (COD)'));
     });
-
-    const alertCalls = (Alert.alert as jest.Mock).mock.calls;
-    const alertArgs = alertCalls[0];
-    const buttons = alertArgs[2] as Array<{ text: string; onPress?: () => void }>;
-    const yaButton = buttons.find((b) => b.text === 'Ya, Terima');
-
     await act(async () => {
-      yaButton?.onPress?.(); // First call
-      yaButton?.onPress?.(); // Second call - should be blocked
+      fireEvent.press(getByLabelText('Ya, uang diterima'));
     });
-
-    // Only one enqueue call despite two taps
-    expect(mockEnqueueCollectCod).toHaveBeenCalledTimes(1);
+    expect(mockEnqueueCollectCod).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -1036,43 +1042,33 @@ describe('Double-tap prevention', () => {
   });
 
   test('handleCollectCod guard prevents concurrent calls from creating duplicate payments', async () => {
-    const { getByText } = renderScreen();
+    // Antre pertama tidak pernah selesai, jadi penjaga tetap aktif.
+    mockEnqueueCollectCod.mockImplementationOnce(() => new Promise<HasilAntre>(() => {}));
+
+    const { getByText, getByLabelText, queryByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Terima Tunai (COD)')).toBeTruthy();
     });
 
-    // First tap - opens confirmation dialog
+    // Ketukan pertama membuka lembar tanpa dialog, Ya memulai antre.
     await act(async () => {
       fireEvent.press(getByText('Terima Tunai (COD)'));
     });
-
-    expect(Alert.alert).toHaveBeenCalledTimes(1);
-
-    // Get the "Ya, Terima" button handler
-    const alertCalls = (Alert.alert as jest.Mock).mock.calls;
-    const alertArgs = alertCalls[0];
-    const buttons = alertArgs[2] as Array<{ text: string; onPress?: () => void }>;
-    const yaButton = buttons.find((b) => b.text === 'Ya, Terima');
-    expect(yaButton?.onPress).toBeDefined();
-
-    // Clear previous calls
-    mockEnqueueCollectCod.mockClear();
-
-    // Call onPress TWICE synchronously (same event loop tick, no await between)
-    // The first call starts the async enqueue
-    // The second call should be blocked by the inflight guard
-    act(() => {
-      yaButton?.onPress?.(); // First call - starts enqueue
-      yaButton?.onPress?.(); // Second call - should be no-op
+    expect(Alert.alert).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.press(getByLabelText('Ya, uang diterima'));
     });
 
-    // Wait for async operations to complete
-    await waitFor(() => {
-      expect(mockEnqueueCollectCod).toHaveBeenCalled();
+    // Lembar dibuka lagi selagi antre pertama berjalan. Ya kedua diterima
+    // lembar, jadi yang menolak antre kedua hanya penjaga di layar.
+    await act(async () => {
+      fireEvent.press(getByText('Terima Tunai (COD)'));
     });
+    await act(async () => {
+      fireEvent.press(getByLabelText('Ya, uang diterima'));
+    });
+    expect(queryByLabelText('Ya, uang diterima')).toBeNull();
 
-    // Only ONE enqueue should have been initiated despite two onPress calls
-    // If the guard is working, only the first call executes
     expect(mockEnqueueCollectCod).toHaveBeenCalledTimes(1);
   });
 });
@@ -2808,7 +2804,7 @@ describe('bilah bawah detail order', () => {
     expect(bungkusBatal.props.entering).toBeUndefined();
   });
 
-  test('alert COD: judul dan isi yang baru', async () => {
+  test('lembar COD: judul dan isi yang baru', async () => {
     Object.assign(mockOrder, { status: OrderStatus.OUT_FOR_DELIVERY, driverId: 'driver-456' });
     const { getByText } = renderScreen();
     await waitFor(() => {
@@ -2817,11 +2813,11 @@ describe('bilah bawah detail order', () => {
     await act(async () => {
       fireEvent.press(getByText('Terima Tunai (COD)'));
     });
-    expect(Alert.alert).toHaveBeenCalledWith(
-      'Terima Tunai (COD)',
-      expect.stringContaining('Terima tunai '),
-      expect.anything(),
-    );
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(getByText(`Terima tunai ${formatCurrency(50000, 'IDR')}?`)).toBeTruthy();
+    expect(
+      getByText('Hitung dulu uangnya dari customer. Pembayaran tercatat begitu kamu ketuk Ya.'),
+    ).toBeTruthy();
   });
 });
 
@@ -3805,6 +3801,141 @@ describe('lembar konfirmasi Mulai antar', () => {
       'Selesai diantar',
       'Tandai order ini sudah selesai diantar?',
       expect.anything(),
+    );
+  });
+});
+
+// Tests: Terima tunai memakai lembar konfirmasi driver, bukan dialog.
+
+describe('lembar konfirmasi Terima tunai', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockGetCurrentUserId.mockResolvedValue('driver-456');
+    mockHasPendingAction.mockResolvedValue(false);
+    mockEnqueueCollectCod.mockReset();
+    mockEnqueueCollectCod.mockResolvedValue({ success: true, pendingActionId: 'cod-lembar-1' });
+    mockDrainPendingActions.mockReset();
+    mockDrainPendingActions.mockResolvedValue([]);
+    mockUpdateOrderStatus.mockReset();
+    mockGetOrderById.mockReset();
+    mockOrderPrepareUpdate.mockReset();
+    mockOrderPrepareUpdate.mockImplementation(function(
+      this: OrderModel,
+      fn: (r: OrderModel) => void,
+    ) {
+      fn(this);
+      return this;
+    });
+    mockDatabaseBatch.mockReset();
+    mockPayments.length = 0;
+    mockPendingActions.length = 0;
+    paymentsSubscriptionCallback = null;
+    pendingActionsSubscriptionCallback = null;
+    Object.assign(mockOrder, {
+      status: OrderStatus.OUT_FOR_DELIVERY,
+      driverId: 'driver-456',
+      serverVersion: 1,
+      totalCents: 50000,
+      currency: 'IDR',
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test('ketuk Terima Tunai tidak memanggil Alert dan lembar tampil dengan jumlah', async () => {
+    const { getByText, getByLabelText } = renderScreen();
+    await waitFor(() => {
+      expect(getByText('Terima Tunai (COD)')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(getByText('Terima Tunai (COD)'));
+    });
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(getByText(`Terima tunai ${formatCurrency(50000, 'IDR')}?`)).toBeTruthy();
+    expect(getByLabelText('Ya, uang diterima')).toBeTruthy();
+    expect(getByLabelText('Tidak')).toBeTruthy();
+  });
+
+  test('Tidak di lembar tidak memanggil enqueueCollectCod', async () => {
+    const { getByText, getByLabelText } = renderScreen();
+    await waitFor(() => {
+      expect(getByText('Terima Tunai (COD)')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(getByText('Terima Tunai (COD)'));
+    });
+    await act(async () => {
+      fireEvent.press(getByLabelText('Tidak'));
+    });
+
+    expect(mockEnqueueCollectCod).not.toHaveBeenCalled();
+    expect(mockUpdateOrderStatus).not.toHaveBeenCalled();
+  });
+
+  test('dua ketukan Ya hanya satu enqueueCollectCod', async () => {
+    const { getByText, getByLabelText } = renderScreen();
+    await waitFor(() => {
+      expect(getByText('Terima Tunai (COD)')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(getByText('Terima Tunai (COD)'));
+    });
+
+    const tombolYa = getByLabelText('Ya, uang diterima');
+
+    act(() => {
+      fireEvent.press(tombolYa);
+      fireEvent.press(tombolYa);
+    });
+
+    await waitFor(() => {
+      expect(mockEnqueueCollectCod).toHaveBeenCalled();
+    });
+
+    expect(mockEnqueueCollectCod).toHaveBeenCalledTimes(1);
+  });
+
+  test('galat terima tunai ditunda sampai lembar lepas', async () => {
+    // withTiming tidak langsung memanggil pemanggil selesai, jadi lembar masih
+    // buka sampai pemanggilnya dipanggil sendiri.
+    const pemanggilSelesai: Array<(selesai?: boolean) => void> = [];
+    jest
+      .spyOn(reanimated, 'withTiming')
+      .mockImplementation((nilaiAkhir, _konfigurasi, pemanggil) => {
+        if (pemanggil) pemanggilSelesai.push(pemanggil);
+        return nilaiAkhir;
+      });
+    mockEnqueueCollectCod.mockResolvedValue({ success: false, error: 'Not authenticated' });
+
+    const { getByText, getByLabelText } = renderScreen();
+    await waitFor(() => {
+      expect(getByText('Terima Tunai (COD)')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(getByText('Terima Tunai (COD)'));
+    });
+    await act(async () => {
+      fireEvent.press(getByLabelText('Ya, uang diterima'));
+    });
+
+    // Lembar masih buka, jadi galatnya ditahan.
+    expect(Alert.alert).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pemanggilSelesai.forEach((panggil) => panggil(true));
+    });
+
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'Gagal',
+      'Tidak bisa mencatat pembayaran tunai. Coba lagi.'
     );
   });
 });

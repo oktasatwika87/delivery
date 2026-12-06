@@ -274,13 +274,15 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   // Lembar konfirmasi Mulai antar. Isi layar tidak ditahan selama lembar
   // keluar, jadi gerak motor dan motornya kelihatan jalan.
   const [lembarMulai, setLembarMulai] = useState(false);
+  // Lembar konfirmasi Terima tunai.
+  const [lembarTunai, setLembarTunai] = useState(false);
   const inflightCollectRef = useRef(false);
   const inflightStatusRef = useRef(false);
-  // True selama lembar Mulai antar masih buka, jadi galat status ditahan
-  // sampai lembar lepas.
+  // True selama salah satu lembar masih buka, jadi galat ditahan sampai
+  // lembar lepas.
   const lembarMasihBukaRef = useRef(false);
-  // True kalau ada galat status yang menunggu lembar lepas.
-  const galatTertundaRef = useRef(false);
+  // Isi galat yang menunggu lembar lepas, atau null kalau tidak ada.
+  const galatTertundaRef = useRef<string | null>(null);
   const kurangiGerak = useReducedMotion();
 
   // Tahan tombol Batalkan selama kiriman Mulai antar dikirim online, supaya
@@ -539,17 +541,24 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   };
 
   /**
-   * Tampilkan galat status.
+   * Tampilkan galat.
    *
-   * Kalau lembar Mulai antar masih buka, galatnya ditahan supaya tidak
-   * hilang di belakang lembar yang sedang menutup.
+   * Kalau ada lembar yang masih buka, galatnya ditahan supaya tidak hilang
+   * di belakang lembar yang sedang menutup.
    */
-  const tampilkanGalatStatus = () => {
+  const tampilkanGalat = (isi: string) => {
     if (lembarMasihBukaRef.current) {
-      galatTertundaRef.current = true;
+      galatTertundaRef.current = isi;
       return;
     }
-    Alert.alert('Gagal', 'Status gagal dicatat. Coba lagi.');
+    Alert.alert('Gagal', isi);
+  };
+
+  /**
+   * Tampilkan galat status.
+   */
+  const tampilkanGalatStatus = () => {
+    tampilkanGalat('Status gagal dicatat. Coba lagi.');
   };
 
   /**
@@ -615,7 +624,7 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
     if (displayStatus === OrderStatus.PREPARING) {
       // Mulai antar lewat lembar konfirmasi.
       lembarMasihBukaRef.current = true;
-      galatTertundaRef.current = false;
+      galatTertundaRef.current = null;
       setLembarMulai(true);
       return;
     }
@@ -636,51 +645,50 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   };
 
   /**
-   * Terima tunai lewat outbox.
+   * Terima tunai lewat lembar konfirmasi.
+   */
+  const handleCollectCod = () => {
+    // Lembar masih buka, jadi galat yang muncul selama lembar ini ada
+    // ditahan sampai lembar lepas.
+    lembarMasihBukaRef.current = true;
+    galatTertundaRef.current = null;
+    setLembarTunai(true);
+  };
+
+  /**
+   * Catat pembayaran tunai untuk order yang tampil.
+   *
    * Aksinya diantre dulu, lalu dikirim saat ada koneksi.
    */
-  const handleCollectCod = async (orderToCollect: OrderModel) => {
-    const amount = formatCurrency(orderToCollect.totalCents, orderToCollect.currency);
-    Alert.alert(
-      'Terima Tunai (COD)',
-      `Terima tunai ${amount} dari customer?`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Ya, Terima',
-          onPress: async () => {
-            // Penjaga ketukan ganda: dua ketukan tidak boleh membuat dua
-            // pembayaran. Ref dipakai karena nilainya langsung terbaca,
-            // sedangkan nilai `useState` baru berubah di render berikutnya.
-            if (inflightCollectRef.current) return;
-            inflightCollectRef.current = true;
-            try {
-              const result = await enqueueCollectCod(orderToCollect.id, orderToCollect.totalCents);
-              if (!result.success) {
-                console.warn('[OrderDetail] enqueue COD gagal:', result.error);
-                Alert.alert('Gagal', 'Tidak bisa mencatat pembayaran tunai. Coba lagi.');
-                return;
-              }
-              // Tombol COD hilang karena aksinya terlihat lewat pengamatan
-              // pending_actions. Kirim antrean langsung supaya tidak menunggu
-              // sinkron berkala berikutnya.
-              try {
-                await drainPendingActions(database);
-              } catch (err) {
-                // Kalau kirim antrean gagal (offline), aksi tetap tersimpan
-                // 'pending' dan dikirim di kesempatan berikutnya.
-                console.log('[OrderDetail] drain attempt while offline, action queued');
-              }
-            } catch (err) {
-              console.error('[OrderDetail] failed to enqueue COD:', err);
-              Alert.alert('Gagal', 'Tidak bisa mencatat pembayaran tunai. Coba lagi.');
-            } finally {
-              inflightCollectRef.current = false;
-            }
-          },
-        },
-      ],
-    );
+  const jalankanTerimaTunai = async (orderToCollect: OrderModel) => {
+    // Penjaga ketukan ganda: dua ketukan tidak boleh membuat dua
+    // pembayaran. Ref dipakai karena nilainya langsung terbaca,
+    // sedangkan nilai `useState` baru berubah di render berikutnya.
+    if (inflightCollectRef.current) return;
+    inflightCollectRef.current = true;
+    try {
+      const result = await enqueueCollectCod(orderToCollect.id, orderToCollect.totalCents);
+      if (!result.success) {
+        console.warn('[OrderDetail] enqueue COD gagal:', result.error);
+        tampilkanGalat('Tidak bisa mencatat pembayaran tunai. Coba lagi.');
+        return;
+      }
+      // Tombol COD hilang karena aksinya terlihat lewat pengamatan
+      // pending_actions. Kirim antrean langsung supaya tidak menunggu
+      // sinkron berkala berikutnya.
+      try {
+        await drainPendingActions(database);
+      } catch (err) {
+        // Kalau kirim antrean gagal (offline), aksi tetap tersimpan
+        // 'pending' dan dikirim di kesempatan berikutnya.
+        console.log('[OrderDetail] drain attempt while offline, action queued');
+      }
+    } catch (err) {
+      console.error('[OrderDetail] failed to enqueue COD:', err);
+      tampilkanGalat('Tidak bisa mencatat pembayaran tunai. Coba lagi.');
+    } finally {
+      inflightCollectRef.current = false;
+    }
   };
 
   /**
@@ -809,12 +817,22 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   const batalMulaiAntar = () => {
     setLembarMulai(false);
   };
+  // Lembar konfirmasi Terima tunai.
+  const konfirmasiTerimaTunai = () => {
+    setLembarTunai(false);
+    if (!order) return;
+    void jalankanTerimaTunai(order);
+  };
+  const batalTerimaTunai = () => {
+    setLembarTunai(false);
+  };
   // Lembar sudah lepas, jadi galat yang ditahan boleh ditampilkan.
   const selesaiLepasLembar = () => {
     lembarMasihBukaRef.current = false;
-    if (!galatTertundaRef.current) return;
-    galatTertundaRef.current = false;
-    Alert.alert('Gagal', 'Status gagal dicatat. Coba lagi.');
+    const isi = galatTertundaRef.current;
+    if (isi === null) return;
+    galatTertundaRef.current = null;
+    Alert.alert('Gagal', isi);
   };
 
   // Banner COD gagal: ada payment yang gagal dan COD belum tercatat.
@@ -882,7 +900,7 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
               // Selama tombol ditahan, ketukan tidak melakukan apa-apa.
               if (ditahanSelesai) return;
               if (aksiUtama === 'tunai') {
-                handleCollectCod(order);
+                handleCollectCod();
               } else {
                 handleUpdateStatus(order);
               }
@@ -1131,6 +1149,18 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
         confirmLabel="Ya, mulai antar"
         onConfirm={konfirmasiMulaiAntar}
         onCancel={batalMulaiAntar}
+        onSelesaiKeluar={selesaiLepasLembar}
+      />
+
+      <ConfirmSheet
+        visible={lembarTunai}
+        peran="driver"
+        adegan="hitungUang"
+        title={`Terima tunai ${jumlahTunai}?`}
+        message="Hitung dulu uangnya dari customer. Pembayaran tercatat begitu kamu ketuk Ya."
+        confirmLabel="Ya, uang diterima"
+        onConfirm={konfirmasiTerimaTunai}
+        onCancel={batalTerimaTunai}
         onSelesaiKeluar={selesaiLepasLembar}
       />
     </ScreenFrame>
