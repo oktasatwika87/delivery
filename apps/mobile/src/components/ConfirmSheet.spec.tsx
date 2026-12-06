@@ -15,7 +15,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from './Button';
 import { ConfirmSheet } from './ConfirmSheet';
 import { PengendaraJalan } from './PengendaraJalan';
-import { RiderArt } from './RiderArt';
+import { RiderArt, UKURAN_RIDER } from './RiderArt';
+import { SosokDriver } from './SosokDriver';
+import {
+  BATAS_WAKTU_BUKA,
+  JEDA_YA_ADEGAN,
+  KELUAR_BELUM,
+  KELUAR_TIDAK,
+  LAMA_WAKTU_KELUAR,
+  keadaanSosok,
+  type AdeganDriver,
+} from './gerakSosok';
 import { exitEasing, standardEasing } from './motion/presets';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { elevation, themes } from '../theme/tokens';
@@ -1226,6 +1236,287 @@ describe('ConfirmSheet untuk driver', () => {
     jest.useFakeTimers();
     const galat = jest.spyOn(console, 'error').mockImplementation(() => {});
     const pohon = render(lembarDriver());
+    ukur(pohon);
+
+    expect(jest.getTimerCount()).toBeGreaterThan(0);
+
+    pohon.unmount();
+
+    expect(jest.getTimerCount()).toBe(0);
+
+    act(() => {
+      jest.advanceTimersByTime(2000);
+    });
+
+    const peringatan = galat.mock.calls.filter((baris) =>
+      String(baris[0]).includes('not wrapped in act'),
+    );
+    expect(peringatan).toHaveLength(0);
+  });
+});
+
+interface OpsiAdegan {
+  adegan?: AdeganDriver;
+  peran?: 'customer' | 'driver';
+  onConfirm?: () => void;
+  onCancel?: () => void;
+  onMulaiKeluar?: () => void;
+}
+
+/** Lembar konfirmasi dengan adegan driver. */
+function lembarAdegan({
+  adegan = 'hitungUang',
+  peran = 'driver',
+  onConfirm = jest.fn(),
+  onCancel = jest.fn(),
+  onMulaiKeluar = jest.fn(),
+}: OpsiAdegan = {}): React.JSX.Element {
+  return (
+    <ConfirmSheet
+      visible
+      title="Terima pembayaran?"
+      message="Pastikan uangnya sudah kamu terima."
+      confirmLabel="Ya, sudah terima"
+      peran={peran}
+      adegan={adegan}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+      onMulaiKeluar={onMulaiKeluar}
+    />
+  );
+}
+
+describe('ConfirmSheet dengan adegan driver', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  it('customer dengan adegan tidak menggambar sosok driver', () => {
+    const pohon = render(lembarAdegan({ peran: 'customer' }));
+
+    expect(pohon.UNSAFE_queryByType(SosokDriver)).toBeNull();
+
+    const gambar = pohon.UNSAFE_getByType(RiderArt);
+    expect(gambar.props.lengan).toBeUndefined();
+    expect(gambar.props.tutup).toBeUndefined();
+    expect(gambar.props.orang).toBeUndefined();
+  });
+
+  it('driver dengan adegan menggambar sosok driver, bukan PengendaraJalan', () => {
+    const pohon = render(lembarAdegan());
+
+    expect(pohon.UNSAFE_queryByType(SosokDriver)).not.toBeNull();
+    expect(pohon.UNSAFE_queryByType(PengendaraJalan)).toBeNull();
+
+    const gambar = pohon.UNSAFE_getByType(RiderArt);
+    expect(gambar.props.orang).toBeDefined();
+    expect(gambar.props.tutup).toBeDefined();
+  });
+
+  it('adegan hitungUang membuat orangnya turun dari motor', () => {
+    const pohon = render(lembarAdegan({ adegan: 'hitungUang' }));
+    ukur(pohon);
+
+    const keadaan = keadaanSosok('hitungUang', BATAS_WAKTU_BUKA, 0, KELUAR_BELUM);
+    expect(keadaan.orang).toBe(0);
+
+    const gambar = pohon.UNSAFE_getByType(RiderArt);
+    expect(gambar.props.orang?.value).toBe(keadaan.orang);
+  });
+
+  it('adegan hore membuka bagasi', () => {
+    const pohon = render(lembarAdegan({ adegan: 'hore' }));
+    ukur(pohon);
+
+    const keadaan = keadaanSosok('hore', BATAS_WAKTU_BUKA, 0, KELUAR_BELUM);
+    expect(keadaan.tutup).toBe(-75);
+
+    const gambar = pohon.UNSAFE_getByType(RiderArt);
+    expect(gambar.props.tutup?.value).toBe(keadaan.tutup);
+  });
+
+  it('adegan menghitung waktu bukanya dengan jam yang berjalan lurus', () => {
+    const timing = jest.spyOn(reanimated, 'withTiming');
+    const pohon = render(lembarAdegan());
+    ukur(pohon);
+
+    expect(timing).toHaveBeenCalledWith(BATAS_WAKTU_BUKA, {
+      duration: BATAS_WAKTU_BUKA,
+      easing: reanimated.Easing.linear,
+    });
+  });
+
+  it('tanpa adegan, driver biasa tidak menghitung waktu bukanya', () => {
+    const timing = jest.spyOn(reanimated, 'withTiming');
+    const pohon = render(lembarDriver());
+    ukur(pohon);
+
+    expect(timing).not.toHaveBeenCalledWith(BATAS_WAKTU_BUKA, expect.anything());
+  });
+
+  it('tanpa adegan, customer tidak menghitung waktu bukanya', () => {
+    const timing = jest.spyOn(reanimated, 'withTiming');
+    const pohon = render(lembar());
+    ukur(pohon);
+
+    expect(timing).not.toHaveBeenCalledWith(BATAS_WAKTU_BUKA, expect.anything());
+  });
+
+  it('adegan, Ya memanggil onConfirm dan onMulaiKeluar sekali lalu lembar dilepas', () => {
+    const timing = jest.spyOn(reanimated, 'withTiming');
+    const tunda = jest.spyOn(reanimated, 'withDelay');
+    const onConfirm = jest.fn();
+    const onMulaiKeluar = jest.fn();
+    const pohon = render(lembarAdegan({ onConfirm, onMulaiKeluar }));
+    ukur(pohon);
+    timing.mockClear();
+    tunda.mockClear();
+
+    fireEvent.press(pohon.getByLabelText('Ya, sudah terima'));
+
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onMulaiKeluar).toHaveBeenCalledTimes(1);
+    expect(pohon.UNSAFE_queryByType(Modal)).toBeNull();
+
+    // Motornya diam di tempat, jadi tidak jalan ke kanan.
+    expect(timing).not.toHaveBeenCalledWith(348, expect.anything());
+
+    // Lembar turun dan latar pudar, jeda diambil dari adegan.
+    expect(tunda).toHaveBeenCalledWith(
+      JEDA_YA_ADEGAN.hitungUang.lembar,
+      expect.anything(),
+    );
+    expect(tunda).toHaveBeenCalledWith(
+      JEDA_YA_ADEGAN.hitungUang.latar,
+      expect.anything(),
+    );
+  });
+
+  it('adegan, Tidak memanggil onCancel sekali lalu lembar dilepas', () => {
+    const onCancel = jest.fn();
+    const pohon = render(lembarAdegan({ onCancel }));
+    ukur(pohon);
+
+    fireEvent.press(pohon.getByLabelText('Tidak'));
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(pohon.UNSAFE_queryByType(Modal)).toBeNull();
+  });
+
+  it('adegan, Tidak memendekkan garis biru sesuai jalan sosoknya', () => {
+    jest
+      .spyOn(reanimated, 'withTiming')
+      .mockImplementation((nilaiAkhir) => nilaiAkhir);
+    const pohon = render(lembarAdegan());
+    ukur(pohon);
+
+    fireEvent.press(pohon.getByLabelText('Tidak'));
+    pohon.rerender(lembarAdegan());
+
+    const gaya = StyleSheet.flatten(
+      pohon.getByTestId('garis-biru', { includeHiddenElements: true }).props
+        .style,
+    );
+    const keadaan = keadaanSosok(
+      'hitungUang',
+      BATAS_WAKTU_BUKA,
+      LAMA_WAKTU_KELUAR,
+      KELUAR_TIDAK,
+    );
+    expect(gaya.transform[0].translateX).toBeCloseTo(
+      keadaan.geserGaris * UKURAN_RIDER.skala,
+      2,
+    );
+  });
+
+  it('adegan, ketukan kedua setelah pilihan pertama diabaikan', () => {
+    const onConfirm = jest.fn();
+    const onCancel = jest.fn();
+    const pohon = render(lembarAdegan({ onConfirm, onCancel }));
+    ukur(pohon);
+
+    const tombolYa = pohon.getByLabelText('Ya, sudah terima');
+    const tombolTidak = pohon.getByLabelText('Tidak');
+    const latar = pohon.getByTestId('latar-lembar');
+
+    fireEvent.press(tombolYa);
+    fireEvent.press(tombolTidak);
+    fireEvent.press(latar);
+
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('adegan, ketuk latar memanggil onCancel sekali lalu lembar dilepas', () => {
+    const onCancel = jest.fn();
+    const pohon = render(lembarAdegan({ onCancel }));
+    ukur(pohon);
+
+    fireEvent.press(pohon.getByTestId('latar-lembar'));
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(pohon.UNSAFE_queryByType(Modal)).toBeNull();
+  });
+
+  it('adegan, tombol kembali Android memanggil onCancel sekali lalu lembar dilepas', () => {
+    const onCancel = jest.fn();
+    const pohon = render(lembarAdegan({ onCancel }));
+    ukur(pohon);
+
+    fireEvent(pohon.UNSAFE_getByType(Modal), 'requestClose');
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(pohon.UNSAFE_queryByType(Modal)).toBeNull();
+  });
+
+  it('adegan dengan kurangi gerakan melepas lembar langsung dan orangnya tetap duduk', () => {
+    jest.spyOn(reanimated, 'useReducedMotion').mockReturnValue(true);
+    const ulang = jest.spyOn(reanimated, 'withRepeat');
+    const pohon = render(lembarAdegan());
+    ukur(pohon);
+
+    const gambar = pohon.UNSAFE_getByType(RiderArt);
+    expect(gambar.props.orang?.value).toBe(1);
+
+    fireEvent.press(pohon.getByLabelText('Ya, sudah terima'));
+
+    expect(pohon.UNSAFE_queryByType(Modal)).toBeNull();
+    expect(ulang).not.toHaveBeenCalled();
+  });
+
+  it('adegan hore melambai setelah motornya berhenti', () => {
+    jest.useFakeTimers();
+    const ulang = jest.spyOn(reanimated, 'withRepeat');
+    const pohon = render(lembarAdegan({ adegan: 'hore' }));
+    ukur(pohon);
+
+    expect(ulang).not.toHaveBeenCalled();
+
+    act(() => {
+      jest.advanceTimersByTime(700);
+    });
+
+    expect(ulang).toHaveBeenCalled();
+  });
+
+  it('adegan hitungUang tidak melambai', () => {
+    jest.useFakeTimers();
+    const ulang = jest.spyOn(reanimated, 'withRepeat');
+    const pohon = render(lembarAdegan({ adegan: 'hitungUang' }));
+    ukur(pohon);
+
+    act(() => {
+      jest.advanceTimersByTime(2000);
+    });
+
+    expect(ulang).not.toHaveBeenCalled();
+  });
+
+  it('adegan, timer lambaian dibuang saat komponen dilepas', () => {
+    jest.useFakeTimers();
+    const galat = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const pohon = render(lembarAdegan({ adegan: 'hore' }));
     ukur(pohon);
 
     expect(jest.getTimerCount()).toBeGreaterThan(0);

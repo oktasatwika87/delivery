@@ -20,6 +20,7 @@ import Animated, {
   Easing,
   runOnJS,
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
   withDelay,
@@ -32,6 +33,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from './Button';
 import { PengendaraJalan } from './PengendaraJalan';
 import { RiderArt, UKURAN_RIDER } from './RiderArt';
+import { SosokDriver } from './SosokDriver';
+import {
+  BATAS_WAKTU_BUKA,
+  JEDA_YA_ADEGAN,
+  KELUAR_BELUM,
+  KELUAR_TIDAK,
+  KELUAR_YA,
+  LAMA_WAKTU_KELUAR,
+  keadaanAwal,
+  keadaanSosok,
+  type AdeganDriver,
+  type KeadaanSosok,
+} from './gerakSosok';
 import { ANGGUK_RIDER, deretTitik, exitEasing, standardEasing } from './motion/presets';
 import { useLambai } from './motion/useLambai';
 import { useTheme } from '../theme/ThemeProvider';
@@ -133,6 +147,14 @@ export interface ConfirmSheetProps {
    * Bawaannya false, dan hanya berlaku untuk peran driver.
    */
   bukaBagasi?: boolean;
+  /**
+   * Adegan yang sedang terjadi di motor.
+   *
+   * Bawaannya tidak ada, jadi motornya hanya jalan seperti biasa. Kalau ada,
+   * orangnya turun dari motor jadi sosok yang digambar sendiri. Hanya berlaku
+   * untuk peran driver, dan mengabaikan `bukaBagasi`.
+   */
+  adegan?: AdeganDriver;
   /** Dipanggil saat tombol Ya ditekan. */
   onConfirm: () => void;
   /**
@@ -169,6 +191,7 @@ export function ConfirmSheet({
   tone = 'primary',
   peran = 'customer',
   bukaBagasi = false,
+  adegan,
   onConfirm,
   onCancel,
   onMulaiKeluar,
@@ -180,6 +203,9 @@ export function ConfirmSheet({
 
   /** True kalau lembar ini dipakai orang yang jadi driver. */
   const isDriver = peran === 'driver';
+
+  /** Adegan yang sedang terjadi, cuma untuk driver. */
+  const adeganPemain = isDriver ? adegan : undefined;
 
   const latar = useSharedValue(0);
   const naik = useSharedValue(0);
@@ -196,6 +222,29 @@ export function ConfirmSheet({
   const opasitasSosok = useSharedValue(0);
   /** Kemajuan jalan kaki orang, nol di tempat awal dan satu di ujung jalan. */
   const kemajuan = useSharedValue(0);
+  /** Waktu sejak lembar dibuka, dalam milidetik. */
+  const waktuBuka = useSharedValue(0);
+  /** Waktu sejak keluar dimulai, dalam milidetik. */
+  const waktuKeluar = useSharedValue(0);
+  /** Macam keluarnya: belum, ya, atau tidak. */
+  const jenisKeluar = useSharedValue<number>(KELUAR_BELUM);
+
+  /**
+   * Keadaan sosok sekarang.
+   *
+   * Kalau tidak ada adegan, keadaan tetap awal, jadi orangnya tetap duduk di
+   * motor dan tidak ada sosok yang digambar.
+   */
+  const keadaan = useDerivedValue(() => {
+    'worklet';
+    if (adeganPemain === undefined) return keadaanAwal();
+    return keadaanSosok(
+      adeganPemain,
+      waktuBuka.value,
+      waktuKeluar.value,
+      jenisKeluar.value,
+    );
+  });
 
   const [terpasang, setTerpasang] = useState(visible);
   const [lebarLembar, setLebarLembar] = useState(0);
@@ -254,17 +303,23 @@ export function ConfirmSheet({
   const jadwalkanLambai = useCallback(() => {
     bersihkanTimerLambai();
     if (!isDriver || kurangiGerak) return;
+    // Yang melambai cuma adegan hore, adegan lain orangnya ada urusannya.
+    if (adeganPemain !== undefined && adeganPemain !== 'hore') return;
     timerLambai.current = setTimeout(() => {
       timerLambai.current = null;
       setLambaiAktif(true);
     }, JEDA_MULAI_LAMBAI);
-  }, [bersihkanTimerLambai, isDriver, kurangiGerak]);
+  }, [bersihkanTimerLambai, isDriver, kurangiGerak, adeganPemain]);
 
   const lepas = useCallback(() => {
     bersihkanTimerLambai();
+    if (adeganPemain !== undefined) {
+      cancelAnimation(waktuBuka);
+      cancelAnimation(waktuKeluar);
+    }
     setTerpasang(false);
     onSelesaiKeluar?.();
-  }, [onSelesaiKeluar, bersihkanTimerLambai]);
+  }, [onSelesaiKeluar, bersihkanTimerLambai, adeganPemain, waktuBuka, waktuKeluar]);
 
   /**
    * Keluar karena Tidak.
@@ -281,6 +336,37 @@ export function ConfirmSheet({
 
     if (kurangiGerak) {
       lepas();
+      return;
+    }
+
+    if (adeganPemain !== undefined) {
+      // Motornya tidak berbalik dan tidak bergeser. Sosoknya yang jalan ke
+      // kiri, jadi motornya diam di tempat.
+      stopLambai();
+      cancelAnimation(waktuBuka);
+      jenisKeluar.value = KELUAR_TIDAK;
+      waktuKeluar.value = 0;
+      waktuKeluar.value = withTiming(LAMA_WAKTU_KELUAR, {
+        duration: LAMA_WAKTU_KELUAR,
+        easing: Easing.linear,
+      });
+      naik.value = withDelay(
+        JEDA_TIDAK_LEMBAR_DRIVER,
+        withTiming(tinggiLembar, {
+          duration: DURASI_TURUN_LEMBAR_DRIVER,
+          easing: exitEasing,
+        }),
+      );
+      latar.value = withDelay(
+        JEDA_TIDAK_LATAR_DRIVER,
+        withTiming(
+          0,
+          { duration: motion.duration.fadeOut, easing: exitEasing },
+          (habis) => {
+            if (habis) runOnJS(lepas)();
+          },
+        ),
+      );
       return;
     }
 
@@ -351,7 +437,25 @@ export function ConfirmSheet({
         },
       ),
     );
-  }, [arah, geser, latar, naik, tinggiLembar, lepas, kurangiGerak, condong, isDriver, stopLambai, orang, opasitasSosok, kemajuan]);
+  }, [
+    arah,
+    geser,
+    latar,
+    naik,
+    tinggiLembar,
+    lepas,
+    kurangiGerak,
+    condong,
+    isDriver,
+    stopLambai,
+    orang,
+    opasitasSosok,
+    kemajuan,
+    adeganPemain,
+    waktuBuka,
+    waktuKeluar,
+    jenisKeluar,
+  ]);
 
   /**
    * Keluar karena Ya: motor jalan ke kanan sampai keluar dari tepi lembar.
@@ -375,6 +479,37 @@ export function ConfirmSheet({
     // Pemanggil diberi tahu sebelum motor jalan, supaya isinya bisa ditahan
     // selama gerak keluar.
     onMulaiKeluar?.();
+
+    if (adeganPemain !== undefined) {
+      // Motornya diam di tempat, yang gerak orangnya sendiri. Bagasi juga
+      // diabaikan, soalnya adegan yang menentukan motornya.
+      stopLambai();
+      cancelAnimation(waktuBuka);
+      jenisKeluar.value = KELUAR_YA;
+      waktuKeluar.value = 0;
+      waktuKeluar.value = withTiming(LAMA_WAKTU_KELUAR, {
+        duration: LAMA_WAKTU_KELUAR,
+        easing: Easing.linear,
+      });
+      naik.value = withDelay(
+        JEDA_YA_ADEGAN[adeganPemain].lembar,
+        withTiming(tinggiLembar, {
+          duration: motion.duration.exit,
+          easing: exitEasing,
+        }),
+      );
+      latar.value = withDelay(
+        JEDA_YA_ADEGAN[adeganPemain].latar,
+        withTiming(
+          0,
+          { duration: motion.duration.fadeOut, easing: exitEasing },
+          (habis) => {
+            if (habis) runOnJS(lepas)();
+          },
+        ),
+      );
+      return;
+    }
 
     if (isDriver) {
       stopLambai();
@@ -444,7 +579,25 @@ export function ConfirmSheet({
         },
       ),
     );
-  }, [geser, latar, naik, lebarLembar, tinggiLembar, lepas, kurangiGerak, onMulaiKeluar, condong, isDriver, bukaBagasi, stopLambai, tutup]);
+  }, [
+    geser,
+    latar,
+    naik,
+    lebarLembar,
+    tinggiLembar,
+    lepas,
+    kurangiGerak,
+    onMulaiKeluar,
+    condong,
+    isDriver,
+    bukaBagasi,
+    stopLambai,
+    tutup,
+    adeganPemain,
+    waktuBuka,
+    waktuKeluar,
+    jenisKeluar,
+  ]);
 
   /**
    * Membuka lembar: latar pudar masuk, lembar naik, motor menghadap kanan lalu
@@ -459,6 +612,15 @@ export function ConfirmSheet({
       // Gerak khusus driver dikembalikan ke awal, supaya lembar yang dibuka
       // lagi di tengah gerak keluar tampil utuh.
       resetGerakDriver();
+    }
+
+    if (adeganPemain !== undefined) {
+      // Waktu adegan dihitung dari nol, jadi gerak adegan mulai dari awal.
+      cancelAnimation(waktuBuka);
+      cancelAnimation(waktuKeluar);
+      waktuBuka.value = 0;
+      waktuKeluar.value = 0;
+      jenisKeluar.value = KELUAR_BELUM;
     }
 
     if (kurangiGerak) {
@@ -494,11 +656,34 @@ export function ConfirmSheet({
       deretTitik(ANGGUK_RIDER, motion.duration.angguk, standardEasing),
     );
 
+    if (adeganPemain !== undefined) {
+      // Jam buka berjalan lurus, jadi keadaan adegan bisa dibaca dari waktu
+      // yang sudah lewat.
+      waktuBuka.value = withTiming(BATAS_WAKTU_BUKA, {
+        duration: BATAS_WAKTU_BUKA,
+        easing: Easing.linear,
+      });
+    }
+
     if (isDriver) {
       // Orangnya melambai setelah motornya berhenti.
       jadwalkanLambai();
     }
-  }, [arah, geser, latar, naik, kurangiGerak, condong, isDriver, resetGerakDriver, jadwalkanLambai]);
+  }, [
+    arah,
+    geser,
+    latar,
+    naik,
+    kurangiGerak,
+    condong,
+    isDriver,
+    resetGerakDriver,
+    jadwalkanLambai,
+    adeganPemain,
+    waktuBuka,
+    waktuKeluar,
+    jenisKeluar,
+  ]);
 
   const pilihYa = useCallback(() => {
     if (sudahPilih.current || sedangKeluar.current) return;
@@ -568,12 +753,31 @@ export function ConfirmSheet({
 
       bukaLembar();
     },
-    [arah, geser, latar, naik, opasitasLembar, bukaLembar, kurangiGerak, isDriver, resetGerakDriver],
+    [
+      arah,
+      geser,
+      latar,
+      naik,
+      opasitasLembar,
+      bukaLembar,
+      kurangiGerak,
+      isDriver,
+      resetGerakDriver,
+    ],
   );
 
   // Timer lambaian dibuang waktu komponen dilepas, supaya tidak ada state
   // baru sesudah lembar hilang.
   useEffect(() => bersihkanTimerLambai, [bersihkanTimerLambai]);
+
+  // Hitungan waktu adegan dibuang waktu komponen dilepas.
+  useEffect(() => {
+    return () => {
+      if (adeganPemain === undefined) return;
+      cancelAnimation(waktuBuka);
+      cancelAnimation(waktuKeluar);
+    };
+  }, [adeganPemain, waktuBuka, waktuKeluar]);
 
   const gayaLatar = useAnimatedStyle(() => ({ opacity: latar.value }));
   const gayaLembar = useAnimatedStyle(() => ({
@@ -581,12 +785,15 @@ export function ConfirmSheet({
     opacity: opasitasLembar.value,
   }));
   // Garis biru digeser bersama motornya, jadi panjangnya tetap. Untuk driver,
-  // ujungnya ikut memendek mengikuti orang yang jalan kaki.
+  // ujungnya ikut memendek mengikuti orang yang jalan kaki. Kalau ada adegan,
+  // ujungnya ikut geser mengikuti jalan sosoknya.
   const gayaGarisBiru = useAnimatedStyle(() => ({
     transform: [
       {
         translateX: isDriver
-          ? geser.value + kemajuan.value * JARAK_SOSOK
+          ? adeganPemain !== undefined
+            ? geser.value + keadaan.value.geserGaris * UKURAN_RIDER.skala
+            : geser.value + kemajuan.value * JARAK_SOSOK
           : geser.value,
       },
     ],
@@ -667,16 +874,27 @@ export function ConfirmSheet({
             />
             <View style={styles.gambar}>
               {isDriver ? (
-                <GambarDriver
-                  geser={geser}
-                  arah={arah}
-                  condong={condong}
-                  tutup={tutup}
-                  orang={orang}
-                  opasitasSosok={opasitasSosok}
-                  kemajuan={kemajuan}
-                  lambaiAktif={lambaiAktif}
-                />
+                adeganPemain !== undefined ? (
+                  <GambarSosok
+                    geser={geser}
+                    arah={arah}
+                    condong={condong}
+                    keadaan={keadaan}
+                    adegan={adeganPemain}
+                    lambaiAktif={lambaiAktif}
+                  />
+                ) : (
+                  <GambarDriver
+                    geser={geser}
+                    arah={arah}
+                    condong={condong}
+                    tutup={tutup}
+                    orang={orang}
+                    opasitasSosok={opasitasSosok}
+                    kemajuan={kemajuan}
+                    lambaiAktif={lambaiAktif}
+                  />
+                )
               ) : (
                 <RiderArt geser={geser} arah={arah} condong={condong} />
               )}
@@ -756,6 +974,53 @@ function GambarDriver({
           jarak={JARAK_SOSOK}
           opasitas={opasitasSosok}
         />
+      </View>
+    </>
+  );
+}
+
+interface GambarSosokProps {
+  geser: SharedValue<number>;
+  arah: SharedValue<number>;
+  condong: SharedValue<number>;
+  keadaan: SharedValue<KeadaanSosok>;
+  adegan: AdeganDriver;
+  lambaiAktif: boolean;
+}
+
+/**
+ * Gambar motor untuk driver dengan adegan.
+ *
+ * Orangnya melambai kalau adegannya hore, lalu turun dari motor jadi sosok
+ * yang digambar sendiri.
+ */
+function GambarSosok({
+  geser,
+  arah,
+  condong,
+  keadaan,
+  adegan,
+  lambaiAktif,
+}: GambarSosokProps): React.JSX.Element {
+  const { lengan, tangan, badan } = useLambai(lambaiAktif, 1);
+  const tutup = useDerivedValue(() => keadaan.value.tutup);
+  const orang = useDerivedValue(() => keadaan.value.orang);
+
+  return (
+    <>
+      <RiderArt
+        geser={geser}
+        arah={arah}
+        condong={condong}
+        lengan={lengan}
+        tangan={tangan}
+        badan={badan}
+        tutup={tutup}
+        orang={orang}
+        lenganDiDepan
+      />
+      <View style={styles.sosok}>
+        <SosokDriver keadaan={keadaan} adegan={adegan} />
       </View>
     </>
   );
