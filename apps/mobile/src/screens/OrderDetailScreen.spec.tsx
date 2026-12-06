@@ -482,26 +482,23 @@ describe('cancel button behavior (outbox wiring)', () => {
     alertSpy.mockRestore();
   });
 
-  test('shows confirmation alert with correct text', async () => {
-    const { getByText } = renderScreen();
+  test('shows confirmation sheet with correct text', async () => {
+    const { getByText, getByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Batalkan Order')).toBeTruthy();
     });
     await act(async () => {
       fireEvent.press(getByText('Batalkan Order'));
     });
-    expect(Alert.alert).toHaveBeenCalledWith(
-      'Batalkan Order',
-      'Apakah Anda yakin ingin membatalkan order ini?',
-      expect.arrayContaining([
-        expect.objectContaining({ text: 'Tidak' }),
-        expect.objectContaining({ text: 'Ya, Batalkan' }),
-      ])
-    );
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(getByText('Batalkan order?')).toBeTruthy();
+    expect(getByText('Order ini dilepas dan bisa diambil driver lain.')).toBeTruthy();
+    expect(getByLabelText('Ya, batalkan')).toBeTruthy();
+    expect(getByLabelText('Tidak')).toBeTruthy();
   });
 
   test('pressing Ya calls enqueueCancel with order id and serverVersion', async () => {
-    const { getByText } = renderScreen();
+    const { getByText, getByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Batalkan Order')).toBeTruthy();
     });
@@ -509,21 +506,15 @@ describe('cancel button behavior (outbox wiring)', () => {
       fireEvent.press(getByText('Batalkan Order'));
     });
 
-    // Get the "Ya, Batalkan" button handler
-    const alertCalls = (Alert.alert as jest.Mock).mock.calls;
-    const alertArgs = alertCalls[0];
-    const buttons = alertArgs[2] as Array<{ text: string; onPress?: () => void }>;
-    const yaButton = buttons.find((b) => b.text === 'Ya, Batalkan');
-
     await act(async () => {
-      yaButton?.onPress?.();
+      fireEvent.press(getByLabelText('Ya, batalkan'));
     });
 
     expect(mockEnqueueCancel).toHaveBeenCalledWith('order-123', 1);
   });
 
   test('drain is called after successful enqueue', async () => {
-    const { getByText } = renderScreen();
+    const { getByText, getByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Batalkan Order')).toBeTruthy();
     });
@@ -531,13 +522,8 @@ describe('cancel button behavior (outbox wiring)', () => {
       fireEvent.press(getByText('Batalkan Order'));
     });
 
-    const alertCalls = (Alert.alert as jest.Mock).mock.calls;
-    const alertArgs = alertCalls[0];
-    const buttons = alertArgs[2] as Array<{ text: string; onPress?: () => void }>;
-    const yaButton = buttons.find((b) => b.text === 'Ya, Batalkan');
-
     await act(async () => {
-      yaButton?.onPress?.();
+      fireEvent.press(getByLabelText('Ya, batalkan'));
     });
 
     // Drain should be called (dynamic import was resolved)
@@ -545,7 +531,7 @@ describe('cancel button behavior (outbox wiring)', () => {
   });
 
   test('button disappears after a successful cancel enqueue (prevents duplicate taps queueing 2+ cancels)', async () => {
-    const { getByText, queryByText } = renderScreen();
+    const { getByText, getByLabelText, queryByText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Batalkan Order')).toBeTruthy();
     });
@@ -553,13 +539,8 @@ describe('cancel button behavior (outbox wiring)', () => {
       fireEvent.press(getByText('Batalkan Order'));
     });
 
-    const alertCalls = (Alert.alert as jest.Mock).mock.calls;
-    const alertArgs = alertCalls[0];
-    const buttons = alertArgs[2] as Array<{ text: string; onPress?: () => void }>;
-    const yaButton = buttons.find((b) => b.text === 'Ya, Batalkan');
-
     await act(async () => {
-      yaButton?.onPress?.();
+      fireEvent.press(getByLabelText('Ya, batalkan'));
     });
 
     // order.status is unchanged by the outbox path (no local optimistic write
@@ -579,7 +560,7 @@ describe('cancel button behavior (outbox wiring)', () => {
   test('enqueueCancel gagal: banner "Menunggu sinkronisasi" tidak tampil', async () => {
     mockEnqueueCancel.mockResolvedValueOnce({ success: false, error: 'Tidak bisa membatalkan order.' });
 
-    const { getByText, queryByText } = renderScreen();
+    const { getByText, getByLabelText, queryByText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Batalkan Order')).toBeTruthy();
     });
@@ -587,13 +568,8 @@ describe('cancel button behavior (outbox wiring)', () => {
       fireEvent.press(getByText('Batalkan Order'));
     });
 
-    const alertCalls = (Alert.alert as jest.Mock).mock.calls;
-    const alertArgs = alertCalls[0];
-    const buttons = alertArgs[2] as Array<{ text: string; onPress?: () => void }>;
-    const yaButton = buttons.find((b) => b.text === 'Ya, Batalkan');
-
     await act(async () => {
-      yaButton?.onPress?.();
+      fireEvent.press(getByLabelText('Ya, batalkan'));
     });
 
     // Observe TIDAK fire (gagal), hasPending tetap false, banner tidak tampil
@@ -604,7 +580,7 @@ describe('cancel button behavior (outbox wiring)', () => {
   test('shows error alert when enqueueCancel fails', async () => {
     mockEnqueueCancel.mockResolvedValue({ success: false, error: 'Not authenticated' });
 
-    const { getByText } = renderScreen();
+    const { getByText, getByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Batalkan Order')).toBeTruthy();
     });
@@ -612,13 +588,8 @@ describe('cancel button behavior (outbox wiring)', () => {
       fireEvent.press(getByText('Batalkan Order'));
     });
 
-    const alertCalls = (Alert.alert as jest.Mock).mock.calls;
-    const alertArgs = alertCalls[0];
-    const buttons = alertArgs[2] as Array<{ text: string; onPress?: () => void }>;
-    const yaButton = buttons.find((b) => b.text === 'Ya, Batalkan');
-
     await act(async () => {
-      yaButton?.onPress?.();
+      fireEvent.press(getByLabelText('Ya, batalkan'));
     });
 
     // Should show error alert
@@ -626,7 +597,7 @@ describe('cancel button behavior (outbox wiring)', () => {
   });
 
   test('pressing Tidak does NOT call enqueueCancel', async () => {
-    const { getByText } = renderScreen();
+    const { getByText, getByLabelText } = renderScreen();
     await waitFor(() => {
       expect(getByText('Batalkan Order')).toBeTruthy();
     });
@@ -634,13 +605,8 @@ describe('cancel button behavior (outbox wiring)', () => {
       fireEvent.press(getByText('Batalkan Order'));
     });
 
-    const alertCalls = (Alert.alert as jest.Mock).mock.calls;
-    const alertArgs = alertCalls[0];
-    const buttons = alertArgs[2] as Array<{ text: string; onPress?: () => void }>;
-    const tidakButton = buttons.find((b) => b.text === 'Tidak');
-
     await act(async () => {
-      tidakButton?.onPress?.();
+      fireEvent.press(getByLabelText('Tidak'));
     });
 
     expect(mockEnqueueCancel).not.toHaveBeenCalled();
@@ -2872,7 +2838,7 @@ describe('tahan tombol batal saat mulai antar dikirim online', () => {
 
   test('mulai antar antre: ketukan Batalkan diabaikan', async () => {
     Object.assign(mockOrder, { status: OrderStatus.PREPARING, driverId: 'driver-456' });
-    const { getByText } = await renderSiap();
+    const { getByText, queryByText, queryByLabelText } = await renderSiap();
 
     await act(async () => {
       pendingActionsSubscriptionCallback?.([aksiMulaiAntarBaru()]);
@@ -2882,10 +2848,9 @@ describe('tahan tombol batal saat mulai antar dikirim online', () => {
       fireEvent.press(getByText('Batalkan Order'));
     });
 
-    const panggilanBatal = (Alert.alert as jest.Mock).mock.calls.filter(
-      (call) => call[0] === 'Batalkan Order',
-    );
-    expect(panggilanBatal).toHaveLength(0);
+    // Lembar pembatalan tidak boleh muncul.
+    expect(queryByText('Batalkan order?')).toBeNull();
+    expect(queryByLabelText('Ya, batalkan')).toBeNull();
   });
 
   test('mulai antar antre 2 detik: Batalkan Order masih tampil', async () => {
@@ -3936,6 +3901,132 @@ describe('lembar konfirmasi Terima tunai', () => {
     expect(Alert.alert).toHaveBeenCalledWith(
       'Gagal',
       'Tidak bisa mencatat pembayaran tunai. Coba lagi.'
+    );
+  });
+});
+
+// Tests: Batalkan order memakai lembar konfirmasi driver, bukan dialog.
+
+describe('lembar konfirmasi Batalkan order', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockGetCurrentUserId.mockResolvedValue('driver-456');
+    mockHasPendingAction.mockResolvedValue(false);
+    mockEnqueueCancel.mockReset();
+    mockEnqueueCancel.mockResolvedValue({ success: true, pendingActionId: 'batal-lembar-1' });
+    mockDrainPendingActions.mockReset();
+    mockDrainPendingActions.mockResolvedValue([]);
+    mockGetOrderById.mockReset();
+    mockOrderPrepareUpdate.mockReset();
+    mockOrderPrepareUpdate.mockImplementation(function(
+      this: OrderModel,
+      fn: (r: OrderModel) => void,
+    ) {
+      fn(this);
+      return this;
+    });
+    mockDatabaseBatch.mockReset();
+    mockPayments.length = 0;
+    mockPendingActions.length = 0;
+    paymentsSubscriptionCallback = null;
+    pendingActionsSubscriptionCallback = null;
+    Object.assign(mockOrder, {
+      status: OrderStatus.ASSIGNED,
+      driverId: 'driver-456',
+      serverVersion: 1,
+      totalCents: 50000,
+      currency: 'IDR',
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test('ketuk Batalkan Order membuka lembar tanpa Alert', async () => {
+    const { getByText, getByLabelText } = renderScreen();
+    await waitFor(() => {
+      expect(getByText('Batalkan Order')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(getByText('Batalkan Order'));
+    });
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(getByText('Batalkan order?')).toBeTruthy();
+    expect(getByLabelText('Ya, batalkan')).toBeTruthy();
+    expect(getByLabelText('Tidak')).toBeTruthy();
+  });
+
+  test('tombol Ya memakai nada danger', async () => {
+    const { getByText, UNSAFE_getAllByType } = renderScreen();
+    await waitFor(() => {
+      expect(getByText('Batalkan Order')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(getByText('Batalkan Order'));
+    });
+
+    const tombolYa = UNSAFE_getAllByType(Button).find(
+      (tombol) => tombol.props.title === 'Ya, batalkan'
+    );
+    expect(tombolYa).toBeTruthy();
+    expect(tombolYa?.props.variant).toBe('dangerFill');
+  });
+
+  test('Tidak di lembar tidak memanggil enqueueCancel', async () => {
+    const { getByText, getByLabelText } = renderScreen();
+    await waitFor(() => {
+      expect(getByText('Batalkan Order')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(getByText('Batalkan Order'));
+    });
+    await act(async () => {
+      fireEvent.press(getByLabelText('Tidak'));
+    });
+
+    expect(mockEnqueueCancel).not.toHaveBeenCalled();
+  });
+
+  test('galat batal ditunda sampai lembar lepas', async () => {
+    // withTiming tidak langsung memanggil pemanggil selesai, jadi lembar masih
+    // buka sampai pemanggilnya dipanggil sendiri.
+    const pemanggilSelesai: Array<(selesai?: boolean) => void> = [];
+    jest
+      .spyOn(reanimated, 'withTiming')
+      .mockImplementation((nilaiAkhir, _konfigurasi, pemanggil) => {
+        if (pemanggil) pemanggilSelesai.push(pemanggil);
+        return nilaiAkhir;
+      });
+    mockEnqueueCancel.mockResolvedValue({ success: false, error: 'Not authenticated' });
+
+    const { getByText, getByLabelText } = renderScreen();
+    await waitFor(() => {
+      expect(getByText('Batalkan Order')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(getByText('Batalkan Order'));
+    });
+    await act(async () => {
+      fireEvent.press(getByLabelText('Ya, batalkan'));
+    });
+
+    // Lembar masih buka, jadi galatnya ditahan.
+    expect(Alert.alert).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pemanggilSelesai.forEach((panggil) => panggil(true));
+    });
+
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'Gagal',
+      'Tidak bisa membatalkan order. Coba lagi.'
     );
   });
 });

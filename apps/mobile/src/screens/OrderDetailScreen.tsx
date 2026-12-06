@@ -276,6 +276,8 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   const [lembarMulai, setLembarMulai] = useState(false);
   // Lembar konfirmasi Terima tunai.
   const [lembarTunai, setLembarTunai] = useState(false);
+  // Lembar konfirmasi Batalkan order.
+  const [lembarBatal, setLembarBatal] = useState(false);
   const inflightCollectRef = useRef(false);
   const inflightStatusRef = useRef(false);
   // True selama salah satu lembar masih buka, jadi galat ditahan sampai
@@ -692,43 +694,42 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   };
 
   /**
-   * Batalkan order lewat outbox.
+   * Batalkan order lewat lembar konfirmasi.
+   */
+  const handleCancelOrder = () => {
+    // Lembar masih buka, jadi galat yang muncul selama lembar ini ada
+    // ditahan sampai lembar lepas.
+    lembarMasihBukaRef.current = true;
+    galatTertundaRef.current = null;
+    setLembarBatal(true);
+  };
+
+  /**
+   * Catat pembatalan order yang tampil.
+   *
    * Aksinya diantre dulu, lalu dikirim saat ada koneksi.
    */
-  const handleCancelOrder = async (orderToCancel: OrderModel) => {
-    Alert.alert(
-      'Batalkan Order',
-      'Apakah Anda yakin ingin membatalkan order ini?',
-      [
-        { text: 'Tidak', style: 'cancel' },
-        {
-          text: 'Ya, Batalkan',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              const result = await enqueueCancel(orderToCancel.id, orderToCancel.serverVersion);
-              if (!result.success) {
-                console.warn('[OrderDetail] enqueue pembatalan gagal:', result.error);
-                Alert.alert('Gagal', 'Tidak bisa membatalkan order. Coba lagi.');
-                return;
-              }
-              // Kirim antrean langsung supaya tidak menunggu sinkron berkala
-              // berikutnya.
-              try {
-                await drainPendingActions(database);
-              } catch (err) {
-                // Kalau kirim antrean gagal (offline), aksi tetap tersimpan
-                // 'pending' dan dikirim di kesempatan berikutnya.
-                console.log('[OrderDetail] drain attempt while offline, action queued');
-              }
-            } catch (err) {
-              console.error('[OrderDetail] failed to enqueue cancel:', err);
-              Alert.alert('Gagal', 'Tidak bisa membatalkan order. Coba lagi.');
-            }
-          },
-        },
-      ],
-    );
+  const jalankanBatal = async (orderToCancel: OrderModel) => {
+    try {
+      const result = await enqueueCancel(orderToCancel.id, orderToCancel.serverVersion);
+      if (!result.success) {
+        console.warn('[OrderDetail] enqueue pembatalan gagal:', result.error);
+        tampilkanGalat('Tidak bisa membatalkan order. Coba lagi.');
+        return;
+      }
+      // Kirim antrean langsung supaya tidak menunggu sinkron berkala
+      // berikutnya.
+      try {
+        await drainPendingActions(database);
+      } catch (err) {
+        // Kalau kirim antrean gagal (offline), aksi tetap tersimpan
+        // 'pending' dan dikirim di kesempatan berikutnya.
+        console.log('[OrderDetail] drain attempt while offline, action queued');
+      }
+    } catch (err) {
+      console.error('[OrderDetail] failed to enqueue cancel:', err);
+      tampilkanGalat('Tidak bisa membatalkan order. Coba lagi.');
+    }
   };
 
   const kepala = (
@@ -826,6 +827,15 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   const batalTerimaTunai = () => {
     setLembarTunai(false);
   };
+  // Lembar konfirmasi Batalkan order.
+  const konfirmasiBatalkan = () => {
+    setLembarBatal(false);
+    if (!order) return;
+    void jalankanBatal(order);
+  };
+  const batalBatalkan = () => {
+    setLembarBatal(false);
+  };
   // Lembar sudah lepas, jadi galat yang ditahan boleh ditampilkan.
   const selesaiLepasLembar = () => {
     lembarMasihBukaRef.current = false;
@@ -921,7 +931,7 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
             onPress={() => {
               // Selama ditahan, ketukan diabaikan.
               if (!canDriverCancel(order)) return;
-              handleCancelOrder(order);
+              handleCancelOrder();
             }}
           />
         </Animated.View>
@@ -1161,6 +1171,19 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
         confirmLabel="Ya, uang diterima"
         onConfirm={konfirmasiTerimaTunai}
         onCancel={batalTerimaTunai}
+        onSelesaiKeluar={selesaiLepasLembar}
+      />
+
+      <ConfirmSheet
+        visible={lembarBatal}
+        peran="driver"
+        adegan="kesal"
+        tone="danger"
+        title="Batalkan order?"
+        message="Order ini dilepas dan bisa diambil driver lain."
+        confirmLabel="Ya, batalkan"
+        onConfirm={konfirmasiBatalkan}
+        onCancel={batalBatalkan}
         onSelesaiKeluar={selesaiLepasLembar}
       />
     </ScreenFrame>
