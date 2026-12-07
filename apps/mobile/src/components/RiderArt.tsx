@@ -204,6 +204,14 @@ export interface RiderArtProps {
    * menempel di badan orang.
    */
   badan?: SharedValue<number>;
+  /**
+   * Jarak tempuh roda dalam dp, untuk memutar jari-jari roda.
+   *
+   * Kalau diberi, jari-jari roda berputar dari jarak ini, bukan dari
+   * `geser`. Jadi gambar yang digeser dari luar tidak ikut membuat roda
+   * berputar, dan putaran roda tetap jalan saat gambarnya dipegang.
+   */
+  jarakRoda?: SharedValue<number>;
   /** Kemiringan seluruh gambar dalam derajat, positif condong ke depan. */
   condong?: SharedValue<number>;
   /**
@@ -614,17 +622,33 @@ interface JariRodaProps {
   ukuran: UkuranRider;
   geser: SharedValue<number>;
   arah: SharedValue<number>;
+  jarakRoda?: SharedValue<number>;
   warna: string;
 }
 
-/** Satu jari-jari roda, berputar mengikuti pergeseran gambar. */
-function JariRoda({ roda, ukuran, geser, arah, warna }: JariRodaProps): React.JSX.Element {
+/**
+ * Satu jari-jari roda, berputar mengikuti jarak tempuh roda.
+ *
+ * Kalau jarak tempuh roda sendiri diberikan, putaran diambil dari sana,
+ * jadi pergeseran gambar tidak ikut memutar roda.
+ */
+function JariRoda({
+  roda,
+  ukuran,
+  geser,
+  arah,
+  jarakRoda,
+  warna,
+}: JariRodaProps): React.JSX.Element {
   const skala = ukuran.skala;
   const jariJari = ukuran.jariJariRoda;
 
-  const gaya = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${sudutRoda(geser.value, arah.value, jariJari)}deg` }],
-  }));
+  const gaya = useAnimatedStyle(() => {
+    const jarak = jarakRoda ? jarakRoda.value : geser.value;
+    return {
+      transform: [{ rotate: `${sudutRoda(jarak, arah.value, jariJari)}deg` }],
+    };
+  });
 
   return (
     <Animated.View
@@ -658,11 +682,18 @@ interface LayerRodaProps {
   ukuran: UkuranRider;
   geser: SharedValue<number>;
   arah: SharedValue<number>;
+  jarakRoda?: SharedValue<number>;
   warna: string;
 }
 
 /** Lapisan roda dan jari-jari rodanya. */
-function LayerRoda({ ukuran, geser, arah, warna }: LayerRodaProps): React.JSX.Element {
+function LayerRoda({
+  ukuran,
+  geser,
+  arah,
+  jarakRoda,
+  warna,
+}: LayerRodaProps): React.JSX.Element {
   return (
     <View
       testID="lapisan-roda"
@@ -688,6 +719,7 @@ function LayerRoda({ ukuran, geser, arah, warna }: LayerRodaProps): React.JSX.El
           ukuran={ukuran}
           geser={geser}
           arah={arah}
+          jarakRoda={jarakRoda}
           warna={warna}
         />
       ))}
@@ -702,6 +734,7 @@ export function RiderArt({
   lengan,
   tangan,
   badan,
+  jarakRoda,
   condong,
   tutup,
   orang,
@@ -779,6 +812,7 @@ export function RiderArt({
         ukuran={ukuran}
         geser={nilaiGeser}
         arah={nilaiArah}
+        jarakRoda={jarakRoda}
         warna={colors.textMuted}
       />
     </Animated.View>

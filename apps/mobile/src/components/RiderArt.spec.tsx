@@ -162,6 +162,22 @@ function GambarOrang({ orangAwal = 0.4 }: { orangAwal?: number }): React.JSX.Ele
   return <RiderArt orang={orang} />;
 }
 
+/** Gambar dengan jarak tempuh roda yang terpisah dari pergeseran gambar. */
+function GambarJarakRoda({
+  geserAwal = 0,
+  arahAwal = 1,
+  jarakAwal = 0,
+}: {
+  geserAwal?: number;
+  arahAwal?: number;
+  jarakAwal?: number;
+}): React.JSX.Element {
+  const geser = useSharedValue(geserAwal);
+  const arah = useSharedValue(arahAwal);
+  const jarakRoda = useSharedValue(jarakAwal);
+  return <RiderArt geser={geser} arah={arah} jarakRoda={jarakRoda} />;
+}
+
 /** Gaya gambar motor yang sedang dirender. */
 function gayaGambar(pohon: ReturnType<typeof render>) {
   return StyleSheet.flatten(
@@ -561,5 +577,49 @@ describe('RiderArt', () => {
       pohon.getByTestId('lapisan-badan', { includeHiddenElements: true }).props.style,
     );
     expect(badan.opacity).toBeUndefined();
+  });
+});
+
+describe('roda motor bisa muter tanpa gambarnya ikut geser', () => {
+  it('roda berputar dari jarak tempuh sendiri tanpa menggeser gambar', () => {
+    const pohon = render(<GambarJarakRoda jarakAwal={50} />);
+
+    const wadah = wadahJari(pohon);
+    expect(wadah).toHaveLength(2);
+
+    const gaya = StyleSheet.flatten(wadah[0].props.style);
+    expect(gaya.transform).toEqual([
+      { rotate: `${sudutRoda(50, 1, UKURAN_RIDER.jariJariRoda)}deg` },
+    ]);
+
+    expect(gayaGambar(pohon).transform).toEqual([
+      { translateX: 0 },
+      { scaleX: 1 },
+    ]);
+  });
+
+  it('roda ikut jarak tempuh sendiri saat gambar digeser', () => {
+    const pohon = render(<GambarJarakRoda geserAwal={30} jarakAwal={50} />);
+
+    const wadah = wadahJari(pohon);
+    const gaya = StyleSheet.flatten(wadah[0].props.style);
+    expect(gaya.transform).toEqual([
+      { rotate: `${sudutRoda(50, 1, UKURAN_RIDER.jariJariRoda)}deg` },
+    ]);
+
+    expect(gayaGambar(pohon).transform).toEqual([
+      { translateX: 30 },
+      { scaleX: 1 },
+    ]);
+  });
+
+  it('tanpa jarak tempuh roda, roda tetap ikut pergeseran gambar', () => {
+    const pohon = render(<Gambar geserAwal={30} />);
+
+    const wadah = wadahJari(pohon);
+    const gaya = StyleSheet.flatten(wadah[0].props.style);
+    expect(gaya.transform).toEqual([
+      { rotate: `${sudutRoda(30, 1, UKURAN_RIDER.jariJariRoda)}deg` },
+    ]);
   });
 });
