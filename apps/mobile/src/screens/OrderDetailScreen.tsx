@@ -278,6 +278,8 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   const [lembarTunai, setLembarTunai] = useState(false);
   // Lembar konfirmasi Batalkan order.
   const [lembarBatal, setLembarBatal] = useState(false);
+  // Lembar konfirmasi Selesai diantar.
+  const [lembarSelesai, setLembarSelesai] = useState(false);
   const inflightCollectRef = useRef(false);
   const inflightStatusRef = useRef(false);
   // True selama salah satu lembar masih buka, jadi galat ditahan sampai
@@ -285,6 +287,8 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   const lembarMasihBukaRef = useRef(false);
   // Isi galat yang menunggu lembar lepas, atau null kalau tidak ada.
   const galatTertundaRef = useRef<string | null>(null);
+  // True kalau aksi Selesai diantar sudah sukses tapi lembar masih keluar.
+  const berhasilTertundaRef = useRef(false);
   const kurangiGerak = useReducedMotion();
 
   // Tahan tombol Batalkan selama kiriman Mulai antar dikirim online, supaya
@@ -566,7 +570,7 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   /**
    * Jalankan aksi update status untuk order yang tampil.
    *
-   * Dipakai oleh dialog Selesai diantar dan lembar Mulai antar, supaya
+   * Dipakai oleh lembar Selesai diantar dan lembar Mulai antar, supaya
    * logikanya tidak dobel.
    */
   const jalankanUpdateStatus = async (orderToUpdate: OrderModel, target: TargetStatus) => {
@@ -594,6 +598,10 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
       if (selesaiDiantar) {
         if (kurangiGerak) {
           navigation.replace('OrderDone', { orderId: orderToUpdate.id });
+        } else if (lembarMasihBukaRef.current) {
+          // Lembar masih keluar, jadi bentuk berhasil ditahan sampai lembar
+          // lepas. Kalau tidak, layar pindah saat lembar masih bergerak.
+          berhasilTertundaRef.current = true;
         } else {
           setTahapSelesai('berhasil');
         }
@@ -611,15 +619,15 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
    * Mulai antar dan Selesai diantar: aksi update_status diantre lewat
    * outbox, supaya tetap jalan saat offline.
    *
-   * Mulai antar memakai lembar konfirmasi, Selesai diantar memakai dialog.
-   * Selesai diantar punya urutan sendiri: tombol utama ditahan dalam bentuk
-   * berhasil supaya bilah bawah tidak berubah, lalu layar pindah ke layar
-   * sukses. Kirim antrean tidak ditunggu, supaya layar tidak tertahan.
+   * Dua-duanya memakai lembar konfirmasi. Selesai diantar punya urutan
+   * sendiri: tombol utama ditahan dalam bentuk berhasil supaya bilah bawah
+   * tidak berubah, lalu layar pindah ke layar sukses. Kirim antrean tidak
+   * ditunggu, supaya layar tidak tertahan.
    *
    * Target dihitung dari status yang sedang ditampilkan, jadi Selesai
    * diantar yang diketuk saat Mulai antar menghasilkan target DELIVERED.
    */
-  const handleUpdateStatus = async (orderToUpdate: OrderModel) => {
+  const handleUpdateStatus = () => {
     if (displayStatus !== OrderStatus.PREPARING && displayStatus !== OrderStatus.OUT_FOR_DELIVERY) {
       return;
     }
@@ -631,19 +639,10 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
       return;
     }
 
-    Alert.alert('Selesai diantar', 'Tandai order ini sudah selesai diantar?', [
-      { text: 'Batal', style: 'cancel' },
-      {
-        text: 'Ya',
-        onPress: async () => {
-          if (inflightStatusRef.current) return;
-          // Tombol ditahan sebelum aksi tercatat, supaya layar tidak sempat
-          // digambar tanpa tombol utama dan bilah bawah.
-          setTahapSelesai('kirim');
-          await jalankanUpdateStatus(orderToUpdate, OrderStatus.DELIVERED);
-        },
-      },
-    ]);
+    // Selesai diantar lewat lembar konfirmasi.
+    lembarMasihBukaRef.current = true;
+    galatTertundaRef.current = null;
+    setLembarSelesai(true);
   };
 
   /**
@@ -836,6 +835,27 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   const batalBatalkan = () => {
     setLembarBatal(false);
   };
+  // Lembar konfirmasi Selesai diantar.
+  const konfirmasiSelesai = () => {
+    setLembarSelesai(false);
+    if (!order) return;
+    if (inflightStatusRef.current) return;
+    // Tombol ditahan sebelum aksi tercatat, supaya layar tidak sempat
+    // digambar tanpa tombol utama dan bilah bawah.
+    setTahapSelesai('kirim');
+    void jalankanUpdateStatus(order, OrderStatus.DELIVERED);
+  };
+  const batalSelesai = () => {
+    setLembarSelesai(false);
+  };
+  // Lembar Selesai diantar sudah lepas, jadi bentuk berhasil boleh
+  // ditampilkan.
+  const selesaiLepasLembarSelesai = () => {
+    selesaiLepasLembar();
+    if (!berhasilTertundaRef.current) return;
+    berhasilTertundaRef.current = false;
+    setTahapSelesai('berhasil');
+  };
   // Lembar sudah lepas, jadi galat yang ditahan boleh ditampilkan.
   const selesaiLepasLembar = () => {
     lembarMasihBukaRef.current = false;
@@ -912,7 +932,7 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
               if (aksiUtama === 'tunai') {
                 handleCollectCod();
               } else {
-                handleUpdateStatus(order);
+                handleUpdateStatus();
               }
             }}
           />
@@ -1185,6 +1205,18 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
         onConfirm={konfirmasiBatalkan}
         onCancel={batalBatalkan}
         onSelesaiKeluar={selesaiLepasLembar}
+      />
+
+      <ConfirmSheet
+        visible={lembarSelesai}
+        peran="driver"
+        adegan="hore"
+        title="Selesai diantar?"
+        message="Pastikan barangnya sudah diterima customer. Status order jadi Selesai."
+        confirmLabel="Ya, selesai"
+        onConfirm={konfirmasiSelesai}
+        onCancel={batalSelesai}
+        onSelesaiKeluar={selesaiLepasLembarSelesai}
       />
     </ScreenFrame>
   );
