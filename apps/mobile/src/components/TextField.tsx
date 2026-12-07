@@ -57,10 +57,43 @@ export interface TextFieldProps {
   valid?: boolean;
   /** Dipanggil saat kolom ditinggalkan. */
   onBlur?: () => void;
+  /** Dipanggil setelah status fokus di dalam dinyalakan. */
+  onFocus?: () => void;
+  /** Dipanggil tanpa argumen saat tombol kirim papan ketik ditekan. */
+  onSubmitEditing?: () => void;
+  /** Saran isi otomatis dari keyboard. */
+  autoComplete?: TextInputProps['autoComplete'];
+  /** Isi yang disimpan keyboard, misalnya nomor telepon. */
+  textContentType?: TextInputProps['textContentType'];
+  /** Huruf besar otomatis di awal kata. */
+  autoCapitalize?: TextInputProps['autoCapitalize'];
+  /** Koreksi otomatis. */
+  autoCorrect?: TextInputProps['autoCorrect'];
+  /** Tombol di keyboard. */
+  returnKeyType?: TextInputProps['returnKeyType'];
+  /**
+   * Kalau false, kolom tidak blur saat dikirim.
+   *
+   * Ini pengganti submitBehavior yang belum ada di tipe React Native repo ini.
+   */
+  blurOnSubmit?: TextInputProps['blurOnSubmit'];
   /** Naik setiap kali pengiriman gagal, dipakai untuk menggetarkan kotak. */
   submitCount?: number;
   testID?: string;
 }
+
+/** Props yang diteruskan ke TextInput apa adanya kalau pemakai memberi. */
+type PropsTeksLain = Pick<
+  TextInputProps,
+  | 'autoComplete'
+  | 'textContentType'
+  | 'autoCapitalize'
+  | 'autoCorrect'
+  | 'returnKeyType'
+  | 'blurOnSubmit'
+> & {
+  onSubmitEditing?: () => void;
+};
 
 const gaya = perTema((c) =>
   StyleSheet.create({
@@ -133,30 +166,52 @@ const gaya = perTema((c) =>
   }),
 );
 
-export function TextField({
-  label,
-  value,
-  onChangeText,
-  placeholder,
-  optional,
-  error,
-  prefix,
-  multiline,
-  keyboardType,
-  secureTextEntry,
-  rightIcon,
-  editable = true,
-  valid = false,
-  onBlur,
-  submitCount,
-  testID,
-}: TextFieldProps): React.JSX.Element {
+export const TextField = React.forwardRef<TextInput, TextFieldProps>(function TextField(
+  {
+    label,
+    value,
+    onChangeText,
+    placeholder,
+    optional,
+    error,
+    prefix,
+    multiline,
+    keyboardType,
+    secureTextEntry,
+    rightIcon,
+    editable = true,
+    valid = false,
+    onBlur,
+    onFocus,
+    onSubmitEditing,
+    autoComplete,
+    textContentType,
+    autoCapitalize,
+    autoCorrect,
+    returnKeyType,
+    blurOnSubmit,
+    submitCount,
+    testID,
+  }: TextFieldProps,
+  ref: React.ForwardedRef<TextInput>,
+): React.JSX.Element {
   const [fokus, setFokus] = useState(false);
   const dalamJendela = useInitialWindow();
   const { style: gayaGetar, shake } = useFieldShake();
   const submitSebelum = useRef(submitCount);
   const { name, colors } = useTheme();
   const s = gaya[name];
+
+  // Props yang tidak diberi pemakai tidak diteruskan, supaya pemakai lama
+  // berperilaku persis seperti sebelumnya.
+  const propsLain: PropsTeksLain = {};
+  if (autoComplete !== undefined) propsLain.autoComplete = autoComplete;
+  if (textContentType !== undefined) propsLain.textContentType = textContentType;
+  if (autoCapitalize !== undefined) propsLain.autoCapitalize = autoCapitalize;
+  if (autoCorrect !== undefined) propsLain.autoCorrect = autoCorrect;
+  if (returnKeyType !== undefined) propsLain.returnKeyType = returnKeyType;
+  if (blurOnSubmit !== undefined) propsLain.blurOnSubmit = blurOnSubmit;
+  if (onSubmitEditing) propsLain.onSubmitEditing = () => onSubmitEditing();
 
   // Kotak hanya bergetar waktu pengiriman baru gagal, jadi mengetik tidak
   // membuat kotak bergerak.
@@ -219,6 +274,7 @@ export function TextField({
       <Animated.View style={[...gayaKotak, gayaGetar, gayaTepi]}>
         {prefix ? <Text style={s.awalan}>{prefix}</Text> : null}
         <TextInput
+          ref={ref}
           testID={testID}
           value={value}
           onChangeText={onChangeText}
@@ -229,12 +285,16 @@ export function TextField({
           editable={editable}
           multiline={multiline}
           accessibilityLabel={label}
-          onFocus={() => setFokus(true)}
+          onFocus={() => {
+            setFokus(true);
+            onFocus?.();
+          }}
           onBlur={() => {
             setFokus(false);
             onBlur?.();
           }}
           style={gayaInput}
+          {...propsLain}
         />
         {tampilTanda ? (
           <Animated.View
@@ -271,4 +331,6 @@ export function TextField({
       ) : null}
     </View>
   );
-}
+});
+
+TextField.displayName = 'TextField';

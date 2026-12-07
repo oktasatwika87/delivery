@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, type TextInput } from 'react-native';
 import { fireEvent, render, type RenderResult } from '@testing-library/react-native';
 import * as reanimated from 'react-native-reanimated';
 
@@ -20,6 +20,26 @@ const mockShake = jest.fn();
 jest.mock('./motion/useFieldShake', () => ({
   useFieldShake: () => ({ style: {}, shake: mockShake }),
 }));
+
+// Stub TextInput bersama di src/__mocks__/react-native.ts tidak bisa menerima
+// ref, sedangkan kolom isian sekarang meneruskan ref ke TextInput. Jadi modul
+// react-native ditiru di spec ini dengan TextInput versi forwardRef. Isinya
+// tetap elemen host 'TextInput' supaya pencarian label dan cek gaya tetap sama.
+jest.mock('react-native', () => {
+  const ReactMod = jest.requireActual<typeof import('react')>('react');
+  const asli = jest.requireActual<typeof import('react-native')>('react-native');
+  const TextInput = ReactMod.forwardRef(
+    function TextInput(
+      props: import('react').PropsWithChildren<Record<string, unknown>>,
+      ref: import('react').Ref<{ focus: () => void }>,
+    ) {
+      ReactMod.useImperativeHandle(ref, () => ({ focus: () => {} }), []);
+      return ReactMod.createElement('TextInput', props, props.children);
+    },
+  );
+  TextInput.displayName = 'TextInput';
+  return { ...asli, TextInput };
+});
 
 /** Ikon tanda benar yang ada di dalam kotak isian. */
 function cariTandaBenar(hasil: RenderResult) {
@@ -326,5 +346,82 @@ describe('TextField', () => {
     } finally {
       timing.mockRestore();
     }
+  });
+});
+
+describe('kolom isian bisa lanjut ke kolom berikutnya', () => {
+  it('ref yang diberikan terisi setelah render dan punya fungsi focus', () => {
+    const ref = React.createRef<TextInput>();
+
+    render(<TextField ref={ref} label="Kota" value="" onChangeText={() => {}} />);
+
+    expect(ref.current).not.toBeNull();
+    expect(typeof ref.current?.focus).toBe('function');
+  });
+
+  it('props papan ketik sampai ke props input', () => {
+    const { getByLabelText } = render(
+      <TextField
+        label="Kota"
+        value=""
+        onChangeText={() => {}}
+        autoComplete="tel"
+        textContentType="telephoneNumber"
+        autoCapitalize="words"
+        returnKeyType="next"
+        blurOnSubmit={false}
+      />,
+    );
+
+    const props = getByLabelText('Kota').props;
+    expect(props.autoComplete).toBe('tel');
+    expect(props.textContentType).toBe('telephoneNumber');
+    expect(props.autoCapitalize).toBe('words');
+    expect(props.returnKeyType).toBe('next');
+    expect(props.blurOnSubmit).toBe(false);
+  });
+
+  it('prop yang tidak dipakai tidak diteruskan ke input', () => {
+    const { getByLabelText } = render(
+      <TextField label="Kota" value="" onChangeText={() => {}} />,
+    );
+
+    const props = getByLabelText('Kota').props;
+    expect(props.autoComplete).toBeUndefined();
+    expect(props.textContentType).toBeUndefined();
+    expect(props.autoCapitalize).toBeUndefined();
+    expect(props.returnKeyType).toBeUndefined();
+    expect(props.blurOnSubmit).toBeUndefined();
+    expect(props.onSubmitEditing).toBeUndefined();
+  });
+
+  it('peristiwa submitEditing memanggil onSubmitEditing sekali tanpa argumen', () => {
+    const onSubmitEditing = jest.fn();
+    const { getByLabelText } = render(
+      <TextField
+        label="Kota"
+        value=""
+        onChangeText={() => {}}
+        onSubmitEditing={onSubmitEditing}
+      />,
+    );
+
+    fireEvent(getByLabelText('Kota'), 'submitEditing');
+
+    expect(onSubmitEditing).toHaveBeenCalledTimes(1);
+    expect(onSubmitEditing).toHaveBeenCalledWith();
+  });
+
+  it('fokus memanggil onFocus sekali dan tepi tetap berwarna fokus', () => {
+    const onFocus = jest.fn();
+    const { getByLabelText } = render(
+      <TextField label="Kota" value="" onChangeText={() => {}} onFocus={onFocus} />,
+    );
+
+    fireEvent(getByLabelText('Kota'), 'focus');
+
+    expect(onFocus).toHaveBeenCalledTimes(1);
+    const gaya = StyleSheet.flatten(getByLabelText('Kota').parent.parent.props.style);
+    expect(gaya.borderColor).toBe(themes.gelap.focus);
   });
 });
