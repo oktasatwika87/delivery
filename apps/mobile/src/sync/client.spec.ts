@@ -457,3 +457,158 @@ describe('requestNewDriver', () => {
 });
 
 void syncEventsModule;
+
+describe('pesan galat masuk dan daftar', () => {
+  const originalFetch = globalThis.fetch;
+  let mockFetch: jest.Mock;
+
+  beforeEach(() => {
+    mockFetch = jest.fn();
+    globalThis.fetch = mockFetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    jest.clearAllMocks();
+  });
+
+  /** Ambil pesan dari galat yang dilempar. */
+  function pesanGalat(err: unknown): string {
+    if (err instanceof Error) {
+      return err.message;
+    }
+    throw new Error('galat yang diterima bukan Error');
+  }
+
+  /** Ambil status dari RegisterError yang dilempar. */
+  function statusGalat(err: unknown): number | undefined {
+    if (err instanceof clientModule.RegisterError) {
+      return err.status;
+    }
+    return undefined;
+  }
+
+  it('login 401 melempar InvalidCredentialsError dengan pesan yang jelas', async () => {
+    mockFetch.mockResolvedValueOnce({
+      status: 401,
+      ok: false,
+      json: () => Promise.reject(new Error('not used')),
+    });
+
+    const galat = await clientModule.login('0812', 'sandi').catch((err: unknown) => err);
+
+    expect(galat).toBeInstanceOf(clientModule.InvalidCredentialsError);
+    expect(pesanGalat(galat)).toBe('Nomor HP atau kata sandi salah');
+  });
+
+  it('register 409 memberi pesan nomor sudah terdaftar dan status 409', async () => {
+    mockFetch.mockResolvedValueOnce({
+      status: 409,
+      ok: false,
+      text: () => Promise.resolve(JSON.stringify({ message: 'duplicate' })),
+    });
+
+    const galat = await clientModule
+      .register({ phone: '0812', password: 'sandi', name: 'Budi', role: 'CUSTOMER' })
+      .catch((err: unknown) => err);
+
+    expect(galat).toBeInstanceOf(clientModule.RegisterError);
+    expect(pesanGalat(galat)).toBe('Nomor HP ini sudah terdaftar');
+    expect(statusGalat(galat)).toBe(409);
+  });
+
+  it('register 400 dengan message larik memakai elemen pertama', async () => {
+    mockFetch.mockResolvedValueOnce({
+      status: 400,
+      ok: false,
+      text: () =>
+        Promise.resolve(
+          JSON.stringify({ message: ['Nomor HP tidak valid', 'Kata sandi terlalu pendek'] }),
+        ),
+    });
+
+    const galat = await clientModule
+      .register({ phone: '0812', password: 'sandi', name: 'Budi', role: 'CUSTOMER' })
+      .catch((err: unknown) => err);
+
+    expect(pesanGalat(galat)).toBe('Nomor HP tidak valid');
+    expect(statusGalat(galat)).toBe(400);
+  });
+
+  it('register 400 dengan message string memakai pesan itu', async () => {
+    mockFetch.mockResolvedValueOnce({
+      status: 400,
+      ok: false,
+      text: () => Promise.resolve(JSON.stringify({ message: 'Format permintaan salah' })),
+    });
+
+    const galat = await clientModule
+      .register({ phone: '0812', password: 'sandi', name: 'Budi', role: 'CUSTOMER' })
+      .catch((err: unknown) => err);
+
+    expect(pesanGalat(galat)).toBe('Format permintaan salah');
+    expect(statusGalat(galat)).toBe(400);
+  });
+
+  it('register 400 dengan isi bukan JSON memakai pesan umum', async () => {
+    mockFetch.mockResolvedValueOnce({
+      status: 400,
+      ok: false,
+      text: () => Promise.resolve('bukan json'),
+    });
+
+    const galat = await clientModule
+      .register({ phone: '0812', password: 'sandi', name: 'Budi', role: 'CUSTOMER' })
+      .catch((err: unknown) => err);
+
+    expect(pesanGalat(galat)).toBe('Pendaftaran gagal. Coba lagi.');
+    expect(statusGalat(galat)).toBe(400);
+  });
+
+  it('register 400 dengan message larik tanpa teks memakai pesan umum', async () => {
+    mockFetch.mockResolvedValueOnce({
+      status: 400,
+      ok: false,
+      text: () => Promise.resolve(JSON.stringify({ message: [''] })),
+    });
+
+    const galat = await clientModule
+      .register({ phone: '0812', password: 'sandi', name: 'Budi', role: 'CUSTOMER' })
+      .catch((err: unknown) => err);
+
+    expect(pesanGalat(galat)).toBe('Pendaftaran gagal. Coba lagi.');
+    expect(statusGalat(galat)).toBe(400);
+  });
+
+  it('register 500 memakai pesan umum dengan status 500', async () => {
+    mockFetch.mockResolvedValueOnce({
+      status: 500,
+      ok: false,
+      text: () => Promise.resolve('server error'),
+    });
+
+    const galat = await clientModule
+      .register({ phone: '0812', password: 'sandi', name: 'Budi', role: 'CUSTOMER' })
+      .catch((err: unknown) => err);
+
+    expect(galat).toBeInstanceOf(clientModule.RegisterError);
+    expect(pesanGalat(galat)).toBe('Pendaftaran gagal. Coba lagi.');
+    expect(statusGalat(galat)).toBe(500);
+  });
+
+  it('register sukses mengembalikan jawaban server', async () => {
+    const jawaban = {
+      token: 'token-1',
+      user: { id: 'user-1', role: 'CUSTOMER', name: 'Budi', phone: '0812' },
+    };
+    mockFetch.mockResolvedValueOnce({
+      status: 201,
+      ok: true,
+      json: () => Promise.resolve(jawaban),
+    });
+
+    await expect(
+      clientModule.register({ phone: '0812', password: 'sandi', name: 'Budi', role: 'CUSTOMER' }),
+    ).resolves.toEqual(jawaban);
+  });
+});

@@ -133,7 +133,7 @@ export async function login(phone: string, password: string): Promise<LoginRespo
   });
 
   if (res.status === 401) {
-    throw new InvalidCredentialsError('Nomor atau password salah');
+    throw new InvalidCredentialsError('Nomor HP atau kata sandi salah');
   }
 
   if (!res.ok) {
@@ -164,18 +164,94 @@ export async function register(dto: RegisterRequest): Promise<LoginResponse> {
   });
 
   if (!res.ok) {
-    const errorBody = await res.text();
-    throw new RegisterError(`Registration failed: ${res.status} - ${errorBody}`);
+    if (res.status === 409) {
+      throw new RegisterError('Nomor HP ini sudah terdaftar', 409);
+    }
+    if (res.status === 400) {
+      const isi = await res.text();
+      throw new RegisterError(pesanDariJawaban(isi) ?? PESAN_DAFTAR_GAGAL, 400);
+    }
+    throw new RegisterError(PESAN_DAFTAR_GAGAL, res.status);
   }
 
   return res.json() as Promise<LoginResponse>;
 }
 
+/** Pesan umum waktu pendaftaran gagal dan server tidak memberi tahu sebabnya. */
+const PESAN_DAFTAR_GAGAL = 'Pendaftaran gagal. Coba lagi.';
+
+/** Bentuk jawaban server yang mungkin memuat pesan untuk pengguna. */
+interface JawabanPesan {
+  message?: unknown;
+}
+
+/**
+ * Penjaga tipe: nilai yang diurai harus objek jawaban, bukan angka atau teks.
+ */
+function adalahJawabanPesan(nilai: unknown): nilai is JawabanPesan {
+  return typeof nilai === 'object' && nilai !== null;
+}
+
+/**
+ * Penjaga tipe: nilai harus larik.
+ */
+function adalahLarik(nilai: unknown): nilai is unknown[] {
+  return Array.isArray(nilai);
+}
+
+/**
+ * Urai isi jawaban sebagai JSON. Isi yang bukan JSON menghasilkan null.
+ */
+function uraiJson(isi: string): unknown {
+  try {
+    const hasil: unknown = JSON.parse(isi);
+    return hasil;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ambil pesan galat dari isi jawaban server.
+ *
+ * Isi jawaban dibaca sebagai teks lalu diurai sebagai JSON. Pesannya diambil
+ * dari properti `message`: kalau larik, elemen pertamanya yang berupa teks
+ * tidak kosong; kalau teks, teksnya sendiri. Kalau tidak ada yang bisa
+ * dipakai, hasilnya null supaya pemanggil memakai pesan umum.
+ */
+function pesanDariJawaban(isi: string): string | null {
+  const diurai = uraiJson(isi);
+
+  if (!adalahJawabanPesan(diurai)) {
+    return null;
+  }
+
+  const pesan = diurai.message;
+
+  if (typeof pesan === 'string') {
+    const teks = pesan.trim();
+    return teks.length > 0 ? teks : null;
+  }
+
+  if (adalahLarik(pesan)) {
+    const pertama = pesan[0];
+    if (typeof pertama === 'string' && pertama.trim().length > 0) {
+      return pertama.trim();
+    }
+  }
+
+  return null;
+}
+
 /** Error yang dilempar saat registration gagal. */
 export class RegisterError extends Error {
-  constructor(message: string) {
+  /** Status HTTP jawaban server, supaya pemakai bisa membedakan jenis galat. */
+  readonly status: number;
+
+  constructor(message: string, status: number) {
     super(message);
     this.name = 'RegisterError';
+    this.status = status;
   }
 }
 
