@@ -39,6 +39,7 @@ import { CustomerStack } from './src/customer';
 import { RegisterScreen } from './src/screens/RegisterScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { OrdersScreen } from './src/screens/OrdersScreen';
+import { LembarKeluar, useLembarKeluar } from './src/screens/LembarKeluar';
 import { OrderDetailScreen } from './src/screens/OrderDetailScreen';
 import { OrderDoneScreen } from './src/screens/OrderDoneScreen';
 import { ChatScreen } from './src/screens/ChatScreen';
@@ -321,7 +322,7 @@ function App(): React.JSX.Element {
   };
 
   /**
-   * Logout handler: shared between driver and customer stacks.
+   * Keluar untuk customer. Driver memakai lembar dari `useLembarKeluar`.
    *
    * Pemeriksaan data belum terkirim sebelum memutus sesi:
    * - Ada data belum terkirim: tampilkan Alert. Tombol "Keluar"
@@ -359,6 +360,20 @@ function App(): React.JSX.Element {
         endSession('manual');
       });
   };
+
+  /**
+   * Lembar konfirmasi keluar untuk driver.
+   *
+   * `useLembarKeluar` dipanggil sebelum pemeriksaan `ready` supaya urutan
+   * pemanggilannya sama setiap kali App digambar. Lembarnya hanya dipasang di
+   * cabang driver, dan `aktif` hanya bernilai `true` selama sesi driver berjalan.
+   */
+  const lembarKeluar = useLembarKeluar({
+    aktif: authenticated && role === UserRole.DRIVER,
+    hitungTertunda: () => countUnsentData(database),
+    akhiriSesi: () => endSession('manual'),
+    hapusDataLokal: () => clearLocalDataForLogout(database),
+  });
 
   /**
    * Navigate to register screen.
@@ -413,7 +428,7 @@ function App(): React.JSX.Element {
                   {() => (
                     <ThemeProvider name={TEMA_DRIVER}>
                       <InitialWindowProvider>
-                        <OrdersScreen onLogout={handleLogout} />
+                        <OrdersScreen onLogout={lembarKeluar.buka} />
                       </InitialWindowProvider>
                     </ThemeProvider>
                   )}
@@ -435,6 +450,9 @@ function App(): React.JSX.Element {
                 <Stack.Screen name="Map" component={MapDenganJendela} />
                 <Stack.Screen name="MapSettings" component={MapSettingsDenganJendela} />
               </Stack.Navigator>
+              <ThemeProvider name={TEMA_DRIVER}>
+                <LembarKeluar {...lembarKeluar.lembar} />
+              </ThemeProvider>
             </View>
           ) : role === UserRole.CUSTOMER ? (
             <CustomerStack onLogout={handleLogout} />
