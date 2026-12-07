@@ -15,6 +15,10 @@ import {
   fadeIn,
   fadeOut,
   KONFIGURASI_GERAK,
+  keluarKeKanan,
+  keluarKeKiri,
+  masukDariKanan,
+  masukDariKiri,
   motorEasing,
   naikDariBawah,
   pantulEasing,
@@ -23,15 +27,46 @@ import {
   staggerDelay,
   standardEasing,
   tandaBenarMasuk,
+  titikPanelTurun,
 } from './presets';
 import { motion } from '../../theme/tokens';
-import { FadeIn, SlideOutRight } from 'react-native-reanimated';
+import {
+  FadeIn,
+  FadeInLeft,
+  FadeInRight,
+  FadeOutLeft,
+  FadeOutRight,
+  SlideOutRight,
+} from 'react-native-reanimated';
 import * as reanimated from 'react-native-reanimated';
 import type {
   EntryAnimationsValues,
   ExitAnimationsValues,
   StyleProps,
 } from 'react-native-reanimated';
+
+// Pembangun FadeInRight, FadeInLeft, FadeOutLeft, dan FadeOutRight belum ada
+// di tiruan reanimated repo ini, dan berkas tiruan tidak boleh diubah. Jadi
+// modul reanimated ditiru di spec ini dengan keempat pembangun itu.
+jest.mock('react-native-reanimated', () => {
+  const asli = jest.requireActual<typeof import('react-native-reanimated')>(
+    'react-native-reanimated',
+  );
+  function buatRangkai(): Record<string, unknown> {
+    const rangkai: Record<string, unknown> = {};
+    ['delay', 'duration', 'easing'].forEach((nama) => {
+      rangkai[nama] = () => rangkai;
+    });
+    return rangkai;
+  }
+  return {
+    ...asli,
+    FadeInRight: buatRangkai(),
+    FadeInLeft: buatRangkai(),
+    FadeOutLeft: buatRangkai(),
+    FadeOutRight: buatRangkai(),
+  };
+});
 
 /** Nilai masuk lengkap: semua kolom target dan ukuran jendela. */
 function nilaiMasuk(): EntryAnimationsValues {
@@ -108,6 +143,10 @@ describe('pola gerak', () => {
     expect(shrinkOut()).toBeDefined();
     expect(shift()).toBeDefined();
     expect(exitRight()).toBeDefined();
+    expect(masukDariKanan()).toBeDefined();
+    expect(masukDariKiri()).toBeDefined();
+    expect(keluarKeKiri()).toBeDefined();
+    expect(keluarKeKanan()).toBeDefined();
   });
 
   it('keluar ke kanan memakai SlideOutRight', () => {
@@ -281,6 +320,110 @@ describe('pola gerak', () => {
     } finally {
       delay.mockRestore();
     }
+  });
+});
+
+describe('gerak ganti form dan panel turun', () => {
+  it('masuk dari kanan memakai FadeInRight', () => {
+    expect(masukDariKanan()).toBe(FadeInRight);
+  });
+
+  it('masuk dari kanan memakai durasi enter, kurva standar, dan jeda', () => {
+    const durasi = jest.spyOn(FadeInRight, 'duration');
+    const kurva = jest.spyOn(FadeInRight, 'easing');
+    const jeda = jest.spyOn(FadeInRight, 'delay');
+
+    try {
+      masukDariKanan(120);
+
+      expect(durasi).toHaveBeenCalledWith(motion.duration.enter);
+      expect(kurva).toHaveBeenCalledWith(standardEasing);
+      expect(jeda).toHaveBeenCalledWith(120);
+
+      jeda.mockClear();
+      masukDariKanan();
+      expect(jeda).toHaveBeenCalledWith(0);
+    } finally {
+      durasi.mockRestore();
+      kurva.mockRestore();
+      jeda.mockRestore();
+    }
+  });
+
+  it('masuk dari kiri memakai FadeInLeft', () => {
+    expect(masukDariKiri()).toBe(FadeInLeft);
+  });
+
+  it('masuk dari kiri memakai durasi enter, kurva standar, dan jeda', () => {
+    const durasi = jest.spyOn(FadeInLeft, 'duration');
+    const kurva = jest.spyOn(FadeInLeft, 'easing');
+    const jeda = jest.spyOn(FadeInLeft, 'delay');
+
+    try {
+      masukDariKiri(80);
+
+      expect(durasi).toHaveBeenCalledWith(motion.duration.enter);
+      expect(kurva).toHaveBeenCalledWith(standardEasing);
+      expect(jeda).toHaveBeenCalledWith(80);
+    } finally {
+      durasi.mockRestore();
+      kurva.mockRestore();
+      jeda.mockRestore();
+    }
+  });
+
+  it('keluar ke kiri memakai FadeOutLeft', () => {
+    expect(keluarKeKiri()).toBe(FadeOutLeft);
+  });
+
+  it('keluar ke kiri memakai durasi ganti form dan kurva keluar', () => {
+    const durasi = jest.spyOn(FadeOutLeft, 'duration');
+    const kurva = jest.spyOn(FadeOutLeft, 'easing');
+
+    try {
+      keluarKeKiri();
+
+      expect(durasi).toHaveBeenCalledWith(motion.duration.gantiForm);
+      expect(kurva).toHaveBeenCalledWith(exitEasing);
+    } finally {
+      durasi.mockRestore();
+      kurva.mockRestore();
+    }
+  });
+
+  it('keluar ke kanan memakai FadeOutRight', () => {
+    expect(keluarKeKanan()).toBe(FadeOutRight);
+  });
+
+  it('keluar ke kanan memakai durasi ganti form dan kurva keluar', () => {
+    const durasi = jest.spyOn(FadeOutRight, 'duration');
+    const kurva = jest.spyOn(FadeOutRight, 'easing');
+
+    try {
+      keluarKeKanan();
+
+      expect(durasi).toHaveBeenCalledWith(motion.duration.gantiForm);
+      expect(kurva).toHaveBeenCalledWith(exitEasing);
+    } finally {
+      durasi.mockRestore();
+      kurva.mockRestore();
+    }
+  });
+
+  it('titik panel turun mulai di atas setinggi panel lalu turun dan kembali', () => {
+    expect(titikPanelTurun(384)).toEqual([
+      { persen: 0, nilai: -384 },
+      { persen: 72, nilai: 6 },
+      { persen: 100, nilai: 0 },
+    ]);
+  });
+
+  it('titik panel turun untuk panel daftar memakai tingginya sendiri', () => {
+    expect(titikPanelTurun(262)).toEqual([
+      { persen: 0, nilai: -262 },
+      { persen: 72, nilai: 6 },
+      { persen: 100, nilai: 0 },
+    ]);
   });
 });
 

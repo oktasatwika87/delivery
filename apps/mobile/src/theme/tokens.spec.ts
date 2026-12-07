@@ -83,6 +83,8 @@ describe('token gerak', () => {
       enter: 380,
       exit: 260,
       shift: 300,
+      gantiForm: 200,
+      panelTurun: 560,
       fadeIn: 180,
       fadeOut: 120,
       tabIndicator: 420,

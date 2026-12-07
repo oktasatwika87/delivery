@@ -9,8 +9,12 @@ import {
   Easing,
   FadeIn,
   FadeInDown,
+  FadeInLeft,
+  FadeInRight,
   FadeInUp,
   FadeOut,
+  FadeOutLeft,
+  FadeOutRight,
   FadeOutUp,
   LinearTransition,
   ReduceMotion,
@@ -198,6 +202,20 @@ export function titikDentum(jarak: number): TitikWaktu[] {
   ];
 }
 
+/**
+ * Titik waktu panel yang turun dari atas.
+ *
+ * Nilainya geser tegak dalam dp, dan positif berarti turun. Panel mulai di
+ * atas setinggi dirinya, turun lewat enam dp, lalu kembali ke tempatnya.
+ */
+export function titikPanelTurun(tinggi: number): TitikWaktu[] {
+  return [
+    { persen: 0, nilai: -tinggi },
+    { persen: 72, nilai: 6 },
+    { persen: 100, nilai: 0 },
+  ];
+}
+
 /** Masuk dari bawah: opacity naik sambil naik 25 dp ke posisi akhir. */
 export function enterFromBelow(delay = 0) {
   return FadeInDown.duration(motion.duration.enter)
@@ -210,6 +228,40 @@ export function enterFromAbove(delay = 0) {
   return FadeInUp.duration(motion.duration.enter)
     .easing(standardEasing)
     .delay(delay);
+}
+
+/**
+ * Masuk dari kanan: pudar masuk sambil geser dari kanan ke kiri.
+ *
+ * Dipakai untuk form yang berganti, jadi form yang baru masuk dari sisi
+ * yang berlawanan dengan form lama yang keluar.
+ */
+export function masukDariKanan(jeda = 0) {
+  return FadeInRight.duration(motion.duration.enter)
+    .easing(standardEasing)
+    .delay(jeda);
+}
+
+/** Masuk dari kiri: pudar masuk sambil geser dari kiri ke kanan. */
+export function masukDariKiri(jeda = 0) {
+  return FadeInLeft.duration(motion.duration.enter)
+    .easing(standardEasing)
+    .delay(jeda);
+}
+
+/**
+ * Keluar ke kiri: pudar keluar sambil geser ke kiri.
+ *
+ * Durasinya lebih pendek dari gerak masuk, jadi form yang berganti tidak
+ * terlalu lama tertahan di layar.
+ */
+export function keluarKeKiri() {
+  return FadeOutLeft.duration(motion.duration.gantiForm).easing(exitEasing);
+}
+
+/** Keluar ke kanan: pudar keluar sambil geser ke kanan. */
+export function keluarKeKanan() {
+  return FadeOutRight.duration(motion.duration.gantiForm).easing(exitEasing);
 }
 
 /** Keluar ke atas: opacity turun sambil naik 25 dp. */
