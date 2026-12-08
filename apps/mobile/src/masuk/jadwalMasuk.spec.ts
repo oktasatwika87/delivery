@@ -1,16 +1,20 @@
 /**
- * Tes jadwal gerak layar Masuk dan Daftar.
+ * Tes jadwal gerak pembuka, layar Masuk, dan Daftar.
  *
- * Jadwal dipakai bersama oleh layar masuk dan layar daftar, jadi nilainya
- * dikunci di sini supaya tidak berubah diam-diam.
+ * Jadwal dipakai bersama oleh pembuka, layar masuk, dan layar daftar, jadi
+ * nilainya dikunci di sini supaya tidak berubah diam-diam.
  */
 
 import {
   JADWAL_KE_DAFTAR,
   JADWAL_KE_MASUK,
   JADWAL_MASUK_PERTAMA,
+  JADWAL_PEMBUKA_PENDEK,
+  JADWAL_PEMBUKA_PENUH,
+  JADWAL_PERGANTIAN,
   JADWAL_SUKSES_DAFTAR,
   JADWAL_SUKSES_MASUK,
+  LAMA_PEMBUKA_DIAM,
 } from './jadwalMasuk';
 
 describe('jadwal gerak masuk', () => {
@@ -65,5 +69,36 @@ describe('jadwal gerak masuk', () => {
       form: { jeda: 700, durasi: 260 },
       selesai: 960,
     });
+  });
+
+  it('jadwal pembuka penuh', () => {
+    expect(JADWAL_PEMBUKA_PENUH).toEqual({
+      pengendara: { jeda: 200, durasi: 900 },
+      angguk: 1100,
+      nama: { jeda: 1000, durasi: 380 },
+      kalimat: { jeda: 1250, durasi: 300 },
+      pergantian: 2000,
+    });
+  });
+
+  it('jadwal pergantian pembuka', () => {
+    expect(JADWAL_PERGANTIAN).toEqual({
+      pengendara: { jeda: 0, durasi: 450 },
+      teks: { jeda: 0, durasi: 260 },
+      garis: { jeda: 200, durasi: 260 },
+      selesai: 680,
+    });
+  });
+
+  it('jadwal pembuka pendek', () => {
+    expect(JADWAL_PEMBUKA_PENDEK).toEqual({
+      muncul: { jeda: 0, durasi: 180 },
+      hilang: { jeda: 480, durasi: 120 },
+      selesai: 600,
+    });
+  });
+
+  it('lama pembuka diam saat gerakan dikurangi', () => {
+    expect(LAMA_PEMBUKA_DIAM).toEqual({ penuh: 1200, pendek: 600 });
   });
 });

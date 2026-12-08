@@ -96,6 +96,7 @@ describe('token gerak', () => {
       holdDone: 700,
       highlight: 1400,
       motorStep: 900,
+      motorPergi: 450,
       tepiKolom: 180,
       tandaBenar: 260,
       lambai: 2400,

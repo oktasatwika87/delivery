@@ -1,9 +1,9 @@
 /**
- * Jadwal gerak layar Masuk dan Daftar.
+ * Jadwal gerak pembuka, layar Masuk, dan Daftar.
  *
  * Semua angka dalam milidetik. Jeda dihitung dari awal peristiwa, durasi
- * adalah lamanya gerak. Dipakai bersama supaya urutan gerak di layar masuk
- * dan layar daftar tidak berbeda lagi.
+ * adalah lamanya gerak. Dipakai bersama supaya urutan gerak di pembuka,
+ * layar masuk, dan layar daftar tidak berbeda lagi.
  */
 
 import { motion } from '../theme/tokens';
@@ -60,4 +60,50 @@ export const JADWAL_SUKSES_MASUK = {
 export const JADWAL_SUKSES_DAFTAR = {
   form: { jeda: 700, durasi: motion.duration.exit },
   selesai: 960,
+} as const;
+
+/**
+ * Pembuka penuh, dipakai kalau belum ada sesi.
+ *
+ * Jadwalnya dihitung dari ukuran layar pertama. Garis biru ikut jadwal
+ * pengendara, jadi panjangnya sampai bawah roda depan. `pergantian` = saat
+ * pengendara mulai pergi.
+ */
+export const JADWAL_PEMBUKA_PENUH = {
+  pengendara: { jeda: 200, durasi: motion.duration.motorStep },
+  angguk: 1100,
+  nama: { jeda: 1000, durasi: motion.duration.enter },
+  kalimat: { jeda: 1250, durasi: motion.duration.pudarPelan },
+  pergantian: 2000,
+} as const;
+
+/**
+ * Pergantian pembuka ke layar berikutnya.
+ *
+ * Dihitung dari awal pergantian. `selesai` = saat LayarMasuk dipasang.
+ */
+export const JADWAL_PERGANTIAN = {
+  pengendara: { jeda: 0, durasi: motion.duration.motorPergi },
+  teks: { jeda: 0, durasi: motion.duration.exit },
+  garis: { jeda: 200, durasi: motion.duration.exit },
+  selesai: 680,
+} as const;
+
+/**
+ * Pembuka pendek, dipakai kalau sesi sudah ada.
+ *
+ * `selesai` = saat beranda dipasang.
+ */
+export const JADWAL_PEMBUKA_PENDEK = {
+  muncul: { jeda: 0, durasi: motion.duration.fadeIn },
+  hilang: { jeda: 480, durasi: motion.duration.fadeOut },
+  selesai: 600,
+} as const;
+
+/**
+ * Lama logo dan nama diam saat gerakan dikurangi, per mode pembuka.
+ */
+export const LAMA_PEMBUKA_DIAM = {
+  penuh: 1200,
+  pendek: 600,
 } as const;

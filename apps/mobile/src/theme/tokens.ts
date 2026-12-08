@@ -2,7 +2,7 @@
  * Token desain M Delivery versi 2.
  *
  * Warna ada dua tema dengan nama kunci yang sama: `gelap` untuk semua layar
- * driver, Masuk, Daftar, dan splash; `terang` untuk layar customer. Komponen
+ * driver, Masuk, Daftar, dan pembuka; `terang` untuk layar customer. Komponen
  * membaca warna lewat `useTheme()` di ThemeProvider, tidak pernah mengimpor
  * satu tema langsung. Sisanya (teks, jarak, sudut, ukuran, garis, gerak)
  * tidak bergantung tema.
@@ -268,6 +268,7 @@ export const motion = {
     holdDone: 700,
     highlight: 1400,
     motorStep: 900,
+    motorPergi: 450,
     tepiKolom: 180,
     tandaBenar: 260,
     lambai: 2400,
