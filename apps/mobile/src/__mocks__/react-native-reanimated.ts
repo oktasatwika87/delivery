@@ -184,8 +184,12 @@ function buatRangkai(): Rangkai {
 const FadeIn = buatRangkai();
 const FadeInDown = buatRangkai();
 const FadeInUp = buatRangkai();
+const FadeInLeft = buatRangkai();
+const FadeInRight = buatRangkai();
 const FadeOut = buatRangkai();
 const FadeOutUp = buatRangkai();
+const FadeOutLeft = buatRangkai();
+const FadeOutRight = buatRangkai();
 const SlideOutRight = buatRangkai();
 const LinearTransition = buatRangkai();
 const ZoomOut = buatRangkai();
@@ -249,8 +253,12 @@ const isi = {
   Easing,
   FadeIn,
   FadeInDown,
+  FadeInLeft,
+  FadeInRight,
   FadeInUp,
   FadeOut,
+  FadeOutLeft,
+  FadeOutRight,
   FadeOutUp,
   LayoutAnimationConfig,
   LinearTransition,

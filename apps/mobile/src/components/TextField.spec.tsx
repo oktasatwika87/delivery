@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { StyleSheet, type TextInput } from 'react-native';
-import { fireEvent, render, type RenderResult } from '@testing-library/react-native';
+import { act, fireEvent, render, type RenderResult } from '@testing-library/react-native';
 import * as reanimated from 'react-native-reanimated';
 
 import { TextField } from './TextField';
@@ -20,26 +20,6 @@ const mockShake = jest.fn();
 jest.mock('./motion/useFieldShake', () => ({
   useFieldShake: () => ({ style: {}, shake: mockShake }),
 }));
-
-// Stub TextInput bersama di src/__mocks__/react-native.ts tidak bisa menerima
-// ref, sedangkan kolom isian sekarang meneruskan ref ke TextInput. Jadi modul
-// react-native ditiru di spec ini dengan TextInput versi forwardRef. Isinya
-// tetap elemen host 'TextInput' supaya pencarian label dan cek gaya tetap sama.
-jest.mock('react-native', () => {
-  const ReactMod = jest.requireActual<typeof import('react')>('react');
-  const asli = jest.requireActual<typeof import('react-native')>('react-native');
-  const TextInput = ReactMod.forwardRef(
-    function TextInput(
-      props: import('react').PropsWithChildren<Record<string, unknown>>,
-      ref: import('react').Ref<{ focus: () => void }>,
-    ) {
-      ReactMod.useImperativeHandle(ref, () => ({ focus: () => {} }), []);
-      return ReactMod.createElement('TextInput', props, props.children);
-    },
-  );
-  TextInput.displayName = 'TextInput';
-  return { ...asli, TextInput };
-});
 
 /** Ikon tanda benar yang ada di dalam kotak isian. */
 function cariTandaBenar(hasil: RenderResult) {
@@ -423,5 +403,71 @@ describe('kolom isian bisa lanjut ke kolom berikutnya', () => {
     expect(onFocus).toHaveBeenCalledTimes(1);
     const gaya = StyleSheet.flatten(getByLabelText('Kota').parent.parent.props.style);
     expect(gaya.borderColor).toBe(themes.gelap.focus);
+  });
+
+  it('fokus lewat ref memakai onFocus terbaru', () => {
+    const onFocusLama = jest.fn();
+    const onFocusBaru = jest.fn();
+    const ref = React.createRef<TextInput>();
+
+    const { rerender } = render(
+      <TextField
+        ref={ref}
+        label="Kota"
+        value=""
+        onChangeText={() => {}}
+        onFocus={onFocusLama}
+      />,
+    );
+
+    rerender(
+      <TextField
+        ref={ref}
+        label="Kota"
+        value=""
+        onChangeText={() => {}}
+        onFocus={onFocusBaru}
+      />,
+    );
+
+    act(() => {
+      ref.current?.focus();
+    });
+
+    expect(onFocusBaru).toHaveBeenCalledTimes(1);
+    expect(onFocusLama).not.toHaveBeenCalled();
+  });
+
+  it('blur lewat ref memakai onBlur terbaru', () => {
+    const onBlurLama = jest.fn();
+    const onBlurBaru = jest.fn();
+    const ref = React.createRef<TextInput>();
+
+    const { rerender } = render(
+      <TextField
+        ref={ref}
+        label="Kota"
+        value=""
+        onChangeText={() => {}}
+        onBlur={onBlurLama}
+      />,
+    );
+
+    rerender(
+      <TextField
+        ref={ref}
+        label="Kota"
+        value=""
+        onChangeText={() => {}}
+        onBlur={onBlurBaru}
+      />,
+    );
+
+    act(() => {
+      ref.current?.blur();
+    });
+
+    expect(onBlurBaru).toHaveBeenCalledTimes(1);
+    expect(onBlurLama).not.toHaveBeenCalled();
   });
 });

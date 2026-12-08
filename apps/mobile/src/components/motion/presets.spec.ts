@@ -45,29 +45,6 @@ import type {
   StyleProps,
 } from 'react-native-reanimated';
 
-// Pembangun FadeInRight, FadeInLeft, FadeOutLeft, dan FadeOutRight belum ada
-// di tiruan reanimated repo ini, dan berkas tiruan tidak boleh diubah. Jadi
-// modul reanimated ditiru di spec ini dengan keempat pembangun itu.
-jest.mock('react-native-reanimated', () => {
-  const asli = jest.requireActual<typeof import('react-native-reanimated')>(
-    'react-native-reanimated',
-  );
-  function buatRangkai(): Record<string, unknown> {
-    const rangkai: Record<string, unknown> = {};
-    ['delay', 'duration', 'easing'].forEach((nama) => {
-      rangkai[nama] = () => rangkai;
-    });
-    return rangkai;
-  }
-  return {
-    ...asli,
-    FadeInRight: buatRangkai(),
-    FadeInLeft: buatRangkai(),
-    FadeOutLeft: buatRangkai(),
-    FadeOutRight: buatRangkai(),
-  };
-});
-
 /** Nilai masuk lengkap: semua kolom target dan ukuran jendela. */
 function nilaiMasuk(): EntryAnimationsValues {
   return {

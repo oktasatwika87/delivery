@@ -21,6 +21,10 @@
  *     View, Text, TextInput, Image, Switch, ScrollView, Modal.
  *     Jika salah satu undefined, RNTL throw "Element type is invalid".
  *
+ * TextInput dan View memakai forwardRef supaya kolom isian bisa menyimpan ref
+ * ke input dan tes bisa berpindah fokus ke kolom berikutnya.
+ * Keyboard dipakai layar untuk menutup papan ketik, jadi dismiss-nya jest.fn.
+ *
  * Ini TIDAK override mock yang sudah ada di <rootDir>/src/__mocks__/
  * (e.g. @maplibre/maplibre-react-native, react-native-config, dll).
  *
@@ -73,7 +77,29 @@ const View = React.forwardRef(function View(
 });
 View.displayName = 'View';
 const Text = makeComponent('Text');
-const TextInput = makeComponent('TextInput');
+// TextInput stub menerima ref supaya kolom isian bisa meneruskan ref ke input
+// dan tes bisa berpindah fokus ke kolom berikutnya.
+// focus dan blur memakai props terbaru, jadi penangan yang berubah setelah
+// render pertama tetap terpakai.
+const TextInput = React.forwardRef(function TextInput(
+  props: Record<string, unknown>,
+  ref: Ref<unknown>,
+) {
+  React.useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => {
+        if (typeof props.onFocus === 'function') props.onFocus();
+      },
+      blur: () => {
+        if (typeof props.onBlur === 'function') props.onBlur();
+      },
+    }),
+    [props.onFocus, props.onBlur],
+  );
+  return React.createElement('TextInput', props, props.children);
+});
+TextInput.displayName = 'TextInput';
 const Image = makeComponent('Image');
 const Switch = makeComponent('Switch');
 const ScrollView = makeComponent('ScrollView');
@@ -315,6 +341,11 @@ const AppState = {
   addEventListener: jest.fn(() => ({ remove: () => {} })),
 };
 
+// Keyboard stub: dipakai layar untuk menutup papan ketik sebelum pindah mode.
+const Keyboard = {
+  dismiss: jest.fn(),
+};
+
 // Re-exports minimal
 // Untuk hal yang tidak dipakai component ini tapi mungkin di-require
 // transitively, kita re-export mock undefined (akan throw kalau dipakai).
@@ -330,6 +361,7 @@ module.exports = {
   Button,
   FlatList,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Modal,
