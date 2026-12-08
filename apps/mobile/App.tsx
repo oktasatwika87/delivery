@@ -4,7 +4,7 @@
  * Auth flow:
  *   - App mulai -> cek token di keychain
  *   - Ada token -> langsung ke Orders (user sudah login sebelumnya)
- *   - Tidak ada token -> tampilkan LoginScreen
+ *   - Tidak ada token -> tampilkan LayarMasuk
  *   - Setelah login -> handleLoginSuccess() set authenticated=true
  *     DAN beginSyncSession() supaya sinkron dan kedua socket nyala.
  *
@@ -36,8 +36,7 @@ import {
 } from './src/sync/localData';
 import { UserRole } from '@delivery/shared';
 import { CustomerStack } from './src/customer';
-import { RegisterScreen } from './src/screens/RegisterScreen';
-import { LoginScreen } from './src/screens/LoginScreen';
+import { LayarMasuk } from './src/masuk/LayarMasuk';
 import { OrdersScreen } from './src/screens/OrdersScreen';
 import { LembarKeluar, useLembarKeluar } from './src/screens/LembarKeluar';
 import { OrderDetailScreen } from './src/screens/OrderDetailScreen';
@@ -91,7 +90,6 @@ function App(): React.JSX.Element {
   const [authenticated, setAuthenticated] = useState(false);
   const [role, setRole] = useState<UserRole | null>(null);
   const [logoutReason, setLogoutReason] = useState<'auth-expired' | 'manual' | undefined>(undefined);
-  const [showRegister, setShowRegister] = useState(false);
   // Animasi pindah layar react-native-screens di Android tidak ikut skala
   // animasi sistem, jadi dimatikan sendiri saat Kurangi gerakan nyala.
   const kurangiGerak = useReducedMotion();
@@ -136,7 +134,6 @@ function App(): React.JSX.Element {
     setLogoutReason(reason);
     setAuthenticated(false);
     setRole(null);
-    setShowRegister(false);
     clearToken().catch((err) => {
       console.error('[App] clearToken failed:', err);
     });
@@ -293,7 +290,7 @@ function App(): React.JSX.Element {
   /**
    * Login success handler.
    *
-   * Setelah token tersimpan (oleh LoginScreen, sebelum fungsi ini
+   * Setelah token tersimpan (oleh form di LayarMasuk, sebelum fungsi ini
    * dipanggil), kita:
    *  1. Decode role dari token
    *  2. Set authenticated=true + role state -> App re-render dengan nav stack sesuai role
@@ -375,20 +372,6 @@ function App(): React.JSX.Element {
     hapusDataLokal: () => clearLocalDataForLogout(database),
   });
 
-  /**
-   * Navigate to register screen.
-   */
-  const handleNavigateToRegister = (): void => {
-    setShowRegister(true);
-  };
-
-  /**
-   * Navigate back to login screen from register.
-   */
-  const handleBackToLogin = (): void => {
-    setShowRegister(false);
-  };
-
   if (!ready) {
     return (
       <View style={styles.center}>
@@ -402,15 +385,16 @@ function App(): React.JSX.Element {
       <DatabaseProvider database={database}>
         <NavigationContainer>
           {!authenticated ? (
-            showRegister ? (
-              <InitialWindowProvider key="register">
-                <RegisterScreen onRegisterSuccess={handleLoginSuccess} onBackToLogin={handleBackToLogin} />
+            // Layar masuk dan daftar selalu gelap, tidak ikut tema driver.
+            <ThemeProvider name="gelap">
+              <InitialWindowProvider>
+                <LayarMasuk
+                  onLoginSuccess={handleLoginSuccess}
+                  onRegisterSuccess={handleLoginSuccess}
+                  logoutReason={logoutReason}
+                />
               </InitialWindowProvider>
-            ) : (
-              <InitialWindowProvider key="login">
-                <LoginScreen onLoginSuccess={handleLoginSuccess} logoutReason={logoutReason} onNavigateToRegister={handleNavigateToRegister} />
-              </InitialWindowProvider>
-            )
+            </ThemeProvider>
           ) : role === UserRole.DRIVER ? (
             // Dua layar yang sedang memudar sama-sama setengah tembus, jadi latar
             // di belakang tumpukan ikut terlihat. Latarnya dibuat sewarna latar
