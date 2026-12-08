@@ -20,9 +20,9 @@ describe('token tema', () => {
     expect(Object.keys(themes.gelap).sort()).toEqual(Object.keys(themes.terang).sort());
   });
 
-  it('jumlah nama warna di tiap tema 61', () => {
-    expect(Object.keys(themes.gelap)).toHaveLength(61);
-    expect(Object.keys(themes.terang)).toHaveLength(61);
+  it('jumlah nama warna di tiap tema 62', () => {
+    expect(Object.keys(themes.gelap)).toHaveLength(62);
+    expect(Object.keys(themes.terang)).toHaveLength(62);
   });
 
   it('semua nilai warna tema berupa hex 6 atau 8 digit', () => {
