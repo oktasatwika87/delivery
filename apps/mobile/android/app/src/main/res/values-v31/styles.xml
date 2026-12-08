@@ -1,0 +1,12 @@
+<resources>
+
+    <!--
+        Android 12 ke atas selalu memasang layar peluncuran sistem dengan ikon
+        app, jadi ikonnya dibuat bening supaya polos.
+    -->
+    <style name="AppTheme" parent="TemaDasar">
+        <item name="android:windowSplashScreenBackground">@color/latar_peluncuran</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
+
+</resources>

@@ -1,9 +1,17 @@
 <resources>
 
-    <!-- Base application theme. -->
-    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <!-- Customize your theme here. -->
+    <!--
+        Latar jendela dan bilah status disamakan dengan latar app. Latar jendela
+        mencegah kilatan terang sebelum React menggambar, dan bilah status dipakai
+        di celah sebelum serta di antara layar saat belum ada komponen StatusBar
+        yang terpasang.
+    -->
+    <style name="TemaDasar" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
+        <item name="android:windowBackground">@color/latar_peluncuran</item>
+        <item name="android:statusBarColor">@color/latar_peluncuran</item>
     </style>
+
+    <style name="AppTheme" parent="TemaDasar" />
 
 </resources>
