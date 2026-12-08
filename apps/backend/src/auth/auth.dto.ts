@@ -1,11 +1,19 @@
-import { IsIn, IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
+import {
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  MinLength,
+} from 'class-validator';
 
-import { UserRole } from '@delivery/shared';
+import { POLA_NOMOR_HP, UserRole } from '@delivery/shared';
 
 /** Body untuk POST /auth/register. */
 export class RegisterDto {
   @IsString()
   @IsNotEmpty()
+  @Matches(POLA_NOMOR_HP, { message: 'Nomor HP diawali 08, 10 sampai 13 angka' })
   phone!: string;
 
   @IsString()
