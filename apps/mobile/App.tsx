@@ -1,12 +1,14 @@
 /**
  * App entry - set up WatermelonDB dan navigation.
  *
- * Auth flow:
- *   - App mulai -> cek token di keychain
- *   - Ada token -> langsung ke Orders (user sudah login sebelumnya)
- *   - Tidak ada token -> tampilkan LayarMasuk
+ * Alur layar:
+ *   - App mulai -> layar polos gelap selama cek token di keychain
+ *   - Ada token -> pembuka pendek, lalu beranda sesuai role; sinkron dan
+ *     kedua socket sudah jalan
+ *   - Tidak ada token -> pembuka penuh, lalu LayarMasuk
  *   - Setelah login -> handleLoginSuccess() set authenticated=true
  *     DAN beginSyncSession() supaya sinkron dan kedua socket nyala.
+ *   - Keluar atau sesi berakhir -> langsung LayarMasuk, tanpa pembuka lagi
  *
  * Sesi sinkron dan socket dikelola lewat satu pasang fungsi
  * (beginSyncSession, endSyncSession dari ./src/sync/sessionControl).
@@ -15,7 +17,15 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Platform, View, StyleSheet } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Platform,
+  StatusBar,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -37,6 +47,7 @@ import {
 import { UserRole } from '@delivery/shared';
 import { CustomerStack } from './src/customer';
 import { LayarMasuk } from './src/masuk/LayarMasuk';
+import { Pembuka } from './src/masuk/Pembuka';
 import { OrdersScreen } from './src/screens/OrdersScreen';
 import { LembarKeluar, useLembarKeluar } from './src/screens/LembarKeluar';
 import { OrderDetailScreen } from './src/screens/OrderDetailScreen';
@@ -88,6 +99,8 @@ const MapSettingsDenganJendela = withInitialWindow(MapSettingsScreen);
 function App(): React.JSX.Element {
   const [ready, setReady] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+  // Pembuka hanya sekali di awal, tidak pernah muncul lagi walau keluar.
+  const [pembukaSelesai, setPembukaSelesai] = useState(false);
   const [role, setRole] = useState<UserRole | null>(null);
   const [logoutReason, setLogoutReason] = useState<'auth-expired' | 'manual' | undefined>(undefined);
   // Animasi pindah layar react-native-screens di Android tidak ikut skala
@@ -373,10 +386,23 @@ function App(): React.JSX.Element {
   });
 
   if (!ready) {
+    // Layar polos selama cek token, supaya tidak ada kilatan terang.
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" />
+      <View style={styles.polos}>
+        <StatusBar barStyle="light-content" backgroundColor={themes.gelap.bg} />
       </View>
+    );
+  }
+
+  if (!pembukaSelesai) {
+    // Pembuka sekali di awal: pendek kalau sesi masih ada, penuh kalau tidak.
+    return (
+      <ThemeProvider name="gelap">
+        <Pembuka
+          mode={authenticated ? 'pendek' : 'penuh'}
+          onSelesai={() => setPembukaSelesai(true)}
+        />
+      </ThemeProvider>
     );
   }
 
@@ -455,6 +481,8 @@ function App(): React.JSX.Element {
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  // Layar polos gelap selama cek token di keychain.
+  polos: { flex: 1, backgroundColor: themes.gelap.bg },
   // native-stack mewarnai wadah setiap layar dengan latar tema navigasi
   // (abu terang bawaan) dan wadah itu sempat tampil kosong sebelum isi layar
   // tergambar, jadi layar sukses sempat berkilat terang.
