@@ -8,7 +8,7 @@
 import { Platform } from 'react-native';
 import { trigger, triggerPattern } from 'react-native-haptic-feedback';
 
-import { hapticAccept, hapticDelivered, hapticError } from './haptics';
+import { hapticAccept, hapticDelivered, hapticError, hapticLewat, hapticRem } from './haptics';
 
 describe('modul getar di Android', () => {
   beforeEach(() => {
@@ -49,6 +49,27 @@ describe('modul getar di Android', () => {
       { time: 0, duration: 60, intensity: 1 },
       { time: 120, duration: 60, intensity: 1 },
       { time: 240, duration: 60, intensity: 1 },
+    ]);
+    expect(trigger).not.toHaveBeenCalled();
+  });
+
+  it('motor lewat bergetar singkat dan ringan', () => {
+    hapticLewat();
+
+    expect(triggerPattern).toHaveBeenCalledTimes(1);
+    expect(triggerPattern).toHaveBeenCalledWith([
+      { time: 0, duration: 35, intensity: 0.5 },
+    ]);
+    expect(trigger).not.toHaveBeenCalled();
+  });
+
+  it('rem bergetar keras lalu lemah', () => {
+    hapticRem();
+
+    expect(triggerPattern).toHaveBeenCalledTimes(1);
+    expect(triggerPattern).toHaveBeenCalledWith([
+      { time: 0, duration: 60, intensity: 1 },
+      { time: 90, duration: 40, intensity: 0.5 },
     ]);
     expect(trigger).not.toHaveBeenCalled();
   });
@@ -94,5 +115,22 @@ describe('modul getar di iOS', () => {
 
     expect(trigger).toHaveBeenNthCalledWith(1, 'impactMedium');
     expect(trigger).toHaveBeenNthCalledWith(2, 'notificationError');
+  });
+
+  it('motor lewat bergetar impactLight', () => {
+    hapticLewat();
+
+    expect(trigger).toHaveBeenCalledTimes(1);
+    expect(trigger).toHaveBeenCalledWith('impactLight');
+  });
+
+  it('rem bergetar dua kali, keras lalu lemah', () => {
+    hapticRem();
+
+    expect(triggerPattern).toHaveBeenCalledTimes(1);
+    expect(triggerPattern).toHaveBeenCalledWith([
+      { time: 0, type: 'transient', intensity: 1, sharpness: 0.9 },
+      { time: 90, type: 'transient', intensity: 0.5, sharpness: 0.5 },
+    ]);
   });
 });
