@@ -31,6 +31,28 @@ function LogoAyun({ sudutAwal = 0 }: { sudutAwal?: number }): React.JSX.Element 
   return <Logo ayun={ayun} />;
 }
 
+/** Logo dengan huruf M yang digambar sebagian. */
+function LogoGambar({ nilaiAwal = 0 }: { nilaiAwal?: number }): React.JSX.Element {
+  const gambarM = useSharedValue(nilaiAwal);
+  return <Logo gambarM={gambarM} />;
+}
+
+/** Logo dengan helm yang diturunkan dari atas dan ditampilkan sedikit. */
+function LogoHelm({
+  turunAwal = 0,
+  tampakAwal = 1,
+  ayunAwal = 0,
+}: {
+  turunAwal?: number;
+  tampakAwal?: number;
+  ayunAwal?: number;
+}): React.JSX.Element {
+  const helmTurun = useSharedValue(turunAwal);
+  const helmTampak = useSharedValue(tampakAwal);
+  const ayun = useSharedValue(ayunAwal);
+  return <Logo ayun={ayun} helmTurun={helmTurun} helmTampak={helmTampak} />;
+}
+
 /** Daftar jalur gambar di dalam satu lapis svg. */
 function jalurLapis(svg: { props: { children?: React.ReactNode } }): string[] {
   return React.Children.toArray(svg.props.children)
@@ -149,5 +171,40 @@ describe('Logo', () => {
     const { getByTestId } = render(<Logo />);
     const gaya = StyleSheet.flatten(getByTestId('lapisan-ayun').props.style);
     expect(gaya.transform).toEqual([{ rotate: '0deg' }]);
+  });
+
+  it('huruf M tergambar sesuai nilai yang diberikan', () => {
+    const { UNSAFE_getAllByType } = render(<LogoGambar nilaiAwal={0.25} />);
+    const hurufM = UNSAFE_getAllByType(Path).find((p) => p.props.d?.startsWith('M20 108'));
+    expect(hurufM?.props.strokeDasharray).toEqual([303, 303]);
+    expect(hurufM?.props.animatedProps.strokeDashoffset).toBe(227.25);
+  });
+
+  it('huruf M tergambar penuh di nilai satu', () => {
+    const { UNSAFE_getAllByType } = render(<LogoGambar nilaiAwal={1} />);
+    const hurufM = UNSAFE_getAllByType(Path).find((p) => p.props.d?.startsWith('M20 108'));
+    expect(hurufM?.props.animatedProps.strokeDashoffset).toBe(0);
+  });
+
+  it('tanpa nilai gambar huruf M langsung utuh', () => {
+    const { UNSAFE_getAllByType } = render(<Logo />);
+    const hurufM = UNSAFE_getAllByType(Path).find((p) => p.props.d?.startsWith('M20 108'));
+    expect(hurufM?.props.strokeDasharray).toBeUndefined();
+  });
+
+  it('helm bisa diturunkan dari atas dan ditampilkan sedikit', () => {
+    const { getByTestId } = render(
+      <LogoHelm turunAwal={-40} tampakAwal={0.5} ayunAwal={10} />,
+    );
+    const gaya = StyleSheet.flatten(getByTestId('lapisan-ayun').props.style);
+    expect(gaya.transform).toEqual([{ translateY: -40 }, { rotate: '10deg' }]);
+    expect(gaya.opacity).toBe(0.5);
+  });
+
+  it('tanpa nilai turun dan tampak lapisan ayunan tetap seperti sekarang', () => {
+    const { getByTestId } = render(<Logo />);
+    const gaya = StyleSheet.flatten(getByTestId('lapisan-ayun').props.style);
+    expect(gaya.transform).toEqual([{ rotate: '0deg' }]);
+    expect('opacity' in gaya).toBe(false);
   });
 });

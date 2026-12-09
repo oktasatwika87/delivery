@@ -9,11 +9,15 @@
  * Logo dibelah jadi dua lapis: huruf M, lalu tali dan helm yang berayun.
  * Lapisan ayunan berputar dari titik gantung tali, jadi helm tetap menggantung
  * dari tali waktu bergerak.
+ *
+ * Huruf M-nya bisa digambar sedikit demi sedikit dan helmnya bisa dijatuhkan
+ * dari atas untuk pembuka.
  */
 
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
+  useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
   type SharedValue,
@@ -33,6 +37,18 @@ export const JALUR_CANGKANG =
 export const JALUR_KACA = 'M14 -60 V-14 H70';
 export const JALUR_PET = 'M6 -70 L-6 -76';
 const JALUR_TALI = 'M95 98 C103 90 120 92 118 116';
+
+/**
+ * Panjang jalur huruf M.
+ *
+ * Dua kaki tegaknya masing-masing 84, dua garis miringnya masing-masing akar dari
+ * 40 kuadrat ditambah 54 kuadrat. Totalnya sekitar 302,4, dibulatkan ke atas
+ * supaya ujungnya tidak tersisa celah.
+ */
+const PANJANG_M = 303;
+
+/** Jalur huruf M yang bisa digambar sedikit demi sedikit. */
+const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 /** Tebal garis untuk logo besar dan logo kecil. */
 const TEBAL_BESAR = {
@@ -66,9 +82,21 @@ export interface LogoProps {
   height?: number;
   /** Sudut ayunan helm dalam derajat, positif searah jam. */
   ayun?: SharedValue<number>;
+  /** Seberapa huruf M sudah tergambar, nol belum sampai satu penuh. */
+  gambarM?: SharedValue<number>;
+  /** Geser vertikal tali dan helm dalam dp, negatif ke atas. */
+  helmTurun?: SharedValue<number>;
+  /** Opasitas tali dan helm, nol sampai satu. */
+  helmTampak?: SharedValue<number>;
 }
 
-export function Logo({ height = TINGGI_BAWAAN, ayun }: LogoProps): React.JSX.Element {
+export function Logo({
+  height = TINGGI_BAWAAN,
+  ayun,
+  gambarM,
+  helmTurun,
+  helmTampak,
+}: LogoProps): React.JSX.Element {
   const { colors } = useTheme();
   const lebar = (height * LEBAR_VIEW_BOX) / TINGGI_VIEW_BOX;
   const tebal = lebar >= 120 ? TEBAL_BESAR : TEBAL_KECIL;
@@ -77,8 +105,18 @@ export function Logo({ height = TINGGI_BAWAAN, ayun }: LogoProps): React.JSX.Ele
   const ayunBawaan = useSharedValue(0);
   const nilaiAyun = ayun ?? ayunBawaan;
 
-  const gayaAyun = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${nilaiAyun.value}deg` }],
+  const gayaAyun = useAnimatedStyle(() => {
+    const transform = helmTurun
+      ? [{ translateY: helmTurun.value }, { rotate: `${nilaiAyun.value}deg` }]
+      : [{ rotate: `${nilaiAyun.value}deg` }];
+    if (helmTampak) {
+      return { transform, opacity: helmTampak.value };
+    }
+    return { transform };
+  });
+
+  const animatedHuruf = useAnimatedProps(() => ({
+    strokeDashoffset: gambarM ? PANJANG_M * (1 - gambarM.value) : 0,
   }));
 
   const sisiAyun = SETENGAH_AYUN * 2 * skala;
@@ -93,14 +131,27 @@ export function Logo({ height = TINGGI_BAWAAN, ayun }: LogoProps): React.JSX.Ele
       style={styles.wadah}
     >
       <Svg width={lebar} height={height} viewBox={VIEW_BOX}>
-        <Path
-          d={JALUR_HURUF_M}
-          fill="none"
-          stroke={colors.logoM}
-          strokeWidth={tebal.huruf}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+        {gambarM ? (
+          <AnimatedPath
+            d={JALUR_HURUF_M}
+            fill="none"
+            stroke={colors.logoM}
+            strokeWidth={tebal.huruf}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={[PANJANG_M, PANJANG_M]}
+            animatedProps={animatedHuruf}
+          />
+        ) : (
+          <Path
+            d={JALUR_HURUF_M}
+            fill="none"
+            stroke={colors.logoM}
+            strokeWidth={tebal.huruf}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
       </Svg>
       <Animated.View
         testID="lapisan-ayun"
