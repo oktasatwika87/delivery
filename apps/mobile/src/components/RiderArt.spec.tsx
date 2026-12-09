@@ -78,6 +78,32 @@ function lapisanGambar(pohon: ReturnType<typeof render>): string[] {
     .filter((id): id is string => typeof id === 'string' && id.startsWith('lapisan-'));
 }
 
+/** Lapisan gambar di dalam satu lapis, urut dari atas. */
+function lapisanDiDalam(pohon: ReturnType<typeof render>, induk: string): string[] {
+  const pembungkus = pohon.getByTestId(induk, { includeHiddenElements: true });
+  return within(pembungkus)
+    .UNSAFE_getAllByType(View)
+    .map((el) => el.props.testID)
+    .filter(
+      (id): id is string =>
+        typeof id === 'string' && id.startsWith('lapisan-') && id !== induk,
+    );
+}
+
+/** Anak gambar di dalam satu lapis svg, urut dari atas. */
+function anakGambar(pohon: ReturnType<typeof render>, lapis: string): React.ReactElement[] {
+  const svg = within(
+    pohon.getByTestId(lapis, { includeHiddenElements: true }),
+  ).UNSAFE_getAllByType(Svg)[0];
+  const daftar: React.ReactElement[] = [];
+  React.Children.forEach(svg.props.children, (anak) => {
+    if (React.isValidElement(anak)) {
+      daftar.push(anak);
+    }
+  });
+  return daftar;
+}
+
 /** Gambar dengan nilai bersama yang dibuat sendiri. */
 function Gambar({
   geserAwal = 0,
@@ -176,6 +202,49 @@ function GambarJarakRoda({
   const arah = useSharedValue(arahAwal);
   const jarakRoda = useSharedValue(jarakAwal);
   return <RiderArt geser={geser} arah={arah} jarakRoda={jarakRoda} />;
+}
+
+/** Gambar dengan kepala helm yang bisa berputar. */
+function GambarKepala({
+  sudut = 0,
+  denganOrang = false,
+}: {
+  sudut?: number;
+  denganOrang?: boolean;
+}): React.JSX.Element {
+  const kepala = useSharedValue(sudut);
+  const orang = useSharedValue(0.4);
+  return denganOrang ? (
+    <RiderArt kepala={kepala} orang={orang} />
+  ) : (
+    <RiderArt kepala={kepala} />
+  );
+}
+
+/** Gambar dengan jari roda yang bisa diredupkan. */
+function GambarJari({ opasitas = 1 }: { opasitas?: number }): React.JSX.Element {
+  const jari = useSharedValue(opasitas);
+  return <RiderArt jari={jari} />;
+}
+
+/** Gambar dengan lengan di depan dan lampu depan yang menyala. */
+function GambarLenganLampu(): React.JSX.Element {
+  const lengan = useSharedValue(0);
+  const tangan = useSharedValue(0);
+  return (
+    <RiderArt
+      lengan={lengan}
+      tangan={tangan}
+      lenganDiDepan
+      lampuDepan="#FFF1D6"
+    />
+  );
+}
+
+/** Gambar dengan bagasi yang menutupi kotak barang. */
+function GambarTutupIsi({ isi }: { isi: string }): React.JSX.Element {
+  const tutup = useSharedValue(-75);
+  return <RiderArt tutup={tutup} isi={isi} />;
 }
 
 /** Gaya gambar motor yang sedang dirender. */
@@ -621,5 +690,197 @@ describe('roda motor bisa muter tanpa gambarnya ikut geser', () => {
     expect(gaya.transform).toEqual([
       { rotate: `${sudutRoda(30, 1, UKURAN_RIDER.jariJariRoda)}deg` },
     ]);
+  });
+});
+
+describe('pilihan gambar untuk adegan', () => {
+  it('warna garis bisa diganti', () => {
+    const pohon = render(<RiderArt warna="#E3E7F1" />);
+
+    expect(kelompokUtama(pohon)?.props.stroke).toBe('#E3E7F1');
+
+    const roda = anakGambar(pohon, 'lapisan-roda');
+    expect(roda[roda.length - 1].props.stroke).toBe('#E3E7F1');
+
+    const jari = pohon
+      .UNSAFE_getAllByType(Path)
+      .find((el) => el.props.d === JALUR_JARI);
+    expect(jari?.props.stroke).toBe('#E3E7F1');
+  });
+
+  it('isi kotak barang digambar di bawah garisnya', () => {
+    const pohon = render(<RiderArt isi="#1E2230" />);
+
+    const anak = anakGambar(pohon, 'lapisan-badan');
+    expect(anak[0].type).toBe(Rect);
+    expect(anak[0].props.x).toBe(18);
+    expect(anak[0].props.y).toBe(28);
+    expect(anak[0].props.width).toBe(30);
+    expect(anak[0].props.height).toBe(22);
+    expect(anak[0].props.rx).toBe(5);
+    expect(anak[0].props.fill).toBe('#1E2230');
+    expect(anak[1].type).toBe(G);
+    expect(anak[1].props.stroke).toBe(themes.gelap.textMuted);
+  });
+
+  it('isi roda digambar di bawah garisnya', () => {
+    const pohon = render(<RiderArt isi="#0A0D17" />);
+
+    const anak = anakGambar(pohon, 'lapisan-roda');
+    expect(anak).toHaveLength(3);
+    expect(anak[0].type).toBe(Circle);
+    expect(anak[0].props.cx).toBe(40);
+    expect(anak[0].props.cy).toBe(76);
+    expect(anak[0].props.r).toBe(12);
+    expect(anak[0].props.fill).toBe('#0A0D17');
+    expect(anak[1].type).toBe(Circle);
+    expect(anak[1].props.cx).toBe(124);
+    expect(anak[1].props.cy).toBe(76);
+    expect(anak[1].props.r).toBe(12);
+    expect(anak[1].props.fill).toBe('#0A0D17');
+    expect(anak[2].type).toBe(G);
+  });
+
+  it('isi roda bisa beda dari isi kotak', () => {
+    const pohon = render(<RiderArt isi="#1E2230" isiRoda="#0A0D17" />);
+
+    const kotak = pohon
+      .UNSAFE_getAllByType(Rect)
+      .filter((el) => el.props.fill === '#1E2230');
+    expect(kotak).toHaveLength(1);
+
+    const roda = pohon
+      .UNSAFE_getAllByType(Circle)
+      .filter((el) => el.props.fill === '#0A0D17');
+    expect(roda).toHaveLength(2);
+  });
+
+  it('isi roda saja tanpa isi kotak', () => {
+    const pohon = render(<RiderArt isiRoda="#0A0D17" />);
+
+    const kotak = pohon
+      .UNSAFE_getAllByType(Rect)
+      .filter((el) => el.props.fill !== undefined);
+    expect(kotak).toHaveLength(0);
+
+    const roda = pohon
+      .UNSAFE_getAllByType(Circle)
+      .filter((el) => el.props.fill === '#0A0D17');
+    expect(roda).toHaveLength(2);
+  });
+
+  it('bagasi tidak diisi tapi roda tetap diisi', () => {
+    const pohon = render(<GambarTutupIsi isi="#1E2230" />);
+
+    const kotak = pohon
+      .UNSAFE_queryAllByType(Rect)
+      .filter((el) => el.props.fill === '#1E2230');
+    expect(kotak).toHaveLength(0);
+
+    const lingkar = pohon
+      .UNSAFE_getAllByType(Circle)
+      .filter((el) => el.props.fill === '#1E2230');
+    expect(lingkar).toHaveLength(2);
+  });
+
+  it('tanpa isi jumlah gambar tetap', () => {
+    const pohon = render(gambar());
+
+    expect(pohon.UNSAFE_getAllByType(Rect)).toHaveLength(1);
+    expect(pohon.UNSAFE_getAllByType(Circle)).toHaveLength(2);
+  });
+
+  it('lampu depan digambar di lapisan yang ikut badan', () => {
+    const pohon = render(<RiderArt lampuDepan="#FFF1D6" />);
+
+    const ikutBadan = pohon.getByTestId('lapisan-ikut-badan', {
+      includeHiddenElements: true,
+    });
+    const lampu = within(ikutBadan).getByTestId('lapisan-lampu-depan', {
+      includeHiddenElements: true,
+    });
+    const lingkar = within(lampu).UNSAFE_getAllByType(Circle)[0];
+    expect(lingkar.props.cx).toBe(116);
+    expect(lingkar.props.cy).toBe(44.5);
+    expect(lingkar.props.r).toBe(3.4);
+    expect(lingkar.props.fill).toBe('#FFF1D6');
+  });
+
+  it('tanpa lampu depan tidak ada lapis lampu', () => {
+    const pohon = render(gambar());
+
+    expect(
+      pohon.queryByTestId('lapisan-lampu-depan', { includeHiddenElements: true }),
+    ).toBeNull();
+  });
+
+  it('urutan lapis dengan lampu depan', () => {
+    const pohon = render(<GambarLenganLampu />);
+
+    expect(lapisanDiDalam(pohon, 'lapisan-ikut-badan')).toEqual([
+      'lapisan-badan',
+      'lapisan-helm',
+      'lapisan-lampu-depan',
+      'lapisan-lengan',
+    ]);
+  });
+
+  it('kepala memutar helm dari leher', () => {
+    const pohon = render(<GambarKepala sudut={12} />);
+
+    const helm = pohon.getByTestId('lapisan-helm', { includeHiddenElements: true });
+    const gaya = StyleSheet.flatten(helm.props.style);
+    expect(gaya.transform).toEqual([
+      { translateX: -6 * UKURAN_RIDER.skala },
+      { translateY: -14 * UKURAN_RIDER.skala },
+      { rotate: '12deg' },
+      { translateX: 6 * UKURAN_RIDER.skala },
+      { translateY: 14 * UKURAN_RIDER.skala },
+    ]);
+  });
+
+  it('tanpa kepala helm tidak diputar', () => {
+    const pohon = render(gambar());
+
+    const helm = pohon.getByTestId('lapisan-helm', { includeHiddenElements: true });
+    const gaya = StyleSheet.flatten(helm.props.style);
+    expect(gaya.transform).toBeUndefined();
+  });
+
+  it('kepala juga berlaku saat orang dipisah', () => {
+    const pohon = render(<GambarKepala sudut={5} denganOrang />);
+
+    const orang = pohon.getByTestId('lapisan-orang', { includeHiddenElements: true });
+    const helm = within(orang).getByTestId('lapisan-helm', {
+      includeHiddenElements: true,
+    });
+    const gaya = StyleSheet.flatten(helm.props.style);
+    expect(gaya.transform).toEqual([
+      { translateX: -6 * UKURAN_RIDER.skala },
+      { translateY: -14 * UKURAN_RIDER.skala },
+      { rotate: '5deg' },
+      { translateX: 6 * UKURAN_RIDER.skala },
+      { translateY: 14 * UKURAN_RIDER.skala },
+    ]);
+  });
+
+  it('jari roda bisa diredupkan', () => {
+    const pohon = render(<GambarJari opasitas={0.15} />);
+
+    const wadah = wadahJari(pohon);
+    expect(wadah).toHaveLength(2);
+
+    const gaya = StyleSheet.flatten(wadah[1].props.style);
+    expect(gaya.opacity).toBe(0.15);
+    expect(gaya.transform).toEqual([
+      { rotate: `${sudutRoda(0, 1, UKURAN_RIDER.jariJariRoda)}deg` },
+    ]);
+  });
+
+  it('tanpa nilai jari opasitas tidak diatur', () => {
+    const pohon = render(gambar());
+
+    const gaya = StyleSheet.flatten(wadahJari(pohon)[0].props.style);
+    expect('opacity' in gaya).toBe(false);
   });
 });

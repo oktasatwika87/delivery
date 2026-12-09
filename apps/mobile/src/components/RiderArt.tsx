@@ -9,6 +9,8 @@
  * melambai, helm, lalu roda dan jari-jari rodanya. Semua lapis ditumpuk di
  * titik yang sama. Lengan dan kemiringan gambar digerakkan lewat nilai
  * bersama, jadi pemanggil yang mengatur.
+ *
+ * Gambarnya juga bisa digambar terang dan diisi untuk adegan layar Masuk.
  */
 
 import React from 'react';
@@ -87,6 +89,10 @@ const SISI_TUTUP = 64;
 export const SUDUT_LENGAN_TURUN = 50;
 /** Titik condong gambar, yaitu di bawah roda depan. */
 const PIVOT_CONDONG = { x: 124, y: 88 };
+/** Titik leher orang, tempat helmnya diputar. */
+const TITIK_LEHER = { x: 74, y: 30 };
+/** Titik lampu depan motor. */
+const TITIK_LAMPU = { x: 116, y: 44.5, r: 3.4 };
 
 /** Ukuran gambar dan titik penting di dalamnya. */
 export interface UkuranRider {
@@ -233,11 +239,24 @@ export interface RiderArtProps {
    * Berguna untuk lambai yang tangannya ada di belakang helm.
    */
   lenganDiDepan?: boolean;
+  /** Warna garis gambar, bawaan warna teks redup tema. */
+  warna?: string;
+  /** Warna isi kotak barang dan roda, supaya gambar tidak tembus pandang. */
+  isi?: string;
+  /** Warna isi roda; kalau tidak diberi, roda memakai `isi`. */
+  isiRoda?: string;
+  /** Warna lampu depan motor, kalau tidak ada lampu tidak digambar. */
+  lampuDepan?: string;
+  /** Sudut helm dalam derajat, positif searah jarum jam, berporos di leher. */
+  kepala?: SharedValue<number>;
+  /** Opasitas jari-jari roda, nol sampai satu, nol berarti tidak terlihat. */
+  jari?: SharedValue<number>;
 }
 
 interface LayerBadanProps {
   ukuran: UkuranRider;
   warna: string;
+  isi?: string;
   adaTutup: boolean;
   adaOrang: boolean;
 }
@@ -252,6 +271,7 @@ interface LayerBadanProps {
 function LayerBadan({
   ukuran,
   warna,
+  isi,
   adaTutup,
   adaOrang,
 }: LayerBadanProps): React.JSX.Element {
@@ -276,6 +296,9 @@ function LayerBadan({
       style={[styles.lapisan, { width: ukuran.lebar, height: ukuran.tinggi }]}
     >
       <Svg width={ukuran.lebar} height={ukuran.tinggi} viewBox={VIEW_BOX}>
+        {isi && !adaTutup ? (
+          <Rect x={18} y={28} width={30} height={22} rx={5} fill={isi} />
+        ) : null}
         <G
           fill="none"
           stroke={warna}
@@ -392,42 +415,108 @@ interface LayerHelmProps {
   ukuran: UkuranRider;
   warnaCangkang: string;
   warnaKaca: string;
+  kepala?: SharedValue<number>;
 }
 
-/** Lapisan helm orang yang naik motor. */
-function LayerHelm({ ukuran, warnaCangkang, warnaKaca }: LayerHelmProps): React.JSX.Element {
+/**
+ * Lapisan helm orang yang naik motor.
+ *
+ * Kalau sudut kepala diberikan, helmnya berputar dari leher orang, jadi helm
+ * yang terlempar terlihat dari arah yang benar.
+ */
+function LayerHelm({
+  ukuran,
+  warnaCangkang,
+  warnaKaca,
+  kepala,
+}: LayerHelmProps): React.JSX.Element {
+  const skala = ukuran.skala;
+  // Lapisan diputar dari titik tengahnya, jadi geser ke leher dihitung dari
+  // tengah lapisan.
+  const geserX = (TITIK_LEHER.x - LEBAR_VIEW_BOX / 2) * skala;
+  const geserY = (TITIK_LEHER.y + ATAS_VIEW_BOX - TINGGI_VIEW_BOX / 2) * skala;
+
+  const gaya = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: geserX },
+      { translateY: geserY },
+      { rotate: `${kepala ? kepala.value : 0}deg` },
+      { translateX: -geserX },
+      { translateY: -geserY },
+    ],
+  }));
+
+  const gambarHelm = (
+    <Svg width={ukuran.lebar} height={ukuran.tinggi} viewBox={VIEW_BOX}>
+      <G transform="translate(86 21) scale(-.3 .3)">
+        <Path
+          d={JALUR_CANGKANG}
+          fill={warnaCangkang}
+          stroke={warnaCangkang}
+          strokeWidth={TEBAL_CANGKANG}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <Path
+          d={JALUR_KACA}
+          fill="none"
+          stroke={warnaKaca}
+          strokeWidth={TEBAL_KACA}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <Path
+          d={JALUR_PET}
+          fill="none"
+          stroke={warnaCangkang}
+          strokeWidth={TEBAL_PET}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </G>
+    </Svg>
+  );
+
+  if (!kepala) {
+    return (
+      <View
+        testID="lapisan-helm"
+        style={[styles.lapisan, { width: ukuran.lebar, height: ukuran.tinggi }]}
+      >
+        {gambarHelm}
+      </View>
+    );
+  }
+
+  return (
+    <Animated.View
+      testID="lapisan-helm"
+      style={[styles.lapisan, { width: ukuran.lebar, height: ukuran.tinggi }, gaya]}
+    >
+      {gambarHelm}
+    </Animated.View>
+  );
+}
+
+interface LayerLampuDepanProps {
+  ukuran: UkuranRider;
+  warna: string;
+}
+
+/**
+ * Lapisan lampu depan motor.
+ *
+ * Lampunya menempel di badan motor, jadi lapis ini diletakkan di dalam lapis
+ * yang ikut badan.
+ */
+function LayerLampuDepan({ ukuran, warna }: LayerLampuDepanProps): React.JSX.Element {
   return (
     <View
-      testID="lapisan-helm"
+      testID="lapisan-lampu-depan"
       style={[styles.lapisan, { width: ukuran.lebar, height: ukuran.tinggi }]}
     >
       <Svg width={ukuran.lebar} height={ukuran.tinggi} viewBox={VIEW_BOX}>
-        <G transform="translate(86 21) scale(-.3 .3)">
-          <Path
-            d={JALUR_CANGKANG}
-            fill={warnaCangkang}
-            stroke={warnaCangkang}
-            strokeWidth={TEBAL_CANGKANG}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <Path
-            d={JALUR_KACA}
-            fill="none"
-            stroke={warnaKaca}
-            strokeWidth={TEBAL_KACA}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <Path
-            d={JALUR_PET}
-            fill="none"
-            stroke={warnaCangkang}
-            strokeWidth={TEBAL_PET}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </G>
+        <Circle cx={TITIK_LAMPU.x} cy={TITIK_LAMPU.y} r={TITIK_LAMPU.r} fill={warna} />
       </Svg>
     </View>
   );
@@ -493,6 +582,7 @@ interface LayerOrangProps {
   lengan?: SharedValue<number>;
   tangan: SharedValue<number>;
   lenganDiDepan?: boolean;
+  kepala?: SharedValue<number>;
 }
 
 /**
@@ -511,6 +601,7 @@ function LayerOrang({
   lengan,
   tangan,
   lenganDiDepan,
+  kepala,
 }: LayerOrangProps): React.JSX.Element {
   const gaya = useAnimatedStyle(() => ({
     opacity: orang.value,
@@ -535,7 +626,12 @@ function LayerOrang({
       {lengan && !lenganDiDepan ? (
         <LayerLengan ukuran={ukuran} lengan={lengan} tangan={tangan} warna={warna} />
       ) : null}
-      <LayerHelm ukuran={ukuran} warnaCangkang={warnaCangkang} warnaKaca={warnaKaca} />
+      <LayerHelm
+        ukuran={ukuran}
+        warnaCangkang={warnaCangkang}
+        warnaKaca={warnaKaca}
+        kepala={kepala}
+      />
       {lengan && lenganDiDepan ? (
         <LayerLengan ukuran={ukuran} lengan={lengan} tangan={tangan} warna={warna} />
       ) : null}
@@ -548,12 +644,15 @@ interface LayerIkutBadanProps {
   warna: string;
   warnaCangkang: string;
   warnaKaca: string;
+  isi?: string;
+  lampuDepan?: string;
   badan: SharedValue<number>;
   lengan?: SharedValue<number>;
   tangan: SharedValue<number>;
   tutup?: SharedValue<number>;
   orang?: SharedValue<number>;
   lenganDiDepan?: boolean;
+  kepala?: SharedValue<number>;
 }
 
 /**
@@ -567,12 +666,15 @@ function LayerIkutBadan({
   warna,
   warnaCangkang,
   warnaKaca,
+  isi,
+  lampuDepan,
   badan,
   lengan,
   tangan,
   tutup,
   orang,
   lenganDiDepan,
+  kepala,
 }: LayerIkutBadanProps): React.JSX.Element {
   const skala = ukuran.skala;
 
@@ -588,6 +690,7 @@ function LayerIkutBadan({
       <LayerBadan
         ukuran={ukuran}
         warna={warna}
+        isi={isi}
         adaTutup={tutup !== undefined}
         adaOrang={orang !== undefined}
       />
@@ -602,14 +705,21 @@ function LayerIkutBadan({
           lengan={lengan}
           tangan={tangan}
           lenganDiDepan={lenganDiDepan}
+          kepala={kepala}
         />
       ) : null}
       {!orang && lengan && !lenganDiDepan ? (
         <LayerLengan ukuran={ukuran} lengan={lengan} tangan={tangan} warna={warna} />
       ) : null}
       {!orang ? (
-        <LayerHelm ukuran={ukuran} warnaCangkang={warnaCangkang} warnaKaca={warnaKaca} />
+        <LayerHelm
+          ukuran={ukuran}
+          warnaCangkang={warnaCangkang}
+          warnaKaca={warnaKaca}
+          kepala={kepala}
+        />
       ) : null}
+      {lampuDepan ? <LayerLampuDepan ukuran={ukuran} warna={lampuDepan} /> : null}
       {!orang && lengan && lenganDiDepan ? (
         <LayerLengan ukuran={ukuran} lengan={lengan} tangan={tangan} warna={warna} />
       ) : null}
@@ -624,6 +734,7 @@ interface JariRodaProps {
   arah: SharedValue<number>;
   jarakRoda?: SharedValue<number>;
   warna: string;
+  jari?: SharedValue<number>;
 }
 
 /**
@@ -639,15 +750,18 @@ function JariRoda({
   arah,
   jarakRoda,
   warna,
+  jari,
 }: JariRodaProps): React.JSX.Element {
   const skala = ukuran.skala;
   const jariJari = ukuran.jariJariRoda;
 
   const gaya = useAnimatedStyle(() => {
     const jarak = jarakRoda ? jarakRoda.value : geser.value;
-    return {
-      transform: [{ rotate: `${sudutRoda(jarak, arah.value, jariJari)}deg` }],
-    };
+    const transform = [{ rotate: `${sudutRoda(jarak, arah.value, jariJari)}deg` }];
+    if (jari) {
+      return { opacity: jari.value, transform };
+    }
+    return { transform };
   });
 
   return (
@@ -684,6 +798,8 @@ interface LayerRodaProps {
   arah: SharedValue<number>;
   jarakRoda?: SharedValue<number>;
   warna: string;
+  isi?: string;
+  jari?: SharedValue<number>;
 }
 
 /** Lapisan roda dan jari-jari rodanya. */
@@ -693,6 +809,8 @@ function LayerRoda({
   arah,
   jarakRoda,
   warna,
+  isi,
+  jari,
 }: LayerRodaProps): React.JSX.Element {
   return (
     <View
@@ -700,6 +818,11 @@ function LayerRoda({
       style={[styles.lapisan, { width: ukuran.lebar, height: ukuran.tinggi }]}
     >
       <Svg width={ukuran.lebar} height={ukuran.tinggi} viewBox={VIEW_BOX}>
+        {isi
+          ? RODA.map((roda) => (
+              <Circle key={`roda-isi-${roda.x}`} cx={roda.x} cy={roda.y} r={12} fill={isi} />
+            ))
+          : null}
         <G
           fill="none"
           stroke={warna}
@@ -721,6 +844,7 @@ function LayerRoda({
           arah={arah}
           jarakRoda={jarakRoda}
           warna={warna}
+          jari={jari}
         />
       ))}
     </View>
@@ -739,6 +863,12 @@ export function RiderArt({
   tutup,
   orang,
   lenganDiDepan = false,
+  warna,
+  isi,
+  isiRoda,
+  lampuDepan,
+  kepala,
+  jari,
 }: RiderArtProps = {}): React.JSX.Element {
   const { colors } = useTheme();
   const geserBawaan = useSharedValue(0);
@@ -758,6 +888,7 @@ export function RiderArt({
   const ukuran = ukuranRider(lebar);
   const skala = ukuran.skala;
   const adaCondong = condong !== undefined;
+  const warnaGaris = warna ?? colors.textMuted;
 
   const gayaGerak = useAnimatedStyle(() => {
     if (!adaCondong) {
@@ -798,22 +929,27 @@ export function RiderArt({
     >
       <LayerIkutBadan
         ukuran={ukuran}
-        warna={colors.textMuted}
+        warna={warnaGaris}
         warnaCangkang={colors.accent}
         warnaKaca={colors.logoVisor}
+        isi={isi}
+        lampuDepan={lampuDepan}
         badan={nilaiBadan}
         lengan={lengan ? nilaiLengan : undefined}
         tangan={nilaiTangan}
         tutup={tutup}
         orang={orang}
         lenganDiDepan={lenganDiDepan}
+        kepala={kepala}
       />
       <LayerRoda
         ukuran={ukuran}
         geser={nilaiGeser}
         arah={nilaiArah}
         jarakRoda={jarakRoda}
-        warna={colors.textMuted}
+        warna={warnaGaris}
+        isi={isiRoda ?? isi}
+        jari={jari}
       />
     </Animated.View>
   );
