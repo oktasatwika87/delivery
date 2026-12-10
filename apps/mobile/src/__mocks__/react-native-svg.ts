@@ -4,8 +4,8 @@
  * react-native-svg asli butuh native module, jadi di jest repo ini
  * dipetakan ke file ini lewat moduleNameMapper di jest.config.js.
  * Yang dibutuhkan tes cuma props Svg, Path, Polygon, G, Defs, Pattern, Rect,
- * LinearGradient, Stop, Circle, dan Line, jadi komponennya meneruskan props
- * itu apa adanya.
+ * LinearGradient, Stop, Circle, Line, RadialGradient, dan Ellipse, jadi
+ * komponennya meneruskan props itu apa adanya.
  *
  * Polanya sama dengan tiruan react-native di src/__mocks__/react-native.ts.
  */
@@ -33,6 +33,8 @@ const LinearGradient = makeComponent('LinearGradient');
 const Stop = makeComponent('Stop');
 const Circle = makeComponent('Circle');
 const Line = makeComponent('Line');
+const RadialGradient = makeComponent('RadialGradient');
+const Ellipse = makeComponent('Ellipse');
 
 module.exports = {
   __esModule: true,
@@ -48,4 +50,6 @@ module.exports = {
   Stop,
   Circle,
   Line,
+  RadialGradient,
+  Ellipse,
 };
