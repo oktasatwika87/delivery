@@ -459,7 +459,7 @@ describe('FormMasuk', () => {
     renderForm({ arahMasuk: 'bawah' });
 
     expect(bawah.mock.calls.map((panggilan) => panggilan[0])).toEqual([
-      420, 470, 520, 570, 620,
+      380, 430, 480, 530, 580,
     ]);
     expect(kiri).not.toHaveBeenCalled();
   });

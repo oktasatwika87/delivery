@@ -25,8 +25,8 @@ describe('masukAnak', () => {
     masukAnak('bawah', 0);
     masukAnak('bawah', 2);
 
-    expect(bawah).toHaveBeenNthCalledWith(1, 420);
-    expect(bawah).toHaveBeenNthCalledWith(2, 520);
+    expect(bawah).toHaveBeenNthCalledWith(1, 380);
+    expect(bawah).toHaveBeenNthCalledWith(2, 480);
     expect(kanan).not.toHaveBeenCalled();
     expect(kiri).not.toHaveBeenCalled();
   });

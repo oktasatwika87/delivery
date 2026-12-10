@@ -15,11 +15,7 @@ import {
 } from '../components/motion/presets';
 import { useTheme } from '../theme/ThemeProvider';
 import { motion, size, space, type } from '../theme/tokens';
-import {
-  JADWAL_KE_DAFTAR,
-  JADWAL_KE_MASUK,
-  JADWAL_MASUK_PERTAMA,
-} from './jadwalMasuk';
+import { JADWAL_FORM } from './jadwalAdegan';
 
 /** Cara anak form muncul saat form dipasang. */
 export type ArahMasuk = 'bawah' | 'kiri' | 'kanan' | 'diam';
@@ -38,12 +34,12 @@ export function masukAnak(arah: ArahMasuk, indeks: number) {
     return undefined;
   }
   if (arah === 'bawah') {
-    return enterFromBelow(JADWAL_MASUK_PERTAMA.form + indeks * motion.stagger.enter);
+    return enterFromBelow(JADWAL_FORM.muncul + indeks * motion.stagger.enter);
   }
   if (arah === 'kanan') {
-    return masukDariKanan(JADWAL_KE_DAFTAR.form + indeks * motion.stagger.enter);
+    return masukDariKanan(JADWAL_FORM.keDaftar + indeks * motion.stagger.enter);
   }
-  return masukDariKiri(JADWAL_KE_MASUK.form + indeks * motion.stagger.enter);
+  return masukDariKiri(JADWAL_FORM.keMasuk + indeks * motion.stagger.enter);
 }
 
 export interface BarisPindahProps {
