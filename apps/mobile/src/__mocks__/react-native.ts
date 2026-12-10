@@ -102,7 +102,21 @@ const TextInput = React.forwardRef(function TextInput(
 TextInput.displayName = 'TextInput';
 const Image = makeComponent('Image');
 const Switch = makeComponent('Switch');
-const ScrollView = makeComponent('ScrollView');
+// ScrollView stub jadi kelas komponen, karena layar memanggil scrollTo lewat
+// ref, dan tes memata-matai ScrollView.prototype.scrollTo.
+interface PropsScrollView {
+  children?: ReactNode;
+  [key: string]: unknown;
+}
+
+class ScrollView extends React.Component<PropsScrollView> {
+  scrollTo(): void {}
+
+  render() {
+    return React.createElement('ScrollView', this.props, this.props.children);
+  }
+}
+ScrollView.displayName = 'ScrollView';
 const Modal = makeComponent('Modal');
 const TouchableOpacity = makeComponent('TouchableOpacity');
 

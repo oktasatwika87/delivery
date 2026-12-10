@@ -1,12 +1,13 @@
 /**
  * Tes layar Masuk dan Daftar.
  *
- * Yang diuji: tata panel sesuai ukuran layar, perpindahan mode, banner sesi,
- * lambai panelists, dan alur berhasil masuk dan berhasil daftar.
+ * Yang diuji: letak adegan, merek, dan lembar, gerak masuk langsung,
+ * perpindahan mode, banner sesi, lambai panelists, dan alur berhasil masuk
+ * dan berhasil daftar.
  */
 
 import React from 'react';
-import { Keyboard, StatusBar } from 'react-native';
+import { Keyboard, ScrollView, StatusBar, StyleSheet } from 'react-native';
 import {
   act,
   fireEvent,
@@ -15,28 +16,127 @@ import {
 } from '@testing-library/react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as reanimated from 'react-native-reanimated';
+import { LinearGradient } from 'react-native-svg';
 
 import { LayarMasuk } from './LayarMasuk';
 import type { FormMasukProps } from './FormMasuk';
 import type { FormDaftarProps } from './FormDaftar';
-import type { PanelMerekProps } from './PanelMerek';
+import { MASUK_LANGSUNG } from './jadwalAdegan';
+
+/** Bentuk gaya yang dibaca di tes. */
+interface Gaya {
+  top?: number;
+  left?: number;
+  right?: number;
+  width?: number;
+  height?: number;
+  position?: string;
+  marginTop?: number;
+  paddingTop?: number;
+  borderTopLeftRadius?: number;
+  borderTopRightRadius?: number;
+  borderTopWidth?: number;
+  borderTopColor?: string;
+  backgroundColor?: string;
+  opacity?: number;
+  transform?: { translateY?: number }[];
+}
+
+/** Keadaan mode yang dibaca dari komponen yang ditiru. */
+interface KeadaanUji {
+  mode: string;
+  nilai: { value: number };
+  diam: boolean;
+}
+
+/** Props DuniaGerbang yang dibaca di tes. */
+interface PropsDunia {
+  lebar: number;
+  mode: KeadaanUji;
+}
+
+/** Props JalanPanel yang dibaca di tes. */
+interface PropsJalan {
+  lebar: number;
+  kiriMotor: number;
+  rodaDepanX: number;
+}
+
+/** Props MotorSinematik yang dibaca di tes. */
+interface PropsMotor {
+  kiri: number;
+}
+
+/** Props MerekPanel yang dibaca di tes. */
+interface PropsMerek {
+  lebar: number;
+  atas: number;
+}
+
+/** Hasil hook dunia yang ditiru. */
+interface HasilDunia {
+  nilai: Record<string, unknown>;
+  bangun: jest.Mock;
+}
+
+/** Hasil hook jalan yang ditiru. */
+interface HasilJalan {
+  nilai: Record<string, unknown>;
+  bangun: jest.Mock;
+}
+
+/** Hasil hook motor yang ditiru. */
+interface HasilMotor {
+  nilai: { geser: { value: number }; rem: { value: number } };
+  datang: jest.Mock;
+  taruh: jest.Mock;
+}
+
+/** Hasil hook merek yang ditiru. */
+interface HasilMerek {
+  nilai: Record<string, unknown>;
+  muncul: jest.Mock;
+  kilau: jest.Mock;
+  aturKalimat: jest.Mock;
+}
+
+/** Bentuk simpul pohon uji. */
+interface Simpul {
+  type: string;
+  props: Record<string, unknown>;
+}
 
 // Props terakhir yang diterima tiap komponen yang ditiru.
-var mockPropsPanel: PanelMerekProps | null = null;
 var mockPropsMasuk: FormMasukProps | null = null;
 var mockPropsDaftar: FormDaftarProps | null = null;
+var mockPropsDunia: PropsDunia | null = null;
+var mockPropsJalan: PropsJalan | null = null;
+var mockPropsMotor: PropsMotor | null = null;
+var mockPropsMerek: PropsMerek | null = null;
+
+// Argumen terakhir yang diterima tiap hook yang ditiru.
+var mockArgsDunia: { tampil: boolean; gerakBerulang: boolean } | null = null;
+var mockArgsJalan: boolean | null = null;
+var mockArgsMotor: number | null = null;
+var mockArgsMerek: boolean | null = null;
+var mockPanggilanMotor = 0;
+/** True kalau lambai lagi boleh jalan. */
+var mockAktifLambai = false;
+
+// Hasil hook yang ditiru, dibuat ulang tiap tes.
+var mockDunia: HasilDunia;
+var mockJalan: HasilJalan;
+var mockMotor: HasilMotor;
+var mockMerek: HasilMerek;
+/** Nilai bersama lambai yang ditiru. */
+var mockNilaiLambai = {
+  lengan: { value: 0 },
+  tangan: { value: 0 },
+  badan: { value: 0 },
+};
+
 /** Apakah aplikasi dianggap sedang di depan. */
 var mockAppAktif = true;
-
-jest.mock('./PanelMerek', () => {
-  const ReactMod = require('react');
-  return {
-    PanelMerek: (props: PanelMerekProps) => {
-      mockPropsPanel = props;
-      return ReactMod.createElement('View', { testID: 'panel-merek' });
-    },
-  };
-});
 
 jest.mock('./FormMasuk', () => {
   const ReactMod = require('react');
@@ -58,6 +158,61 @@ jest.mock('./FormDaftar', () => {
   };
 });
 
+jest.mock('./DuniaGerbang', () => {
+  const ReactMod = require('react');
+  return {
+    useDuniaGerbang: (args: { tampil: boolean; gerakBerulang: boolean }) => {
+      mockArgsDunia = args;
+      return mockDunia;
+    },
+    DuniaGerbang: (props: PropsDunia) => {
+      mockPropsDunia = props;
+      return ReactMod.createElement('View', { testID: 'dunia-gerbang' });
+    },
+  };
+});
+
+jest.mock('./JalanPanel', () => ({
+  useJalanPanel: (tampil: boolean) => {
+    mockArgsJalan = tampil;
+    return mockJalan;
+  },
+  JalanPanel: (props: PropsJalan) => {
+    mockPropsJalan = props;
+    return null;
+  },
+}));
+
+jest.mock('./MotorSinematik', () => ({
+  useMotorSinematik: (geserAwal: number) => {
+    mockArgsMotor = geserAwal;
+    mockPanggilanMotor += 1;
+    return mockMotor;
+  },
+  MotorSinematik: (props: PropsMotor) => {
+    mockPropsMotor = props;
+    return null;
+  },
+}));
+
+jest.mock('./MerekPanel', () => ({
+  useMerekPanel: (tampil: boolean) => {
+    mockArgsMerek = tampil;
+    return mockMerek;
+  },
+  MerekPanel: (props: PropsMerek) => {
+    mockPropsMerek = props;
+    return null;
+  },
+}));
+
+jest.mock('../components/motion/useLambai', () => ({
+  useLambai: (aktif: boolean) => {
+    mockAktifLambai = aktif;
+    return mockNilaiLambai;
+  },
+}));
+
 jest.mock('../customer/useAppAktif', () => ({
   useAppAktif: () => mockAppAktif,
 }));
@@ -76,12 +231,99 @@ function kirimLayout(
   });
 }
 
+/** Membaca gaya satu bagian yang sedang dirender. */
+function gaya(pohon: RenderResult, testID: string): Gaya {
+  const gayaMentah = StyleSheet.flatten(
+    pohon.getByTestId(testID, { includeHiddenElements: true }).props.style,
+  );
+  if (typeof gayaMentah !== 'object' || gayaMentah === null) {
+    return {};
+  }
+  return gayaMentah;
+}
+
+/** Menentukan apakah satu anak pohon uji adalah simpul. */
+function adalahSimpul(anak: unknown): anak is Simpul {
+  return (
+    anak !== null &&
+    typeof anak === 'object' &&
+    'type' in anak &&
+    'props' in anak
+  );
+}
+
+/** Anak langsung akar pohon uji, dari depan ke belakang. */
+function anakLayar(pohon: RenderResult): Simpul[] {
+  const akar = pohon.toJSON();
+  if (akar === null || Array.isArray(akar)) {
+    return [];
+  }
+  const isi: unknown[] = akar.children ?? [];
+  return isi.filter(adalahSimpul);
+}
+
+/** Layar Masuk yang sedang diuji. */
+function renderLayar(
+  onLoginSuccess: () => void = jest.fn(),
+  onRegisterSuccess: () => void = jest.fn(),
+  logoutReason?: 'auth-expired' | 'manual',
+): RenderResult {
+  return render(
+    <LayarMasuk
+      onLoginSuccess={onLoginSuccess}
+      onRegisterSuccess={onRegisterSuccess}
+      logoutReason={logoutReason}
+    />,
+  );
+}
+
+/** Render ulang layar dengan props yang sama. */
+function ulangLayar(
+  pohon: RenderResult,
+  onLoginSuccess: () => void,
+  onRegisterSuccess: () => void,
+): void {
+  pohon.rerender(
+    <LayarMasuk
+      onLoginSuccess={onLoginSuccess}
+      onRegisterSuccess={onRegisterSuccess}
+    />,
+  );
+}
+
 describe('LayarMasuk', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockPropsPanel = null;
     mockPropsMasuk = null;
     mockPropsDaftar = null;
+    mockPropsDunia = null;
+    mockPropsJalan = null;
+    mockPropsMotor = null;
+    mockPropsMerek = null;
+    mockArgsDunia = null;
+    mockArgsJalan = null;
+    mockArgsMotor = null;
+    mockArgsMerek = null;
+    mockPanggilanMotor = 0;
+    mockAktifLambai = false;
+    mockDunia = { nilai: {}, bangun: jest.fn() };
+    mockJalan = { nilai: {}, bangun: jest.fn() };
+    mockMotor = {
+      nilai: { geser: { value: 0 }, rem: { value: 0 } },
+      datang: jest.fn(),
+      taruh: jest.fn(),
+    };
+    mockMerek = {
+      nilai: {},
+      muncul: jest.fn(),
+      kilau: jest.fn(),
+      aturKalimat: jest.fn(),
+    };
+    mockNilaiLambai = {
+      lengan: { value: 0 },
+      tangan: { value: 0 },
+      badan: { value: 0 },
+    };
     mockAppAktif = true;
     mockInsets.mockReturnValue({ top: 0, bottom: 0, left: 0, right: 0 });
   });
@@ -91,119 +333,167 @@ describe('LayarMasuk', () => {
     jest.useRealTimers();
   });
 
-  it('sebelum ukuran layar diketahui: layar dan status bar ada, panel belum', () => {
-    const pohon = render(
-      <LayarMasuk
-        onLoginSuccess={jest.fn()}
-        onRegisterSuccess={jest.fn()}
-      />,
-    );
+  it('sebelum ukuran layar diketahui: status bar tembus, isi belum', () => {
+    const pohon = renderLayar();
 
-    expect(pohon.getByTestId('layar-masuk')).toBeTruthy();
     const bar = pohon.UNSAFE_getByType(StatusBar);
     expect(bar.props.barStyle).toBe('light-content');
-    expect(bar.props.backgroundColor).toBe('#181A22');
+    expect(bar.props.backgroundColor).toBe('transparent');
+    expect(bar.props.translucent).toBe(true);
     expect(pohon.queryByTestId('gulir-masuk')).toBeNull();
-    expect(pohon.queryByTestId('panel-merek')).toBeNull();
+    expect(mockPanggilanMotor).toBe(0);
   });
 
-  it('ukuran 360 x 800 tanpa inset: panel dan form masuk dapat ukuran yang tepat', () => {
-    const pohon = render(
-      <LayarMasuk
-        onLoginSuccess={jest.fn()}
-        onRegisterSuccess={jest.fn()}
-      />,
-    );
+  it('360 x 800 tanpa inset: adegan, merek, dan lembar di tempatnya', () => {
+    const pohon = renderLayar();
 
     kirimLayout(pohon, 360, 800);
 
-    expect(mockPropsPanel).not.toBeNull();
-    expect(mockPropsPanel?.lebar).toBe(360);
-    expect(mockPropsPanel?.tinggiMasuk).toBe(384);
-    expect(mockPropsPanel?.jarakAtasMasuk).toBe(64);
-    expect(mockPropsPanel?.tinggiDaftar).toBe(262);
-    expect(mockPropsPanel?.jarakAtasDaftar).toBe(64);
-    expect(mockPropsPanel?.mode).toBe('masuk');
-    expect(mockPropsPanel?.pergi).toBe(false);
+    const gayaPanggung = gaya(pohon, 'panggung-adegan');
+    expect(gayaPanggung.top).toBe(0);
+    expect(gayaPanggung.width).toBe(360);
+    expect(gayaPanggung.height).toBe(440);
 
+    expect(mockPropsMerek?.lebar).toBe(360);
+    expect(mockPropsMerek?.atas).toBe(0);
+    expect(mockPropsDunia?.lebar).toBe(360);
+    expect(mockPropsJalan?.kiriMotor).toBe(105);
+    expect(mockPropsJalan?.rodaDepanX).toBe(221.25);
+    expect(mockPropsMotor?.kiri).toBe(105);
+    expect(mockArgsMotor).toBe(-480);
+
+    expect(gaya(pohon, 'ruang-adegan').height).toBe(340);
+
+    const gayaMuka = gaya(pohon, 'muka-lembar');
+    expect(gayaMuka.marginTop).toBe(44);
+    expect(gayaMuka.borderTopLeftRadius).toBe(28);
+    expect(gayaMuka.borderTopRightRadius).toBe(28);
+    expect(gayaMuka.borderTopWidth).toBe(1);
+    expect(gayaMuka.borderTopColor).toBe('#F2F3F71C');
+    expect(gayaMuka.backgroundColor).toBe('#121319');
+    expect(gayaMuka.paddingTop).toBe(8);
+
+    const gayaBayangan = gaya(pohon, 'bayangan-lembar');
+    expect(gayaBayangan.top).toBe(0);
+    expect(gayaBayangan.height).toBe(72);
+    expect(gayaBayangan.width).toBe(360);
+
+    const gradien = pohon.UNSAFE_getByType(LinearGradient);
+    expect(gradien.props.id).toBe('bayangan-lembar');
+    const stops = gradien.props.children;
+    expect(stops).toHaveLength(3);
+    expect(stops[0].props.offset).toBe(0);
+    expect(stops[0].props.stopOpacity).toBe(0);
+    expect(stops[1].props.offset).toBeCloseTo(44 / 72);
+    expect(stops[1].props.stopOpacity).toBe(0.5);
+    expect(stops[2].props.offset).toBe(1);
+    expect(stops[2].props.stopOpacity).toBe(0.5);
+
+    expect(gaya(pohon, 'wadah-form').height).toBe(406);
     expect(mockPropsMasuk?.arahMasuk).toBe('bawah');
     expect(mockPropsMasuk?.insetBawah).toBe(0);
 
     const gulir = pohon.getByTestId('gulir-masuk');
     expect(gulir.props.keyboardShouldPersistTaps).toBe('handled');
     expect(gulir.props.automaticallyAdjustKeyboardInsets).toBe(true);
+    expect(gulir.props.contentInsetAdjustmentBehavior).toBe('never');
   });
 
-  it('inset atas dan bawah ikut dihitung di tinggi panel dan padding form', () => {
+  it('inset atas 59 dan bawah 34 di 360 x 852', () => {
     mockInsets.mockReturnValue({ top: 59, bottom: 34, left: 0, right: 0 });
 
-    const pohon = render(
-      <LayarMasuk
-        onLoginSuccess={jest.fn()}
-        onRegisterSuccess={jest.fn()}
-      />,
-    );
+    const pohon = renderLayar();
 
     kirimLayout(pohon, 360, 852);
 
-    expect(mockPropsPanel?.tinggiMasuk).toBe(412);
-    expect(mockPropsPanel?.jarakAtasMasuk).toBe(92);
-    expect(mockPropsPanel?.tinggiDaftar).toBe(284);
-    expect(mockPropsPanel?.jarakAtasDaftar).toBe(86);
+    expect(gaya(pohon, 'panggung-adegan').top).toBe(20);
+    expect(mockPropsMerek?.atas).toBe(39.5);
+    expect(gaya(pohon, 'ruang-adegan').height).toBe(360);
+    expect(gaya(pohon, 'penutup-status-bar').height).toBe(59);
+    expect(gaya(pohon, 'wadah-form').height).toBe(440);
     expect(mockPropsMasuk?.insetBawah).toBe(34);
   });
 
-  it('ukuran kedua tidak mengubah tata panel', () => {
-    const pohon = render(
-      <LayarMasuk
-        onLoginSuccess={jest.fn()}
-        onRegisterSuccess={jest.fn()}
-      />,
-    );
+  it('ukuran yang lebih tinggi dipakai, yang lebih pendek diabaikan', () => {
+    const pohon = renderLayar();
+
+    kirimLayout(pohon, 360, 776);
+
+    expect(gaya(pohon, 'panggung-adegan').top).toBe(-22);
+    expect(gaya(pohon, 'ruang-adegan').height).toBe(318);
 
     kirimLayout(pohon, 360, 800);
+
+    expect(gaya(pohon, 'panggung-adegan').top).toBe(0);
+    expect(gaya(pohon, 'ruang-adegan').height).toBe(340);
+
     kirimLayout(pohon, 360, 500);
 
-    expect(mockPropsPanel?.tinggiMasuk).toBe(384);
-    expect(mockPropsPanel?.jarakAtasMasuk).toBe(64);
-    expect(mockPropsPanel?.tinggiDaftar).toBe(262);
-    expect(mockPropsPanel?.jarakAtasDaftar).toBe(64);
+    expect(gaya(pohon, 'panggung-adegan').top).toBe(0);
+    expect(gaya(pohon, 'ruang-adegan').height).toBe(340);
+    expect(mockDunia.bangun).toHaveBeenCalledTimes(1);
   });
 
-  it('ke Daftar: papan ketik ditutup, form Daftar tampil, dan panel ikut mode Daftar', () => {
-    const pohon = render(
-      <LayarMasuk
-        onLoginSuccess={jest.fn()}
-        onRegisterSuccess={jest.fn()}
-      />,
-    );
+  it('masuk langsung: semua lapisan dibangun dengan jadwalnya', () => {
+    const spyWithDelay = jest.spyOn(reanimated, 'withDelay');
+    const onLoginSuccess = jest.fn();
+    const onRegisterSuccess = jest.fn();
+
+    const pohon = renderLayar(onLoginSuccess, onRegisterSuccess);
 
     kirimLayout(pohon, 360, 800);
 
-    const keluarMasuk = pohon.getByTestId('wadah-form-masuk');
-    expect(keluarMasuk.props.exiting).toBe(reanimated.FadeOutLeft);
+    expect(mockArgsDunia).toEqual({ tampil: false, gerakBerulang: true });
+    expect(mockArgsJalan).toBe(false);
+    expect(mockArgsMerek).toBe(false);
+    expect(mockDunia.bangun).toHaveBeenCalledWith(MASUK_LANGSUNG);
+    expect(mockJalan.bangun).toHaveBeenCalledWith(MASUK_LANGSUNG);
+    expect(mockMotor.datang).toHaveBeenCalledWith(150, -480);
+    expect(mockMerek.muncul).toHaveBeenCalledWith(MASUK_LANGSUNG);
+    expect(spyWithDelay).toHaveBeenCalledWith(60, expect.anything());
+
+    expect(gaya(pohon, 'lembar').transform).toEqual([{ translateY: 440 }]);
+    expect(gaya(pohon, 'penutup-status-bar').opacity).toBe(0);
+
+    ulangLayar(pohon, onLoginSuccess, onRegisterSuccess);
+
+    expect(gaya(pohon, 'lembar').transform).toEqual([{ translateY: 0 }]);
+    expect(gaya(pohon, 'penutup-status-bar').opacity).toBe(1);
+  });
+
+  it('ke Daftar: gulir ke atas, form Daftar, dan adegan langsung di tempat Daftar', () => {
+    const spyGulir = jest.spyOn(ScrollView.prototype, 'scrollTo');
+
+    const pohon = renderLayar();
+
+    kirimLayout(pohon, 360, 800);
 
     act(() => {
       mockPropsMasuk?.onKeDaftar();
     });
 
     expect(Keyboard.dismiss).toHaveBeenCalled();
+    expect(spyGulir).toHaveBeenCalledWith({ y: 0, animated: true });
     expect(pohon.queryByTestId('form-masuk')).toBeNull();
     expect(pohon.getByTestId('form-daftar')).toBeTruthy();
     expect(mockPropsDaftar?.arahMasuk).toBe('kanan');
-    expect(mockPropsPanel?.mode).toBe('daftar');
     expect(pohon.getByTestId('wadah-form-daftar').props.exiting).toBe(
       reanimated.FadeOutRight,
     );
+    expect(mockMotor.taruh).toHaveBeenCalledWith(287);
+    expect(mockMerek.aturKalimat).toHaveBeenCalledWith(false);
+    expect(mockPropsDunia?.mode.mode).toBe('daftar');
+    expect(mockPropsDunia?.mode.nilai.value).toBe(1);
+    expect(mockPropsDunia?.mode.diam).toBe(false);
+    expect(gaya(pohon, 'lapis-depan').transform).toEqual([{ translateY: -64 }]);
+    expect(gaya(pohon, 'ruang-adegan').height).toBe(208);
+    expect(gaya(pohon, 'wadah-form').height).toBe(534);
   });
 
-  it('kembali ke Masuk: form Masuk tampil dan keluar ke kiri', () => {
-    const pohon = render(
-      <LayarMasuk
-        onLoginSuccess={jest.fn()}
-        onRegisterSuccess={jest.fn()}
-      />,
-    );
+  it('kembali ke Masuk: form Masuk arahMasuk kiri', () => {
+    const spyGulir = jest.spyOn(ScrollView.prototype, 'scrollTo');
+
+    const pohon = renderLayar();
 
     kirimLayout(pohon, 360, 800);
 
@@ -214,19 +504,255 @@ describe('LayarMasuk', () => {
       mockPropsDaftar?.onKeMasuk();
     });
 
-    expect(pohon.getByTestId('form-masuk')).toBeTruthy();
     expect(mockPropsMasuk?.arahMasuk).toBe('kiri');
-    expect(mockPropsPanel?.mode).toBe('masuk');
+    expect(mockMotor.taruh).toHaveBeenCalledWith(0);
+    expect(mockMerek.aturKalimat).toHaveBeenCalledWith(true);
+    expect(mockPropsDunia?.mode.nilai.value).toBe(0);
+    expect(gaya(pohon, 'ruang-adegan').height).toBe(340);
+    expect(spyGulir).toHaveBeenCalledTimes(2);
+  });
+
+  it('tinggi lembar mengikuti form yang tampil', () => {
+    const pohon = renderLayar();
+
+    kirimLayout(pohon, 360, 800);
+
+    const gayaForm = StyleSheet.flatten(
+      pohon.getByTestId('wadah-form-masuk').props.style,
+    );
+    expect(gayaForm.position).toBe('absolute');
+    expect(gayaForm.left).toBe(0);
+    expect(gayaForm.right).toBe(0);
+    expect(gayaForm.top).toBe(0);
+
+    fireEvent(pohon.getByTestId('wadah-form-masuk'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 450 } },
+    });
+
+    expect(gaya(pohon, 'wadah-form').height).toBe(450);
+
+    act(() => {
+      mockPropsMasuk?.onKeDaftar();
+    });
+
+    fireEvent(pohon.getByTestId('wadah-form-daftar'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 600 } },
+    });
+
+    expect(gaya(pohon, 'wadah-form').height).toBe(600);
+
+    act(() => {
+      mockPropsDaftar?.onKeMasuk();
+    });
+
+    expect(gaya(pohon, 'wadah-form').height).toBe(450);
+  });
+
+  it('lambai hanya saat Masuk, app aktif, form tenang, dan sesudah waktunya', () => {
+    jest.useFakeTimers();
+    const onLoginSuccess = jest.fn();
+    const onRegisterSuccess = jest.fn();
+
+    const pohon = renderLayar(onLoginSuccess, onRegisterSuccess);
+
+    kirimLayout(pohon, 360, 800);
+
+    expect(mockAktifLambai).toBe(false);
+
+    act(() => {
+      jest.advanceTimersByTime(1799);
+    });
+    expect(mockAktifLambai).toBe(false);
+
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(mockAktifLambai).toBe(true);
+
+    act(() => {
+      mockPropsMasuk?.onTenangBerubah(false);
+    });
+    expect(mockAktifLambai).toBe(false);
+
+    act(() => {
+      mockPropsMasuk?.onTenangBerubah(true);
+    });
+    expect(mockAktifLambai).toBe(true);
+
+    mockAppAktif = false;
+    ulangLayar(pohon, onLoginSuccess, onRegisterSuccess);
+    expect(mockAktifLambai).toBe(false);
+
+    mockAppAktif = true;
+    ulangLayar(pohon, onLoginSuccess, onRegisterSuccess);
+    expect(mockAktifLambai).toBe(true);
+
+    act(() => {
+      mockPropsMasuk?.onKeDaftar();
+    });
+    expect(mockAktifLambai).toBe(false);
+
+    act(() => {
+      mockPropsDaftar?.onKeMasuk();
+    });
+    expect(mockAktifLambai).toBe(false);
+
+    act(() => {
+      jest.advanceTimersByTime(1800);
+    });
+    expect(mockAktifLambai).toBe(true);
+
+    act(() => {
+      mockPropsMasuk?.onBerhasil();
+    });
+    expect(mockAktifLambai).toBe(false);
+  });
+
+  it('berhasil Masuk: form pudar lalu app diberi tahu setelah waktunya', () => {
+    jest.useFakeTimers();
+    const spyWithDelay = jest.spyOn(reanimated, 'withDelay');
+    const onLoginSuccess = jest.fn();
+
+    const pohon = renderLayar(onLoginSuccess);
+
+    kirimLayout(pohon, 360, 800);
+
+    act(() => {
+      mockPropsMasuk?.onBerhasil();
+    });
+
+    expect(spyWithDelay).toHaveBeenCalledWith(1000, expect.anything());
+
+    act(() => {
+      jest.advanceTimersByTime(1399);
+    });
+    expect(onLoginSuccess).not.toHaveBeenCalled();
+
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(onLoginSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('berhasil Daftar: app diberi tahu setelah waktunya', () => {
+    jest.useFakeTimers();
+    const onRegisterSuccess = jest.fn();
+
+    const pohon = renderLayar(jest.fn(), onRegisterSuccess);
+
+    kirimLayout(pohon, 360, 800);
+
+    act(() => {
+      mockPropsMasuk?.onKeDaftar();
+    });
+    act(() => {
+      mockPropsDaftar?.onBerhasil();
+    });
+
+    act(() => {
+      jest.advanceTimersByTime(959);
+    });
+    expect(onRegisterSuccess).not.toHaveBeenCalled();
+
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(onRegisterSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('kurangi gerakan: semua langsung di tempat dan tanpa gerak', () => {
+    jest.spyOn(reanimated, 'useReducedMotion').mockReturnValue(true);
+    const spyTiming = jest.spyOn(reanimated, 'withTiming');
+    const spyDelay = jest.spyOn(reanimated, 'withDelay');
+    const spyGulir = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    const onLoginSuccess = jest.fn();
+    const onRegisterSuccess = jest.fn();
+
+    const pohon = renderLayar(onLoginSuccess, onRegisterSuccess);
+
+    kirimLayout(pohon, 360, 800);
+
+    expect(mockArgsMotor).toBe(0);
+    expect(mockArgsDunia).toEqual({ tampil: true, gerakBerulang: false });
+    expect(mockArgsJalan).toBe(true);
+    expect(mockArgsMerek).toBe(true);
+    expect(mockDunia.bangun).not.toHaveBeenCalled();
+    expect(mockMotor.datang).not.toHaveBeenCalled();
+    expect(mockMerek.muncul).not.toHaveBeenCalled();
+    expect(spyTiming).not.toHaveBeenCalled();
+    expect(spyDelay).not.toHaveBeenCalled();
+    expect(gaya(pohon, 'lembar').transform).toEqual([{ translateY: 0 }]);
+    expect(gaya(pohon, 'penutup-status-bar').opacity).toBe(1);
+    expect(mockPropsMasuk?.arahMasuk).toBe('diam');
+    expect(pohon.getByTestId('wadah-form-masuk').props.exiting).toBeUndefined();
+
+    act(() => {
+      mockPropsMasuk?.onBerhasil();
+    });
+    expect(onLoginSuccess).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      mockPropsMasuk?.onKeDaftar();
+    });
+
+    expect(spyGulir).toHaveBeenCalledWith({ y: 0, animated: false });
+    expect(mockPropsDunia?.mode.diam).toBe(true);
+    expect(gaya(pohon, 'ruang-adegan').height).toBe(208);
+    expect(gaya(pohon, 'lapis-depan').transform).toEqual([{ translateY: -64 }]);
+
+    const nilaiMode = mockPropsDunia?.mode.nilai;
+    if (nilaiMode !== undefined) {
+      nilaiMode.value = 0;
+    }
+    ulangLayar(pohon, onLoginSuccess, onRegisterSuccess);
+
+    expect(gaya(pohon, 'ruang-adegan').height).toBe(208);
+    expect(gaya(pohon, 'lapis-depan').transform).toEqual([{ translateY: -64 }]);
+    expect(mockPropsDaftar?.arahMasuk).toBe('diam');
+    expect(pohon.getByTestId('wadah-form-daftar').props.exiting).toBeUndefined();
+
+    act(() => {
+      mockPropsDaftar?.onBerhasil();
+    });
+    expect(onRegisterSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('penutup status bar di luar gulir', () => {
+    mockInsets.mockReturnValue({ top: 59, bottom: 0, left: 0, right: 0 });
+
+    const pohon = renderLayar();
+
+    kirimLayout(pohon, 360, 800);
+
+    const anak = anakLayar(pohon);
+    expect(anak).toHaveLength(3);
+    expect(anak[0].type).toBe('StatusBar');
+    expect(anak[1].props.testID).toBe('gulir-masuk');
+    expect(anak[2].props.testID).toBe('penutup-status-bar');
+
+    const penutup = pohon.getByTestId('penutup-status-bar');
+    const gayaPenutup = StyleSheet.flatten(penutup.props.style);
+    expect(gayaPenutup.position).toBe('absolute');
+    expect(gayaPenutup.top).toBe(0);
+    expect(gayaPenutup.left).toBe(0);
+    expect(gayaPenutup.right).toBe(0);
+    expect(gayaPenutup.backgroundColor).toBe('#080A12');
+    expect(penutup.props.pointerEvents).toBe('none');
+    expect(gayaPenutup.height).toBe(59);
+  });
+
+  it('app tidak aktif: gerak berulang dunia dimatikan', () => {
+    mockAppAktif = false;
+
+    const pohon = renderLayar();
+
+    kirimLayout(pohon, 360, 800);
+
+    expect(mockArgsDunia).toEqual({ tampil: false, gerakBerulang: false });
   });
 
   it('banner sesi tampil kalau alasan keluar karena sesi kedaluwarsa', () => {
-    const pohon = render(
-      <LayarMasuk
-        onLoginSuccess={jest.fn()}
-        onRegisterSuccess={jest.fn()}
-        logoutReason="auth-expired"
-      />,
-    );
+    const pohon = renderLayar(jest.fn(), jest.fn(), 'auth-expired');
 
     kirimLayout(pohon, 360, 800);
 
@@ -249,114 +775,29 @@ describe('LayarMasuk', () => {
   });
 
   it('banner sesi tidak tampil untuk alasan lain dan tanpa alasan', () => {
-    const pohon = render(
-      <LayarMasuk
-        onLoginSuccess={jest.fn()}
-        onRegisterSuccess={jest.fn()}
-        logoutReason="manual"
-      />,
-    );
+    const pohon = renderLayar(jest.fn(), jest.fn(), 'manual');
 
     kirimLayout(pohon, 360, 800);
 
     expect(mockPropsMasuk?.bannerSesi).toBe(false);
 
-    const tanpaAlasan = render(
-      <LayarMasuk
-        onLoginSuccess={jest.fn()}
-        onRegisterSuccess={jest.fn()}
-      />,
-    );
+    const tanpaAlasan = renderLayar();
 
     kirimLayout(tanpaAlasan, 360, 800);
 
     expect(mockPropsMasuk?.bannerSesi).toBe(false);
   });
 
-  it('lambai hanya boleh saat di mode Masuk, app aktif, dan form tenang', () => {
-    const pohon = render(
-      <LayarMasuk
-        onLoginSuccess={jest.fn()}
-        onRegisterSuccess={jest.fn()}
-      />,
-    );
-
-    kirimLayout(pohon, 360, 800);
-
-    expect(mockPropsPanel?.bolehLambai).toBe(true);
-
-    act(() => {
-      mockPropsMasuk?.onTenangBerubah(false);
-    });
-
-    expect(mockPropsPanel?.bolehLambai).toBe(false);
-
-    act(() => {
-      mockPropsMasuk?.onTenangBerubah(true);
-    });
-    mockAppAktif = false;
-    pohon.rerender(
-      <LayarMasuk
-        onLoginSuccess={jest.fn()}
-        onRegisterSuccess={jest.fn()}
-      />,
-    );
-
-    expect(mockPropsPanel?.bolehLambai).toBe(false);
-
-    mockAppAktif = true;
-    act(() => {
-      mockPropsMasuk?.onKeDaftar();
-    });
-
-    expect(mockPropsPanel?.bolehLambai).toBe(false);
-  });
-
-  it('berhasil Masuk: pengendara pergi dan app diberi tahu setelah waktunya', () => {
-    jest.useFakeTimers();
-    const spyWithDelay = jest.spyOn(reanimated, 'withDelay');
-    const onLoginSuccess = jest.fn();
-
-    const pohon = render(
-      <LayarMasuk onLoginSuccess={onLoginSuccess} onRegisterSuccess={jest.fn()} />,
-    );
-
-    kirimLayout(pohon, 360, 800);
-
-    act(() => {
-      act(() => {
-      mockPropsMasuk?.onBerhasil();
-    });
-    });
-
-    expect(mockPropsPanel?.pergi).toBe(true);
-    expect(spyWithDelay).toHaveBeenCalledWith(1000, expect.anything());
-
-    act(() => {
-      jest.advanceTimersByTime(1399);
-    });
-    expect(onLoginSuccess).not.toHaveBeenCalled();
-
-    act(() => {
-      jest.advanceTimersByTime(1);
-    });
-    expect(onLoginSuccess).toHaveBeenCalledTimes(1);
-  });
-
   it('berhasil Masuk lalu layar dibongkar: app tidak diberi tahu', () => {
     jest.useFakeTimers();
     const onLoginSuccess = jest.fn();
 
-    const pohon = render(
-      <LayarMasuk onLoginSuccess={onLoginSuccess} onRegisterSuccess={jest.fn()} />,
-    );
+    const pohon = renderLayar(onLoginSuccess);
 
     kirimLayout(pohon, 360, 800);
 
     act(() => {
-      act(() => {
       mockPropsMasuk?.onBerhasil();
-    });
     });
 
     pohon.unmount();
@@ -365,77 +806,5 @@ describe('LayarMasuk', () => {
       jest.advanceTimersByTime(1400);
     });
     expect(onLoginSuccess).not.toHaveBeenCalled();
-  });
-
-  it('berhasil Daftar: app diberi tahu setelah waktunya, panel tidak pergi', () => {
-    jest.useFakeTimers();
-    const onRegisterSuccess = jest.fn();
-
-    const pohon = render(
-      <LayarMasuk
-        onLoginSuccess={jest.fn()}
-        onRegisterSuccess={onRegisterSuccess}
-      />,
-    );
-
-    kirimLayout(pohon, 360, 800);
-
-    act(() => {
-      mockPropsMasuk?.onKeDaftar();
-    });
-
-    act(() => {
-      act(() => {
-      mockPropsDaftar?.onBerhasil();
-    });
-    });
-
-    act(() => {
-      jest.advanceTimersByTime(959);
-    });
-    expect(onRegisterSuccess).not.toHaveBeenCalled();
-
-    act(() => {
-      jest.advanceTimersByTime(1);
-    });
-    expect(onRegisterSuccess).toHaveBeenCalledTimes(1);
-    expect(mockPropsPanel?.pergi).toBe(false);
-  });
-
-  it('kurangi gerakan: form diam, tidak ada gerak keluar, dan langsung berhasil', () => {
-    jest.spyOn(reanimated, 'useReducedMotion').mockReturnValue(true);
-    const onLoginSuccess = jest.fn();
-    const onRegisterSuccess = jest.fn();
-
-    const pohon = render(
-      <LayarMasuk
-        onLoginSuccess={onLoginSuccess}
-        onRegisterSuccess={onRegisterSuccess}
-      />,
-    );
-
-    kirimLayout(pohon, 360, 800);
-
-    expect(mockPropsMasuk?.arahMasuk).toBe('diam');
-    expect(pohon.getByTestId('wadah-form-masuk').props.exiting).toBeUndefined();
-
-    act(() => {
-      mockPropsMasuk?.onBerhasil();
-    });
-
-    expect(onLoginSuccess).toHaveBeenCalledTimes(1);
-
-    act(() => {
-      mockPropsMasuk?.onKeDaftar();
-    });
-
-    expect(mockPropsDaftar?.arahMasuk).toBe('diam');
-    expect(pohon.getByTestId('wadah-form-daftar').props.exiting).toBeUndefined();
-
-    act(() => {
-      mockPropsDaftar?.onBerhasil();
-    });
-
-    expect(onRegisterSuccess).toHaveBeenCalledTimes(1);
   });
 });
