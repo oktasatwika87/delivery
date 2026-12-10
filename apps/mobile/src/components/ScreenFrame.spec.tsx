@@ -125,6 +125,13 @@ describe('kerangka layar', () => {
     expect(statusBar.props.backgroundColor).toBe(themes.gelap.header);
   });
 
+  test('status bar tidak tembus', () => {
+    const { UNSAFE_getAllByType } = renderKerangka();
+
+    const statusBar = UNSAFE_getAllByType(StatusBar)[0];
+    expect(statusBar.props.translucent).toBe(false);
+  });
+
   test('bilah koneksi menerima angka dari props koneksi', () => {
     const { UNSAFE_getByType } = renderKerangka();
 

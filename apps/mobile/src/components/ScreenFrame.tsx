@@ -57,7 +57,13 @@ export function ScreenFrame({
 
   return (
     <View style={[styles.layar, { backgroundColor: colors.bg }]}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.header} />
+      {/* Status bar layar lain tidak tembus, jadi isinya tidak menimpa
+          area jam dan ikon sistem. */}
+      <StatusBar
+        barStyle="light-content"
+        backgroundColor={colors.header}
+        translucent={false}
+      />
       {/* Bilah di luar isi layar, supaya layout di isiLayar menggeser
           isi layar saat bilah muncul atau hilang. Padding atasnya memakai
           inset, biar kepala layar dan bilah koneksi tidak ketutup status
