@@ -5,9 +5,9 @@
  * yang menempel di warna ditulis di komponen yang memakainya.
  */
 
-/** Satu titik warna dalam gradian langit. */
+/** Satu titik warna dalam gradien langit. */
 export interface TitikWarna {
-  /** Letak titik warna dalam gradian, dari nol sampai satu. */
+  /** Letak titik warna dalam gradien, dari nol sampai satu. */
   letak: number;
   /** Nilai warna di titik itu. */
   warna: string;
@@ -54,6 +54,9 @@ export const WARNA_ADEGAN = {
   percikTepi: '#DCE6FF',
   percikLuar: '#6F9BFF',
   debu: '#9AA2B8',
+  asap: '#7A8199',
+  jejak: '#6F9BFF',
+  ujungJejak: '#DCE6FF',
   halo: '#105BFF',
   namaDasar: '#F2F3F7',
   kilauPutih: '#FFFFFF',

@@ -60,6 +60,14 @@ export interface TataAdegan {
   geserDatang: number;
   /** Geser motor saat sudah pergi ke kanan. */
   geserPergi: number;
+  /**
+   * Geser motor saat melesat ke kanan.
+   *
+   * Garis laju menjulur sekitar 137 dp di belakang motor, jadi motor digeser
+   * lebih jauh dari `geserPergi` supaya garisnya ikut keluar layar dan tidak
+   * tertinggal diam di tepi kanan.
+   */
+  geserLesat: number;
   /** Letak atas lembar form, tiap mode. */
   atasLembar: Record<ModeAdegan, number>;
 }
@@ -102,6 +110,7 @@ export function tataAdegan(
     rodaDepanX: kiriMotor + RODA_DEPAN_MOTOR,
     geserDatang: -(kiriMotor + 375),
     geserPergi: lebar - kiriMotor + 32,
+    geserLesat: lebar - kiriMotor + 150,
     atasLembar: {
       masuk: nolAdegan + ATAS_LEMBAR.masuk,
       daftar: nolAdegan + ATAS_LEMBAR.daftar,
@@ -202,7 +211,9 @@ export function letakBintangJatuh(lebar: number): { x: number; y: number } {
 /** Letak mendatar tiap garis putus di jalan. */
 export function garisPutusX(lebar: number): number[] {
   const hasil: number[] = [];
-  for (let x = -40; x <= lebar; x += 40) {
+  // Satu garis disiapkan di luar tepi kanan, karena garisnya bisa digeser
+  // ke kiri sejauh satu jarak.
+  for (let x = -40; x < lebar + 40; x += 40) {
     hasil.push(x);
   }
   return hasil;

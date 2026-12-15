@@ -22,14 +22,20 @@ export const KURVA_ADEGAN = {
   pudar: [0, 0, 0.58, 1],
   rem: [0.15, 0.72, 0.3, 1],
   jatuh: [0.6, 0, 1, 0.6],
+  lesat: [0.55, 0, 0.85, 0.35],
+  redup: [0.42, 0, 1, 1],
 } as const;
 
-/** Kurva pudar: pelan di awal lalu cepat, untuk pudar masuk. */
+/** Kurva pudar: cepat di awal lalu melambat, untuk pudar masuk. */
 export const kurvaPudar = Easing.bezier(...KURVA_ADEGAN.pudar);
 /** Kurva rem: cepat di awal lalu melambat, untuk berhenti mendadak. */
 export const kurvaRem = Easing.bezier(...KURVA_ADEGAN.rem);
-/** Kurva jatuh: berat di awal, lalu melambat di akhir. */
+/** Kurva jatuh: pelan di awal lalu makin cepat, seperti benda jatuh. */
 export const kurvaJatuh = Easing.bezier(...KURVA_ADEGAN.jatuh);
+/** Kurva lesat: makin lama makin cepat, untuk motor yang melesat. */
+export const kurvaLesat = Easing.bezier(...KURVA_ADEGAN.lesat);
+/** Kurva redup: pelan di awal, untuk meredupkan pemandangan. */
+export const kurvaRedup = Easing.bezier(...KURVA_ADEGAN.redup);
 
 /** Jadwal gerak bagian dunia gerbang. */
 export interface JadwalDunia {
@@ -104,6 +110,57 @@ export const JADWAL_FORM = {
   muncul: 380,
   keDaftar: 150,
   keMasuk: 150,
+} as const;
+
+/** Jadwal gerak waktu mode berganti antara Masuk dan Daftar. */
+export const GANTI_MODE = {
+  /** Lama lapisan dan ruang adegan bergeser ke mode baru. */
+  lapisan: 380,
+  /** Lama motor pergi ke kanan. */
+  motorPergi: 380,
+  /** Lama sisa gerak motor datang dihilangkan. */
+  motorTenang: 120,
+  /** Jeda motor datang lagi, dihitung dari awal pindah ke Masuk. */
+  motorDatang: 150,
+  /** Lama kalimat pudar waktu pindah ke Daftar. */
+  kalimatHilang: 120,
+  /** Lama kalimat muncul waktu kembali ke Masuk. */
+  kalimatMuncul: 180,
+  /** Jeda lambai, dihitung dari awal pindah ke Masuk. */
+  lambai: 1800,
+} as const;
+
+/**
+ * Jadwal gerak waktu masuk berhasil.
+ *
+ * Semua jeda dihitung dari saat masuk berhasil. Yang pertama dipakai untuk
+ * centang di tombol, jadi centangnya sempat terlihat sebelum geraknya jalan.
+ */
+export const SUKSES_MASUK = {
+  /** Jeda menggulir isi ke atas. */
+  gulir: 450,
+  /** Garis jalan mengalir, diulang beberapa kali. */
+  strip: { jeda: 450, durasi: 220, kali: 8 },
+  /** Sorot lampu depan memanjang. */
+  sorot: { jeda: 450, durasi: 500, skala: 1.6 },
+  /** Ban depan terangkat. */
+  angkat: { jeda: 450, durasi: 760 },
+  /** Asap di belakang motor. */
+  asap: { jeda: 530, durasi: 520 },
+  /** Jejak cahaya di belakang motor. */
+  jejak: { jeda: 570, durasi: 900 },
+  /** Motor melesat ke kanan. */
+  motor: { jeda: 590, durasi: 720 },
+  /** Lembar form turun keluar layar. */
+  lembar: { jeda: 650, durasi: 420 },
+  /** Roda berputar cepat dan jari-jari roda hilang. */
+  laju: { jeda: 690, durasi: 180 },
+  /** Merek dan kalimatnya pudar. */
+  merek: { jeda: 700, durasi: 300 },
+  /** Pemandangan meredup, tirai sama warnanya dengan latar. */
+  redup: { jeda: 1100, durasi: 520, tirai: 0.82 },
+  /** Saat app diberi tahu. */
+  selesai: 1650,
 } as const;
 
 /** Jadwal gerak motor yang datang ngebut lalu rem keras. */
@@ -206,6 +263,43 @@ export const TITIK_DEBU_TAMPAK: TitikWaktu[] = [
 export const TITIK_DEBU_SEBAR: TitikWaktu[] = [
   { persen: 0, nilai: 0 },
   { persen: 4, nilai: 0 },
+  { persen: 100, nilai: 1 },
+];
+
+/** Titik waktu sudut ban depan yang terangkat, dalam derajat. */
+export const TITIK_ANGKAT: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 22, nilai: -6 },
+  { persen: 55, nilai: -3 },
+  { persen: 100, nilai: -1 },
+];
+
+/** Titik waktu opasitas asap di belakang motor. */
+export const TITIK_ASAP_TAMPAK: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 6, nilai: 0.5 },
+  { persen: 100, nilai: 0 },
+];
+
+/** Titik waktu sebaran asap di belakang motor. */
+export const TITIK_ASAP_SEBAR: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 6, nilai: 0 },
+  { persen: 100, nilai: 1 },
+];
+
+/** Titik waktu opasitas jejak cahaya di belakang motor. */
+export const TITIK_JEJAK_TAMPAK: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 20, nilai: 1 },
+  { persen: 60, nilai: 1 },
+  { persen: 100, nilai: 0 },
+];
+
+/** Titik waktu lebar jejak cahaya, dari tengah ke penuh. */
+export const TITIK_JEJAK_LEBAR: TitikWaktu[] = [
+  { persen: 0, nilai: 0.5 },
+  { persen: 60, nilai: 1 },
   { persen: 100, nilai: 1 },
 ];
 

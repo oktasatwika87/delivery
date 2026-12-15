@@ -66,6 +66,11 @@ describe('tataAdegan', () => {
     expect(tata.geserDatang).toBe(-506);
     expect(tata.geserPergi).toBe(313);
   });
+
+  it('geser melesat sampai garis laju keluar layar', () => {
+    expect(tataAdegan(360, 800, 0, 0).geserLesat).toBe(405);
+    expect(tataAdegan(412, 800, 0, 0).geserLesat).toBe(431);
+  });
 });
 
 describe('jalurGunung', () => {
@@ -125,7 +130,7 @@ describe('letakBintangJatuh', () => {
     expect(putus[putus.length - 1]).toBe(360);
 
     const putusLebar = garisPutusX(412);
-    expect(putusLebar).toHaveLength(12);
-    expect(putusLebar[putusLebar.length - 1]).toBe(400);
+    expect(putusLebar).toHaveLength(13);
+    expect(putusLebar[putusLebar.length - 1]).toBe(440);
   });
 });
