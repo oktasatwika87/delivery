@@ -12,8 +12,14 @@ import * as reanimated from 'react-native-reanimated';
 import { useSharedValue } from 'react-native-reanimated';
 import Svg, { G, LinearGradient, Rect } from 'react-native-svg';
 
-import { JalanPanel, useJalanPanel } from './JalanPanel';
-import { MASUK_LANGSUNG, type JadwalJalan } from './jadwalAdegan';
+import { JalanPanel, useJalanPanel, type NilaiJalan } from './JalanPanel';
+import * as presets from '../components/motion/presets';
+import {
+  MASUK_LANGSUNG,
+  TITIK_JEJAK_LEBAR,
+  TITIK_JEJAK_TAMPAK,
+  type JadwalJalan,
+} from './jadwalAdegan';
 import { WARNA_ADEGAN } from './warnaAdegan';
 
 /** Bentuk satu langkah transformasi. */
@@ -70,6 +76,7 @@ interface PropsUji {
   lebar: number;
   kiriMotor: number;
   rodaDepanX: number;
+  bawah?: number;
 }
 
 const DASAR: PropsUji = {
@@ -81,6 +88,10 @@ const DASAR: PropsUji = {
 
 /** Fungsi bangun dari hook yang terakhir dirender. */
 let bangunJalan: ((jadwal: JadwalJalan) => void) | null = null;
+/** Fungsi melesat dari hook yang terakhir dirender. */
+let melesatJalan: (() => void) | null = null;
+/** Nilai bersama dari hook yang terakhir dirender. */
+let nilaiJalan: NilaiJalan | null = null;
 /** Nilai bersama geser motor dari render terakhir. */
 let geserMotor: { value: number } | null = null;
 /** Nilai bersama lampu rem dari render terakhir. */
@@ -90,6 +101,8 @@ let remMotor: { value: number } | null = null;
 function Uji(props: PropsUji): React.JSX.Element {
   const hasil = useJalanPanel(props.tampil);
   bangunJalan = hasil.bangun;
+  melesatJalan = hasil.melesat;
+  nilaiJalan = hasil.nilai;
 
   const geser = useSharedValue(0);
   const rem = useSharedValue(0);
@@ -104,6 +117,7 @@ function Uji(props: PropsUji): React.JSX.Element {
       rodaDepanX={props.rodaDepanX}
       geser={geser}
       rem={rem}
+      bawah={props.bawah}
     />
   );
 }
@@ -114,6 +128,22 @@ function bangunSekarang(): (jadwal: JadwalJalan) => void {
     throw new Error('fungsi bangun belum dibuat');
   }
   return bangunJalan;
+}
+
+/** Fungsi melesat yang terakhir dirender. */
+function melesatSekarang(): () => void {
+  if (!melesatJalan) {
+    throw new Error('fungsi melesat belum dibuat');
+  }
+  return melesatJalan;
+}
+
+/** Nilai bersama jalan yang terakhir dirender. */
+function nilaiSekarang(): NilaiJalan {
+  if (!nilaiJalan) {
+    throw new Error('nilai jalan belum dibuat');
+  }
+  return nilaiJalan;
 }
 
 /** Membaca gaya satu bagian yang sedang dirender. */
@@ -145,6 +175,8 @@ function renderUlang(pohon: RenderResult, props: Partial<PropsUji>): RenderResul
 describe('JalanPanel', () => {
   beforeEach(() => {
     bangunJalan = null;
+    melesatJalan = null;
+    nilaiJalan = null;
     geserMotor = null;
     remMotor = null;
   });
@@ -350,5 +382,111 @@ describe('JalanPanel', () => {
 
     expect(jeda.mock.calls.map((panggilan) => panggilan[0])).toEqual([200, 520, 520]);
     expect(timing.mock.calls.map((panggilan) => panggilan[1]?.duration)).toEqual([500, 400, 400]);
+  });
+
+  it('garis putus mengalir ke kiri', () => {
+    const pohon = render(<Uji {...DASAR} />);
+
+    const gayaPutus = gaya(pohon, 'garis-putus');
+    expect(gayaPutus.left).toBe(0);
+    expect(gayaPutus.top).toBe(26);
+    expect(gayaPutus.width).toBe(416);
+    expect(gayaPutus.height).toBe(6);
+
+    const svgPutus = cariSvg(pohon, '0 366 416 6');
+    expect(svgPutus.props.width).toBe(416);
+    expect(svgPutus.props.height).toBe(6);
+
+    act(() => {
+      nilaiSekarang().alir.value = 0.5;
+    });
+    renderUlang(pohon, {});
+    expect(gaya(pohon, 'garis-putus').transform?.[0].translateX).toBe(-20);
+  });
+
+  it('jejak cahaya tumbuh dari kiri', () => {
+    const pohon = render(<Uji {...DASAR} />);
+
+    const gayaJejakAwal = gaya(pohon, 'jejak-cahaya');
+    expect(gayaJejakAwal.left).toBe(0);
+    expect(gayaJejakAwal.top).toBe(344);
+    expect(gayaJejakAwal.height).toBe(5);
+    expect(gayaJejakAwal.opacity).toBe(0);
+
+    act(() => {
+      nilaiSekarang().jejakTampak.value = 0.7;
+      nilaiSekarang().jejakLebar.value = 0.5;
+    });
+    renderUlang(pohon, {});
+
+    const gayaJejak = gaya(pohon, 'jejak-cahaya');
+    expect(gayaJejak.opacity).toBe(0.7);
+    expect(gayaJejak.transform).toEqual([
+      { translateX: -180 },
+      { scaleX: 0.5 },
+      { translateX: 180 },
+    ]);
+
+    const gradien = pohon
+      .UNSAFE_getAllByType(LinearGradient)
+      .find((satu) => satu.props.id === 'jejak-cahaya');
+    if (!gradien) {
+      throw new Error('gradien jejak cahaya tidak ditemukan');
+    }
+    const stop: AnakSvg[] = gradien.props.children;
+    expect(stop.map((satu) => satu.props.offset)).toEqual([0, 0.65, 1]);
+    expect(stop[0].props.stopColor).toBe(WARNA_ADEGAN.jejak);
+    expect(stop[0].props.stopOpacity).toBe(0);
+    expect(stop[1].props.stopColor).toBe(WARNA_ADEGAN.jejak);
+    expect(stop[1].props.stopOpacity).toBe(1);
+    expect(stop[2].props.stopColor).toBe(WARNA_ADEGAN.ujungJejak);
+    expect(stop[2].props.stopOpacity).toBe(1);
+
+    const isi = pohon
+      .UNSAFE_getAllByType(Rect)
+      .filter((satu) => satu.props.fill === 'url(#jejak-cahaya)');
+    expect(isi).toHaveLength(1);
+    expect(isi[0].props.rx).toBe(2.5);
+
+    const anak = pohon.getByTestId('jalan-panel').children;
+    expect(anak[anak.length - 1].props.testID).toBe('jejak-cahaya');
+  });
+
+  it('dasar jalan sampai tepi bawah layar', () => {
+    const pohon = render(<Uji {...DASAR} bawah={360} />);
+
+    const gayaDasar = gaya(pohon, 'dasar-jalan');
+    expect(gayaDasar.left).toBe(0);
+    expect(gayaDasar.top).toBe(99);
+    expect(gayaDasar.height).toBe(361);
+
+    const tanpa = render(<Uji {...DASAR} />);
+    expect(tanpa.queryByTestId('dasar-jalan')).toBeNull();
+  });
+
+  it('melesat memakai jadwal masuk berhasil', () => {
+    const jeda = jest.spyOn(reanimated, 'withDelay');
+    const timing = jest.spyOn(reanimated, 'withTiming');
+    const ulang = jest.spyOn(reanimated, 'withRepeat');
+    const deret = jest.spyOn(presets, 'deretTitik');
+    render(<Uji {...DASAR} />);
+
+    act(() => {
+      melesatSekarang()();
+    });
+
+    expect(jeda.mock.calls.map((panggilan) => panggilan[0])).toEqual([450, 570, 570]);
+    expect(ulang.mock.calls[0][1]).toBe(8);
+    expect(ulang.mock.calls[0][2]).toBe(false);
+    expect(
+      timing.mock.calls.some(
+        (panggilan) => panggilan[0] === 1 && panggilan[1]?.duration === 220,
+      ),
+    ).toBe(true);
+    expect(deret.mock.calls.map((panggilan) => panggilan[1])).toEqual([900, 900]);
+    expect(deret.mock.calls[0][0]).toBe(TITIK_JEJAK_TAMPAK);
+    expect(deret.mock.calls[1][0]).toBe(TITIK_JEJAK_LEBAR);
+    expect(deret.mock.calls[0][2]).toBe(presets.motorEasing);
+    expect(deret.mock.calls[1][2]).toBe(presets.motorEasing);
   });
 });

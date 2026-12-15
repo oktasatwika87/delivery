@@ -9,9 +9,11 @@
 import React, { useCallback, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
+  withRepeat,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
@@ -27,7 +29,14 @@ import Svg, {
 } from 'react-native-svg';
 
 import { useTheme } from '../theme/ThemeProvider';
-import { kurvaPudar, type JadwalJalan } from './jadwalAdegan';
+import { deretTitik, motorEasing } from '../components/motion/presets';
+import {
+  SUKSES_MASUK,
+  TITIK_JEJAK_LEBAR,
+  TITIK_JEJAK_TAMPAK,
+  kurvaPudar,
+  type JadwalJalan,
+} from './jadwalAdegan';
 import { garisPutusX } from './tataAdegan';
 import { WARNA_ADEGAN } from './warnaAdegan';
 
@@ -54,6 +63,10 @@ const LEBAR_PANTULAN_REM = 80;
 const TINGGI_PANTULAN_REM = 10;
 /** Jarak pantulan lampu rem dari roda depan ke kiri. */
 const JARAK_PANTULAN_REM = 23;
+/** Letak jejak cahaya di koordinat adegan. */
+const ATAS_JEJAK = 344;
+/** Tebal jejak cahaya. */
+const TINGGI_JEJAK = 5;
 
 /** Nilai bersama yang dipakai jalan. */
 export interface NilaiJalan {
@@ -63,21 +76,31 @@ export interface NilaiJalan {
   sinar: SharedValue<number>;
   /** Opasitas ujung rute. */
   ujung: SharedValue<number>;
+  /** Aliran garis putus, dari nol ke satu. */
+  alir: SharedValue<number>;
+  /** Opasitas jejak cahaya di belakang motor. */
+  jejakTampak: SharedValue<number>;
+  /** Lebar jejak cahaya, tumbuh dari kiri. */
+  jejakLebar: SharedValue<number>;
 }
 
 /**
  * Nilai dan gerakan jalan.
  *
- * Ketiganya cuma opasitas, jadi semuanya pudar bareng dari jadwal yang
- * diberikan.
+ * Aspal, sinar, dan ujung rute cuma opasitas, jadi pudar bareng dari jadwal
+ * yang diberikan. Garis putus dan jejak cahaya diam sampai motor melesat.
  */
 export function useJalanPanel(tampil: boolean): {
   nilai: NilaiJalan;
   bangun: (jadwal: JadwalJalan) => void;
+  melesat: () => void;
 } {
   const aspal = useSharedValue(tampil ? 1 : 0);
   const sinar = useSharedValue(tampil ? 1 : 0);
   const ujung = useSharedValue(tampil ? 1 : 0);
+  const alir = useSharedValue(0);
+  const jejakTampak = useSharedValue(0);
+  const jejakLebar = useSharedValue(0.5);
 
   const bangun = useCallback(
     (jadwal: JadwalJalan) => {
@@ -97,9 +120,40 @@ export function useJalanPanel(tampil: boolean): {
     [aspal, sinar, ujung],
   );
 
-  const nilai = useMemo(() => ({ aspal, sinar, ujung }), [aspal, sinar, ujung]);
+  /**
+   * Jalan mengalir dan jejak cahaya muncul.
+   *
+   * Garis putusnya bergeser ke kiri berulang kali, jadi jalan terlihat
+   * bergerak walaupun motornya sudah melesat ke kanan.
+   */
+  const melesat = useCallback(() => {
+    alir.value = withDelay(
+      SUKSES_MASUK.strip.jeda,
+      withRepeat(
+        withTiming(1, {
+          duration: SUKSES_MASUK.strip.durasi,
+          easing: Easing.linear,
+        }),
+        SUKSES_MASUK.strip.kali,
+        false,
+      ),
+    );
+    jejakTampak.value = withDelay(
+      SUKSES_MASUK.jejak.jeda,
+      deretTitik(TITIK_JEJAK_TAMPAK, SUKSES_MASUK.jejak.durasi, motorEasing),
+    );
+    jejakLebar.value = withDelay(
+      SUKSES_MASUK.jejak.jeda,
+      deretTitik(TITIK_JEJAK_LEBAR, SUKSES_MASUK.jejak.durasi, motorEasing),
+    );
+  }, [alir, jejakTampak, jejakLebar]);
 
-  return useMemo(() => ({ nilai, bangun }), [nilai, bangun]);
+  const nilai = useMemo(
+    () => ({ aspal, sinar, ujung, alir, jejakTampak, jejakLebar }),
+    [aspal, sinar, ujung, alir, jejakTampak, jejakLebar],
+  );
+
+  return useMemo(() => ({ nilai, bangun, melesat }), [nilai, bangun, melesat]);
 }
 
 export interface JalanPanelProps {
@@ -115,6 +169,8 @@ export interface JalanPanelProps {
   geser: SharedValue<number>;
   /** Nyala lampu rem, dipakai untuk pantulan di aspal. */
   rem: SharedValue<number>;
+  /** Jarak dari dasar adegan ke tepi bawah layar. */
+  bawah?: number;
 }
 
 /**
@@ -130,12 +186,24 @@ export function JalanPanel({
   rodaDepanX,
   geser,
   rem,
+  bawah = 0,
 }: JalanPanelProps): React.JSX.Element {
   const { colors } = useTheme();
 
   const gayaAspal = useAnimatedStyle(() => ({ opacity: nilai.aspal.value }));
   const gayaSinar = useAnimatedStyle(() => ({ opacity: nilai.sinar.value }));
   const gayaUjung = useAnimatedStyle(() => ({ opacity: nilai.ujung.value }));
+  const gayaAlir = useAnimatedStyle(() => ({
+    transform: [{ translateX: -40 * nilai.alir.value }],
+  }));
+  const gayaJejak = useAnimatedStyle(() => ({
+    opacity: nilai.jejakTampak.value,
+    transform: [
+      { translateX: -lebar / 2 },
+      { scaleX: nilai.jejakLebar.value },
+      { translateX: lebar / 2 },
+    ],
+  }));
 
   const gayaGarisBiru = useAnimatedStyle(() => {
     const k = Math.min(Math.max((rodaDepanX + geser.value) / lebar, 0), 1);
@@ -181,12 +249,43 @@ export function JalanPanel({
           </Defs>
           <Rect x={0} y={351} width={lebar} height={89} fill={WARNA_ADEGAN.aspal} />
           <Rect x={0} y={352} width={lebar} height={28} fill="url(#pantulan-jalan)" />
-          <G fill={WARNA_ADEGAN.garisPutus} fillOpacity={0.16}>
-            {garisPutusX(lebar).map((x) => (
-              <Rect key={x} x={x} y={368} width={16} height={2} rx={1} />
-            ))}
-          </G>
         </Svg>
+
+        <Animated.View
+          testID="garis-putus"
+          style={[
+            {
+              position: 'absolute',
+              left: 0,
+              top: 26,
+              width: lebar + 56,
+              height: 6,
+            },
+            gayaAlir,
+          ]}
+        >
+          <Svg width={lebar + 56} height={6} viewBox={`0 366 ${lebar + 56} 6`}>
+            <G fill={WARNA_ADEGAN.garisPutus} fillOpacity={0.16}>
+              {garisPutusX(lebar).map((x) => (
+                <Rect key={x} x={x} y={368} width={16} height={2} rx={1} />
+              ))}
+            </G>
+          </Svg>
+        </Animated.View>
+
+        {bawah > 0 ? (
+          <View
+            testID="dasar-jalan"
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 99,
+              width: '100%',
+              height: bawah + 1,
+              backgroundColor: WARNA_ADEGAN.aspal,
+            }}
+          />
+        ) : null}
       </Animated.View>
 
       <View
@@ -319,6 +418,35 @@ export function JalanPanel({
         >
           <Circle cx={18} cy={18} r={18} fill={colors.brandRoute} fillOpacity={0.16} />
           <Circle cx={18} cy={18} r={6.5} fill={colors.brandRoute} />
+        </Svg>
+      </Animated.View>
+
+      <Animated.View
+        testID="jejak-cahaya"
+        style={[
+          {
+            position: 'absolute',
+            left: 0,
+            top: ATAS_JEJAK,
+            width: '100%',
+            height: TINGGI_JEJAK,
+          },
+          gayaJejak,
+        ]}
+      >
+        <Svg
+          width={lebar}
+          height={TINGGI_JEJAK}
+          viewBox={`0 ${ATAS_JEJAK} ${lebar} ${TINGGI_JEJAK}`}
+        >
+          <Defs>
+            <LinearGradient id="jejak-cahaya" x1={0} y1={0} x2={1} y2={0}>
+              <Stop offset={0} stopColor={WARNA_ADEGAN.jejak} stopOpacity={0} />
+              <Stop offset={0.65} stopColor={WARNA_ADEGAN.jejak} stopOpacity={1} />
+              <Stop offset={1} stopColor={WARNA_ADEGAN.ujungJejak} stopOpacity={1} />
+            </LinearGradient>
+          </Defs>
+          <Rect x={0} y={344} width={lebar} height={5} rx={2.5} fill="url(#jejak-cahaya)" />
         </Svg>
       </Animated.View>
     </View>
