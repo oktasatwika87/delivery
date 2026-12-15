@@ -8,14 +8,15 @@
 
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
-import { render, type RenderResult } from '@testing-library/react-native';
+import { act, render, type RenderResult } from '@testing-library/react-native';
 import * as reanimated from 'react-native-reanimated';
 import { RadialGradient } from 'react-native-svg';
 
 import { Logo } from '../theme/Logo';
+import { exitEasing } from '../components/motion/presets';
 import { NamaKilau } from './NamaKilau';
 import { MerekPanel, useMerekPanel, type NilaiMerek } from './MerekPanel';
-import { MASUK_LANGSUNG, type JadwalMerek } from './jadwalAdegan';
+import { MASUK_LANGSUNG, kurvaPudar, type JadwalMerek } from './jadwalAdegan';
 
 /** Bentuk gaya yang dibaca di tes. */
 interface Gaya {
@@ -25,7 +26,7 @@ interface Gaya {
   height?: number;
   alignItems?: string;
   opacity?: number;
-  transform?: { translateY?: number }[];
+  transform?: { translateY?: number; scale?: number }[];
 }
 
 /** Props komponen uji. */
@@ -40,7 +41,8 @@ let hasilMerek: {
   nilai: NilaiMerek;
   muncul: (jadwal: JadwalMerek) => void;
   kilau: (jeda: number) => void;
-  aturKalimat: (tampil: boolean) => void;
+  aturKalimat: (tampil: boolean, durasi?: number) => void;
+  sembunyikan: () => void;
 } | null = null;
 
 /** Komponen uji yang memanggil hook dan menyimpan hasilnya. */
@@ -56,7 +58,8 @@ function hasilSekarang(): {
   nilai: NilaiMerek;
   muncul: (jadwal: JadwalMerek) => void;
   kilau: (jeda: number) => void;
-  aturKalimat: (tampil: boolean) => void;
+  aturKalimat: (tampil: boolean, durasi?: number) => void;
+  sembunyikan: () => void;
 } {
   if (!hasilMerek) {
     throw new Error('hasil hook belum dibuat');
@@ -241,5 +244,63 @@ describe('MerekPanel', () => {
 
     hasilSekarang().aturKalimat(true);
     expect(hasilSekarang().nilai.kalimat.value).toBe(1);
+  });
+
+  it('kalimat pudar dengan durasi', () => {
+    const timing = jest.spyOn(reanimated, 'withTiming');
+    render(<Uji tampil={false} lebar={360} atas={20} />);
+
+    hasilSekarang().aturKalimat(false, 120);
+    expect(
+      timing.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === 0 &&
+          panggilan[1]?.duration === 120 &&
+          panggilan[1]?.easing === kurvaPudar,
+      ),
+    ).toBe(true);
+    expect(hasilSekarang().nilai.kalimat.value).toBe(0);
+
+    hasilSekarang().aturKalimat(true, 180);
+    expect(
+      timing.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === 1 &&
+          panggilan[1]?.duration === 180 &&
+          panggilan[1]?.easing === kurvaPudar,
+      ),
+    ).toBe(true);
+    expect(hasilSekarang().nilai.kalimat.value).toBe(1);
+
+    timing.mockClear();
+    hasilSekarang().aturKalimat(false);
+    expect(timing).not.toHaveBeenCalled();
+  });
+
+  it('merek hilang waktu masuk berhasil', () => {
+    const jeda = jest.spyOn(reanimated, 'withDelay');
+    const timing = jest.spyOn(reanimated, 'withTiming');
+    const pohon = render(<Uji tampil={true} lebar={360} atas={20} />);
+
+    expect(gaya(pohon, 'merek-panel').opacity).toBe(1);
+
+    act(() => {
+      hasilSekarang().sembunyikan();
+    });
+
+    expect(jeda.mock.calls.map((panggilan) => panggilan[0])).toEqual([700]);
+    expect(
+      timing.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === 1 &&
+          panggilan[1]?.duration === 300 &&
+          panggilan[1]?.easing === exitEasing,
+      ),
+    ).toBe(true);
+
+    pohon.rerender(<Uji tampil={true} lebar={360} atas={20} />);
+    const gayaMerek = gaya(pohon, 'merek-panel');
+    expect(gayaMerek.opacity).toBe(0);
+    expect(gayaMerek.transform).toEqual([{ translateY: -8 }, { scale: 0.97 }]);
   });
 });

@@ -21,10 +21,16 @@ import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import { Logo } from '../theme/Logo';
 import { useTheme } from '../theme/ThemeProvider';
 import { fontFamily, space, type } from '../theme/tokens';
-import { ayunEasing, bolakBalikEasing, standardEasing } from '../components/motion/presets';
+import {
+  ayunEasing,
+  bolakBalikEasing,
+  exitEasing,
+  standardEasing,
+} from '../components/motion/presets';
 import {
   HELM_JATUH,
   KILAU_NAMA,
+  SUKSES_MASUK,
   kurvaJatuh,
   kurvaPudar,
   type JadwalMerek,
@@ -55,6 +61,8 @@ export interface NilaiMerek {
   kalimat: SharedValue<number>;
   /** Seberapa pita kilau menyapu, nol sampai satu. */
   kilau: SharedValue<number>;
+  /** Seberapa merek menghilang, nol sampai satu. */
+  hilang: SharedValue<number>;
 }
 
 /**
@@ -67,7 +75,8 @@ export function useMerekPanel(tampil: boolean): {
   nilai: NilaiMerek;
   muncul: (jadwal: JadwalMerek) => void;
   kilau: (jeda: number) => void;
-  aturKalimat: (tampil: boolean) => void;
+  aturKalimat: (tampil: boolean, durasi?: number) => void;
+  sembunyikan: () => void;
 } {
   const logo = useSharedValue(tampil ? 1 : 0);
   const gambarM = useSharedValue(tampil ? 1 : 0);
@@ -78,6 +87,7 @@ export function useMerekPanel(tampil: boolean): {
   const nama = useSharedValue(tampil ? 1 : 0);
   const kalimat = useSharedValue(tampil ? 1 : 0);
   const nilaiKilau = useSharedValue(0);
+  const hilang = useSharedValue(0);
 
   const nilai = useMemo(
     () => ({
@@ -90,8 +100,20 @@ export function useMerekPanel(tampil: boolean): {
       nama,
       kalimat,
       kilau: nilaiKilau,
+      hilang,
     }),
-    [logo, gambarM, helmTurun, helmTampak, ayun, halo, nama, kalimat, nilaiKilau],
+    [
+      logo,
+      gambarM,
+      helmTurun,
+      helmTampak,
+      ayun,
+      halo,
+      nama,
+      kalimat,
+      nilaiKilau,
+      hilang,
+    ],
   );
 
   const muncul = useCallback(
@@ -161,17 +183,46 @@ export function useMerekPanel(tampil: boolean): {
     [nilai],
   );
 
+  /**
+   * Kalimat ditampilkan atau disembunyikan.
+   *
+   * Kalau durasinya nol, kalimatnya langsung berubah, dipakai waktu gerakan
+   * dikurangi. Selain itu kalimatnya pudar selama durasi itu.
+   */
   const aturKalimat = useCallback(
-    (tampilKalimat: boolean) => {
+    (tampilKalimat: boolean, durasi = 0) => {
       cancelAnimation(kalimat);
-      kalimat.value = tampilKalimat ? 1 : 0;
+      if (durasi === 0) {
+        kalimat.value = tampilKalimat ? 1 : 0;
+        return;
+      }
+      kalimat.value = withTiming(tampilKalimat ? 1 : 0, {
+        duration: durasi,
+        easing: kurvaPudar,
+      });
     },
     [kalimat],
   );
 
+  /**
+   * Merek dan kalimatnya menghilang.
+   *
+   * Dipakai waktu masuk berhasil, jadi mereknya sudah pudar sebelum
+   * pemandangan meredup.
+   */
+  const sembunyikan = useCallback(() => {
+    hilang.value = withDelay(
+      SUKSES_MASUK.merek.jeda,
+      withTiming(1, {
+        duration: SUKSES_MASUK.merek.durasi,
+        easing: exitEasing,
+      }),
+    );
+  }, [hilang]);
+
   return useMemo(
-    () => ({ nilai, muncul, kilau, aturKalimat }),
-    [nilai, muncul, kilau, aturKalimat],
+    () => ({ nilai, muncul, kilau, aturKalimat, sembunyikan }),
+    [nilai, muncul, kilau, aturKalimat, sembunyikan],
   );
 }
 
@@ -198,11 +249,18 @@ export function MerekPanel({ nilai, lebar, atas }: MerekPanelProps): React.JSX.E
     opacity: nilai.kalimat.value,
     transform: [{ translateY: (1 - nilai.kalimat.value) * 8 }],
   }));
+  const gayaHilang = useAnimatedStyle(() => ({
+    opacity: 1 - nilai.hilang.value,
+    transform: [
+      { translateY: -8 * nilai.hilang.value },
+      { scale: 1 - 0.03 * nilai.hilang.value },
+    ],
+  }));
 
   return (
-    <View
+    <Animated.View
       testID="merek-panel"
-      style={[styles.akar, { top: atas, width: lebar, height: 200 }]}
+      style={[styles.akar, { top: atas, width: lebar, height: 200 }, gayaHilang]}
       pointerEvents="none"
     >
       <Animated.View
@@ -261,7 +319,7 @@ export function MerekPanel({ nilai, lebar, atas }: MerekPanelProps): React.JSX.E
           </Text>
         </Text>
       </Animated.View>
-    </View>
+    </Animated.View>
   );
 }
 
