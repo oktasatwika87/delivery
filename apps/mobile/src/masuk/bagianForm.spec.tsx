@@ -39,8 +39,8 @@ describe('masukAnak', () => {
     masukAnak('kanan', 0);
     masukAnak('kanan', 2);
 
-    expect(kanan).toHaveBeenNthCalledWith(1, 150);
-    expect(kanan).toHaveBeenNthCalledWith(2, 250);
+    expect(kanan).toHaveBeenNthCalledWith(1, 200);
+    expect(kanan).toHaveBeenNthCalledWith(2, 300);
     expect(bawah).not.toHaveBeenCalled();
     expect(kiri).not.toHaveBeenCalled();
   });
@@ -53,8 +53,8 @@ describe('masukAnak', () => {
     masukAnak('kiri', 0);
     masukAnak('kiri', 2);
 
-    expect(kiri).toHaveBeenNthCalledWith(1, 150);
-    expect(kiri).toHaveBeenNthCalledWith(2, 250);
+    expect(kiri).toHaveBeenNthCalledWith(1, 200);
+    expect(kiri).toHaveBeenNthCalledWith(2, 300);
     expect(bawah).not.toHaveBeenCalled();
     expect(kanan).not.toHaveBeenCalled();
   });

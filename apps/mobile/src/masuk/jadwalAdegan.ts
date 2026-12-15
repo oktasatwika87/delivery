@@ -108,8 +108,9 @@ export const JARAK_BANGUN = {
 /** Jeda anak form saat layar Masuk dibuka dan saat mode berganti. */
 export const JADWAL_FORM = {
   muncul: 380,
-  keDaftar: 150,
-  keMasuk: 150,
+  // Form baru menunggu form lama hilang dulu, supaya dua judul tidak bertumpuk.
+  keDaftar: 200,
+  keMasuk: 200,
 } as const;
 
 /** Jadwal gerak waktu mode berganti antara Masuk dan Daftar. */

@@ -401,7 +401,7 @@ describe('FormDaftar', () => {
     renderForm({ arahMasuk: 'kanan' });
 
     expect(kanan.mock.calls.map((panggilan) => panggilan[0])).toEqual([
-      150, 200, 250, 300, 350, 400, 450,
+      200, 250, 300, 350, 400, 450, 500,
     ]);
     expect(bawah).not.toHaveBeenCalled();
   });

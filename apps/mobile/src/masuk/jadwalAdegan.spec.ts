@@ -99,8 +99,8 @@ describe('jadwal adegan', () => {
 
   it('anak form', () => {
     expect(JADWAL_FORM.muncul).toBe(380);
-    expect(JADWAL_FORM.keDaftar).toBe(150);
-    expect(JADWAL_FORM.keMasuk).toBe(150);
+    expect(JADWAL_FORM.keDaftar).toBe(200);
+    expect(JADWAL_FORM.keMasuk).toBe(200);
   });
 
   it('jadwal ganti mode', () => {

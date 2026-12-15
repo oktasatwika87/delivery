@@ -2,7 +2,7 @@
  * Tes layar Masuk dan Daftar.
  *
  * Yang diuji: letak adegan, merek, dan lembar, gerak masuk langsung,
- * perpindahan mode, banner sesi, lambai panelists, dan alur berhasil masuk
+ * perpindahan mode, banner sesi, lambai, dan alur berhasil masuk
  * dan berhasil daftar.
  */
 
@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as reanimated from 'react-native-reanimated';
 import { LinearGradient } from 'react-native-svg';
 
+import { standardEasing } from '../components/motion/presets';
 import { LayarMasuk } from './LayarMasuk';
 import type { FormMasukProps } from './FormMasuk';
 import type { FormDaftarProps } from './FormDaftar';
@@ -60,6 +61,7 @@ interface PropsJalan {
   lebar: number;
   kiriMotor: number;
   rodaDepanX: number;
+  bawah?: number;
 }
 
 /** Props MotorSinematik yang dibaca di tes. */
@@ -83,6 +85,7 @@ interface HasilDunia {
 interface HasilJalan {
   nilai: Record<string, unknown>;
   bangun: jest.Mock;
+  melesat: jest.Mock;
 }
 
 /** Hasil hook motor yang ditiru. */
@@ -90,6 +93,8 @@ interface HasilMotor {
   nilai: { geser: { value: number }; rem: { value: number } };
   datang: jest.Mock;
   taruh: jest.Mock;
+  pergi: jest.Mock;
+  melesat: jest.Mock;
 }
 
 /** Hasil hook merek yang ditiru. */
@@ -98,6 +103,7 @@ interface HasilMerek {
   muncul: jest.Mock;
   kilau: jest.Mock;
   aturKalimat: jest.Mock;
+  sembunyikan: jest.Mock;
 }
 
 /** Bentuk simpul pohon uji. */
@@ -307,17 +313,20 @@ describe('LayarMasuk', () => {
     mockPanggilanMotor = 0;
     mockAktifLambai = false;
     mockDunia = { nilai: {}, bangun: jest.fn() };
-    mockJalan = { nilai: {}, bangun: jest.fn() };
+    mockJalan = { nilai: {}, bangun: jest.fn(), melesat: jest.fn() };
     mockMotor = {
       nilai: { geser: { value: 0 }, rem: { value: 0 } },
       datang: jest.fn(),
       taruh: jest.fn(),
+      pergi: jest.fn(),
+      melesat: jest.fn(),
     };
     mockMerek = {
       nilai: {},
       muncul: jest.fn(),
       kilau: jest.fn(),
       aturKalimat: jest.fn(),
+      sembunyikan: jest.fn(),
     };
     mockNilaiLambai = {
       lengan: { value: 0 },
@@ -414,6 +423,24 @@ describe('LayarMasuk', () => {
     expect(mockPropsMasuk?.insetBawah).toBe(34);
   });
 
+  it('jalan diteruskan sampai bawah layar', () => {
+    const pohon = renderLayar();
+
+    kirimLayout(pohon, 360, 800);
+
+    expect(mockPropsJalan?.bawah).toBe(360);
+
+    pohon.unmount();
+
+    mockInsets.mockReturnValue({ top: 59, bottom: 34, left: 0, right: 0 });
+
+    const pohonTinggi = renderLayar();
+
+    kirimLayout(pohonTinggi, 360, 852);
+
+    expect(mockPropsJalan?.bawah).toBe(392);
+  });
+
   it('ukuran yang lebih tinggi dipakai, yang lebih pendek diabaikan', () => {
     const pohon = renderLayar();
 
@@ -461,8 +488,9 @@ describe('LayarMasuk', () => {
     expect(gaya(pohon, 'penutup-status-bar').opacity).toBe(1);
   });
 
-  it('ke Daftar: gulir ke atas, form Daftar, dan adegan langsung di tempat Daftar', () => {
+  it('ke Daftar: gulir ke atas, form Daftar, dan adegan bergerak ke tempat Daftar', () => {
     const spyGulir = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    const spyTiming = jest.spyOn(reanimated, 'withTiming');
 
     const pohon = renderLayar();
 
@@ -480,8 +508,17 @@ describe('LayarMasuk', () => {
     expect(pohon.getByTestId('wadah-form-daftar').props.exiting).toBe(
       reanimated.FadeOutRight,
     );
-    expect(mockMotor.taruh).toHaveBeenCalledWith(287);
-    expect(mockMerek.aturKalimat).toHaveBeenCalledWith(false);
+    expect(mockMotor.pergi).toHaveBeenCalledWith(287);
+    expect(mockMotor.taruh).not.toHaveBeenCalled();
+    expect(mockMerek.aturKalimat).toHaveBeenCalledWith(false, 120);
+    expect(
+      spyTiming.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === 1 &&
+          panggilan[1]?.duration === 380 &&
+          panggilan[1]?.easing === standardEasing,
+      ),
+    ).toBe(true);
     expect(mockPropsDunia?.mode.mode).toBe('daftar');
     expect(mockPropsDunia?.mode.nilai.value).toBe(1);
     expect(mockPropsDunia?.mode.diam).toBe(false);
@@ -492,6 +529,7 @@ describe('LayarMasuk', () => {
 
   it('kembali ke Masuk: form Masuk arahMasuk kiri', () => {
     const spyGulir = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    const spyTiming = jest.spyOn(reanimated, 'withTiming');
 
     const pohon = renderLayar();
 
@@ -505,8 +543,17 @@ describe('LayarMasuk', () => {
     });
 
     expect(mockPropsMasuk?.arahMasuk).toBe('kiri');
-    expect(mockMotor.taruh).toHaveBeenCalledWith(0);
-    expect(mockMerek.aturKalimat).toHaveBeenCalledWith(true);
+    expect(mockMotor.datang).toHaveBeenCalledTimes(2);
+    expect(mockMotor.datang).toHaveBeenLastCalledWith(150, -480);
+    expect(mockMerek.aturKalimat).toHaveBeenCalledWith(true, 180);
+    expect(
+      spyTiming.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === 0 &&
+          panggilan[1]?.duration === 380 &&
+          panggilan[1]?.easing === standardEasing,
+      ),
+    ).toBe(true);
     expect(mockPropsDunia?.mode.nilai.value).toBe(0);
     expect(gaya(pohon, 'ruang-adegan').height).toBe(340);
     expect(spyGulir).toHaveBeenCalledTimes(2);
@@ -699,6 +746,9 @@ describe('LayarMasuk', () => {
     expect(mockPropsDunia?.mode.diam).toBe(true);
     expect(gaya(pohon, 'ruang-adegan').height).toBe(208);
     expect(gaya(pohon, 'lapis-depan').transform).toEqual([{ translateY: -64 }]);
+    expect(mockMotor.taruh).toHaveBeenCalledWith(287);
+    expect(mockMerek.aturKalimat).toHaveBeenCalledWith(false);
+    expect(mockMotor.pergi).not.toHaveBeenCalled();
 
     const nilaiMode = mockPropsDunia?.mode.nilai;
     if (nilaiMode !== undefined) {
@@ -715,6 +765,14 @@ describe('LayarMasuk', () => {
       mockPropsDaftar?.onBerhasil();
     });
     expect(onRegisterSuccess).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      mockPropsDaftar?.onKeMasuk();
+    });
+
+    expect(mockMotor.taruh).toHaveBeenCalledWith(0);
+    expect(mockMotor.datang).not.toHaveBeenCalled();
+    expect(spyTiming).not.toHaveBeenCalled();
   });
 
   it('penutup status bar di luar gulir', () => {

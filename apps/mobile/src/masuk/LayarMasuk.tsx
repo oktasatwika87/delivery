@@ -41,7 +41,12 @@ import { JalanPanel, useJalanPanel } from './JalanPanel';
 import { LapisMode, type KeadaanMode } from './LapisMode';
 import { MerekPanel, useMerekPanel } from './MerekPanel';
 import { MotorSinematik, useMotorSinematik } from './MotorSinematik';
-import { JARAK_BANGUN, MASUK_LANGSUNG, kurvaPudar } from './jadwalAdegan';
+import {
+  GANTI_MODE,
+  JARAK_BANGUN,
+  MASUK_LANGSUNG,
+  kurvaPudar,
+} from './jadwalAdegan';
 import { JADWAL_SUKSES_DAFTAR, JADWAL_SUKSES_MASUK } from './jadwalMasuk';
 import {
   GESER_DAFTAR,
@@ -248,9 +253,18 @@ function IsiLayarMasuk({
     refGulir.current?.scrollTo({ y: 0, animated: !kurangiGerak });
     hentikanLambai();
     setPernahPindah(true);
-    nilaiMode.value = 1;
-    motor.taruh(tata.geserPergi);
-    merek.aturKalimat(false);
+    if (kurangiGerak) {
+      nilaiMode.value = 1;
+      motor.taruh(tata.geserPergi);
+      merek.aturKalimat(false);
+    } else {
+      nilaiMode.value = withTiming(1, {
+        duration: GANTI_MODE.lapisan,
+        easing: standardEasing,
+      });
+      motor.pergi(tata.geserPergi);
+      merek.aturKalimat(false, GANTI_MODE.kalimatHilang);
+    }
     setMode('daftar');
   };
 
@@ -259,14 +273,23 @@ function IsiLayarMasuk({
     refGulir.current?.scrollTo({ y: 0, animated: !kurangiGerak });
     hentikanLambai();
     setPernahPindah(true);
-    nilaiMode.value = 0;
-    motor.taruh(0);
-    merek.aturKalimat(true);
+    if (kurangiGerak) {
+      nilaiMode.value = 0;
+      motor.taruh(0);
+      merek.aturKalimat(true);
+    } else {
+      nilaiMode.value = withTiming(0, {
+        duration: GANTI_MODE.lapisan,
+        easing: standardEasing,
+      });
+      motor.datang(GANTI_MODE.motorDatang, tata.geserDatang);
+      merek.aturKalimat(true, GANTI_MODE.kalimatMuncul);
+    }
     setMode('masuk');
     if (!kurangiGerak) {
       timerLambai.current = setTimeout(() => {
         setSiapLambai(true);
-      }, MASUK_LANGSUNG.lambai);
+      }, GANTI_MODE.lambai);
     }
   };
 
@@ -391,6 +414,7 @@ function IsiLayarMasuk({
               rodaDepanX={tata.rodaDepanX}
               geser={motor.nilai.geser}
               rem={motor.nilai.rem}
+              bawah={Math.max(ruang.tinggi - tata.nolAdegan - TINGGI_ADEGAN, 0)}
             />
             <MotorSinematik
               nilai={motor.nilai}
