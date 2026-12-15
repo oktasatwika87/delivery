@@ -30,9 +30,19 @@ import Svg, {
 } from 'react-native-svg';
 
 import { RiderArt, ukuranRider } from '../components/RiderArt';
-import { deretTitik, standardEasing, type TitikWaktu } from '../components/motion/presets';
 import {
+  deretTitik,
+  exitEasing,
+  standardEasing,
+  type TitikWaktu,
+} from '../components/motion/presets';
+import {
+  GANTI_MODE,
   MOTOR_DATANG,
+  SUKSES_MASUK,
+  TITIK_ANGKAT,
+  TITIK_ASAP_SEBAR,
+  TITIK_ASAP_TAMPAK,
   TITIK_DEBU_SEBAR,
   TITIK_DEBU_TAMPAK,
   TITIK_JARI,
@@ -44,6 +54,7 @@ import {
   TITIK_SOROT_SKALA,
   TITIK_SOROT_TAMPAK,
   TITIK_TUKIK,
+  kurvaLesat,
   kurvaPudar,
   kurvaRem,
 } from './jadwalAdegan';
@@ -58,6 +69,12 @@ const ATAS_VIEW_BOX = 8;
 const TINGGI_MOTOR = ukuranRider(LEBAR_MOTOR).tinggi;
 /** Titik poros tukik, yaitu titik bawah roda depan. */
 const POROS_TUKIK = { x: 116.25, y: 90 };
+/** Titik poros angkat ban depan, yaitu titik bawah roda belakang. */
+const POROS_ANGKAT = { x: 37.5, y: 90 };
+/** Titik asal bulatan asap di belakang motor, dalam satuan viewBox. */
+const ASAP = { x: 14, y: 72, r: 3.5 };
+/** Seberapa jauh asap terdorong ke belakang, dalam satuan viewBox. */
+const ASAP_BELAKANG = { x: 18, y: 8 };
 /** Titik pusat cakram kabur di roda, diukur dari kiri atas gambar motor. */
 const PUSAT_KABUR = [
   { x: 37.5, y: 78.75 },
@@ -142,6 +159,12 @@ export interface NilaiMotor {
   debuTampak: SharedValue<number>[];
   /** Sebaran debu, ganjil lalu genap. */
   debuSebar: SharedValue<number>[];
+  /** Sudut ban depan yang terangkat, dalam derajat. */
+  angkat: SharedValue<number>;
+  /** Opasitas asap di belakang motor. */
+  asapTampak: SharedValue<number>;
+  /** Sebaran asap di belakang motor. */
+  asapSebar: SharedValue<number>;
 }
 
 /**
@@ -187,6 +210,8 @@ export function useMotorSinematik(geserAwal: number): {
   nilai: NilaiMotor;
   datang: (jeda: number, geserDatang: number) => void;
   taruh: (geser: number) => void;
+  pergi: (geserPergi: number) => void;
+  melesat: (geserLesat: number) => void;
 } {
   const geser = useSharedValue(geserAwal);
   const jari = useSharedValue(1);
@@ -202,6 +227,9 @@ export function useMotorSinematik(geserAwal: number): {
   const debuTampakGenap = useSharedValue(0);
   const debuSebarGanjil = useSharedValue(0);
   const debuSebarGenap = useSharedValue(0);
+  const angkat = useSharedValue(0);
+  const asapTampak = useSharedValue(0);
+  const asapSebar = useSharedValue(0);
 
   const debuTampak = useMemo(
     () => [debuTampakGanjil, debuTampakGenap],
@@ -226,6 +254,9 @@ export function useMotorSinematik(geserAwal: number): {
       percikSkala,
       debuTampak,
       debuSebar,
+      angkat,
+      asapTampak,
+      asapSebar,
     }),
     [
       geser,
@@ -240,6 +271,9 @@ export function useMotorSinematik(geserAwal: number): {
       percikSkala,
       debuTampak,
       debuSebar,
+      angkat,
+      asapTampak,
+      asapSebar,
     ],
   );
 
@@ -360,6 +394,9 @@ export function useMotorSinematik(geserAwal: number): {
         debuTampakGenap,
         debuSebarGanjil,
         debuSebarGenap,
+        angkat,
+        asapTampak,
+        asapSebar,
       ].forEach((satu) => cancelAnimation(satu));
 
       geser.value = geserBaru;
@@ -376,6 +413,9 @@ export function useMotorSinematik(geserAwal: number): {
       debuTampakGenap.value = 0;
       debuSebarGanjil.value = 0;
       debuSebarGenap.value = 0;
+      angkat.value = 0;
+      asapTampak.value = 0;
+      asapSebar.value = 0;
     },
     [
       geser,
@@ -392,10 +432,101 @@ export function useMotorSinematik(geserAwal: number): {
       debuTampakGenap,
       debuSebarGanjil,
       debuSebarGenap,
+      angkat,
+      asapTampak,
+      asapSebar,
     ],
   );
 
-  return useMemo(() => ({ nilai, datang, taruh }), [nilai, datang, taruh]);
+  /**
+   * Motor pergi ke kanan.
+   *
+   * Orang bisa menekan Daftar waktu motor masih datang, jadi sisa geraknya
+   * tidak boleh dilompatkan, tapi pelan-pelan dihilangkan.
+   */
+  const pergi = useCallback(
+    (geserPergi: number) => {
+      geser.value = withTiming(geserPergi, {
+        duration: GANTI_MODE.motorPergi,
+        easing: exitEasing,
+      });
+
+      const tenang = GANTI_MODE.motorTenang;
+      jari.value = withTiming(1, { duration: tenang, easing: kurvaPudar });
+      laju.value = withTiming(0, { duration: tenang, easing: kurvaPudar });
+      sorotSkala.value = withTiming(1, { duration: tenang, easing: kurvaPudar });
+      sorotTampak.value = withTiming(1, { duration: tenang, easing: kurvaPudar });
+      rem.value = withTiming(0, { duration: tenang, easing: kurvaPudar });
+      tukik.value = withTiming(0, { duration: tenang, easing: kurvaPudar });
+      kepala.value = withTiming(0, { duration: tenang, easing: kurvaPudar });
+      percikTampak.value = withTiming(0, { duration: tenang, easing: kurvaPudar });
+      debuTampakGanjil.value = withTiming(0, { duration: tenang, easing: kurvaPudar });
+      debuTampakGenap.value = withTiming(0, { duration: tenang, easing: kurvaPudar });
+    },
+    [
+      geser,
+      jari,
+      laju,
+      sorotSkala,
+      sorotTampak,
+      rem,
+      tukik,
+      kepala,
+      percikTampak,
+      debuTampakGanjil,
+      debuTampakGenap,
+    ],
+  );
+
+  /** Motor melesat ke kanan: ban depan terangkat dan asap tertinggal di belakang. */
+  const melesat = useCallback(
+    (geserLesat: number) => {
+      sorotSkala.value = withDelay(
+        SUKSES_MASUK.sorot.jeda,
+        withTiming(SUKSES_MASUK.sorot.skala, {
+          duration: SUKSES_MASUK.sorot.durasi,
+          easing: kurvaPudar,
+        }),
+      );
+      angkat.value = withDelay(
+        SUKSES_MASUK.angkat.jeda,
+        deretTitik(TITIK_ANGKAT, SUKSES_MASUK.angkat.durasi, standardEasing),
+      );
+      asapTampak.value = dariTitik(
+        TITIK_ASAP_TAMPAK,
+        SUKSES_MASUK.asap.jeda,
+        SUKSES_MASUK.asap.durasi,
+        kurvaPudar,
+      );
+      asapSebar.value = dariTitik(
+        TITIK_ASAP_SEBAR,
+        SUKSES_MASUK.asap.jeda,
+        SUKSES_MASUK.asap.durasi,
+        kurvaPudar,
+      );
+      geser.value = withDelay(
+        SUKSES_MASUK.motor.jeda,
+        withTiming(geserLesat, {
+          duration: SUKSES_MASUK.motor.durasi,
+          easing: kurvaLesat,
+        }),
+      );
+      laju.value = withDelay(
+        SUKSES_MASUK.laju.jeda,
+        withTiming(1, { duration: SUKSES_MASUK.laju.durasi, easing: Easing.linear }),
+      );
+      jari.value = withDelay(
+        SUKSES_MASUK.laju.jeda,
+        withTiming(0.15, { duration: SUKSES_MASUK.laju.durasi, easing: Easing.linear }),
+      );
+    },
+    [geser, jari, laju, sorotSkala, angkat, asapTampak, asapSebar],
+  );
+
+  return useMemo(
+    () => ({ nilai, datang, taruh, pergi, melesat }),
+    [nilai, datang, taruh, pergi, melesat],
+  );
 }
 
 export interface MotorSinematikProps {
@@ -415,7 +546,8 @@ export interface MotorSinematikProps {
  * Motor sinematik.
  *
  * Gambar motornya digeser dari luar, jadi roda tetap berputar dari jarak
- * geraknya sendiri. Tukinnya berporos di bawah roda depan.
+ * geraknya sendiri. Tukiknya berporos di bawah roda depan, dan ban depannya
+ * bisa terangkat dari titik bawah roda belakang.
  */
 export function MotorSinematik({
   nilai,
@@ -426,8 +558,10 @@ export function MotorSinematik({
 }: MotorSinematikProps): React.JSX.Element {
   const geserX = POROS_TUKIK.x - LEBAR_MOTOR / 2;
   const geserY = POROS_TUKIK.y - TINGGI_MOTOR / 2;
+  const angkatX = POROS_ANGKAT.x - LEBAR_MOTOR / 2;
+  const angkatY = POROS_ANGKAT.y - TINGGI_MOTOR / 2;
 
-  const gayaGesar = useAnimatedStyle(() => ({
+  const gayaGeser = useAnimatedStyle(() => ({
     transform: [{ translateX: nilai.geser.value }],
   }));
   const gayaTukik = useAnimatedStyle(() => ({
@@ -437,6 +571,25 @@ export function MotorSinematik({
       { rotate: `${nilai.tukik.value}deg` },
       { translateX: -geserX },
       { translateY: -geserY },
+    ],
+  }));
+  const gayaAngkat = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: angkatX },
+      { translateY: angkatY },
+      { rotate: `${nilai.angkat.value}deg` },
+      { translateX: -angkatX },
+      { translateY: -angkatY },
+    ],
+  }));
+  const gayaAsap = useAnimatedStyle(() => ({
+    opacity: nilai.asapTampak.value,
+    transform: [
+      // Geser motor dikurangkan lagi supaya asapnya tertinggal di tempat
+      // motor berangkat.
+      { translateX: -ASAP_BELAKANG.x * SKALA * nilai.asapSebar.value - nilai.geser.value },
+      { translateY: -ASAP_BELAKANG.y * SKALA * nilai.asapSebar.value },
+      { scale: 0.6 + 1.6 * nilai.asapSebar.value },
     ],
   }));
   const gayaLaju = useAnimatedStyle(() => ({ opacity: nilai.laju.value }));
@@ -461,171 +614,189 @@ export function MotorSinematik({
       style={[
         styles.akar,
         { left: kiri, top: ATAS_MOTOR, width: LEBAR_MOTOR, height: TINGGI_MOTOR },
-        gayaGesar,
+        gayaGeser,
       ]}
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <Animated.View testID="motor-tukik" style={[StyleSheet.absoluteFill, gayaTukik]}>
-        <Animated.View testID="motor-laju" style={[gayaKotak(KOTAK_LAJU), gayaLaju]}>
-          <Svg
-            width={KOTAK_LAJU.lebar * SKALA}
-            height={KOTAK_LAJU.tinggi * SKALA}
-            viewBox={kotakSvg(KOTAK_LAJU)}
-          >
-            {GARIS_LAJU.map((garis) => (
-              <Path
-                key={garis.d}
-                d={garis.d}
-                fill="none"
-                stroke={WARNA_ADEGAN.garisLaju}
-                strokeWidth={garis.tebal}
-                strokeOpacity={garis.opasitas}
-                strokeLinecap="round"
+      <Animated.View
+        testID="motor-asap"
+        style={[
+          {
+            position: 'absolute',
+            left: ASAP.x * SKALA - ASAP.r * SKALA,
+            top: (ASAP.y + ATAS_VIEW_BOX) * SKALA - ASAP.r * SKALA,
+            width: ASAP.r * SKALA * 2,
+            height: ASAP.r * SKALA * 2,
+            borderRadius: ASAP.r * SKALA,
+            backgroundColor: WARNA_ADEGAN.asap,
+          },
+          gayaAsap,
+        ]}
+      />
+
+      <Animated.View testID="motor-angkat" style={[StyleSheet.absoluteFill, gayaAngkat]}>
+        <Animated.View testID="motor-tukik" style={[StyleSheet.absoluteFill, gayaTukik]}>
+          <Animated.View testID="motor-laju" style={[gayaKotak(KOTAK_LAJU), gayaLaju]}>
+            <Svg
+              width={KOTAK_LAJU.lebar * SKALA}
+              height={KOTAK_LAJU.tinggi * SKALA}
+              viewBox={kotakSvg(KOTAK_LAJU)}
+            >
+              {GARIS_LAJU.map((garis) => (
+                <Path
+                  key={garis.d}
+                  d={garis.d}
+                  fill="none"
+                  stroke={WARNA_ADEGAN.garisLaju}
+                  strokeWidth={garis.tebal}
+                  strokeOpacity={garis.opasitas}
+                  strokeLinecap="round"
+                />
+              ))}
+            </Svg>
+          </Animated.View>
+
+          <View testID="motor-bayangan" style={gayaKotak(KOTAK_BAYANGAN)}>
+            <Svg
+              width={KOTAK_BAYANGAN.lebar * SKALA}
+              height={KOTAK_BAYANGAN.tinggi * SKALA}
+              viewBox={kotakSvg(KOTAK_BAYANGAN)}
+            >
+              <Ellipse
+                cx={82}
+                cy={89}
+                rx={60}
+                ry={3.5}
+                fill={WARNA_ADEGAN.bayangan}
+                opacity={0.55}
+              />
+            </Svg>
+          </View>
+
+          <Animated.View testID="motor-sorot" style={[gayaKotak(KOTAK_SOROT), gayaSorot]}>
+            <Svg
+              width={KOTAK_SOROT.lebar * SKALA}
+              height={KOTAK_SOROT.tinggi * SKALA}
+              viewBox={kotakSvg(KOTAK_SOROT)}
+            >
+              <Defs>
+                <LinearGradient
+                  id="sorot-motor"
+                  x1={116}
+                  y1={0}
+                  x2={272}
+                  y2={0}
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <Stop offset={0} stopColor={WARNA_ADEGAN.sorot} stopOpacity={0.6} />
+                  <Stop offset={1} stopColor={WARNA_ADEGAN.sorot} stopOpacity={0} />
+                </LinearGradient>
+                <RadialGradient
+                  id="genangan-motor"
+                  cx={200}
+                  cy={89}
+                  r={60}
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <Stop offset={0} stopColor={WARNA_ADEGAN.sorot} stopOpacity={0.32} />
+                  <Stop offset={1} stopColor={WARNA_ADEGAN.sorot} stopOpacity={0} />
+                </RadialGradient>
+              </Defs>
+              <Path d="M116 41 L272 10 L272 90 L116 48 Z" fill="url(#sorot-motor)" />
+              <Ellipse cx={200} cy={89} rx={64} ry={6} fill="url(#genangan-motor)" />
+            </Svg>
+          </Animated.View>
+
+          <RiderArt
+            lebar={LEBAR_MOTOR}
+            warna={WARNA_ADEGAN.garisMotor}
+            isi={WARNA_ADEGAN.isiKotak}
+            isiRoda={WARNA_ADEGAN.isiRoda}
+            lampuDepan={WARNA_ADEGAN.lampuDepan}
+            jarakRoda={nilai.geser}
+            kepala={nilai.kepala}
+            jari={nilai.jari}
+            lengan={lengan}
+            tangan={tangan}
+            badan={badan}
+          />
+
+          <Animated.View testID="motor-kabur" style={[StyleSheet.absoluteFill, gayaKabur]}>
+            {PUSAT_KABUR.map((pusat) => (
+              <View
+                key={pusat.x}
+                style={{
+                  position: 'absolute',
+                  left: pusat.x - JARI_KABUR,
+                  top: pusat.y - JARI_KABUR,
+                  width: JARI_KABUR * 2,
+                  height: JARI_KABUR * 2,
+                  borderRadius: JARI_KABUR,
+                  backgroundColor: WARNA_ADEGAN.kabur,
+                  opacity: 0.25,
+                }}
               />
             ))}
-          </Svg>
-        </Animated.View>
+          </Animated.View>
 
-        <View testID="motor-bayangan" style={gayaKotak(KOTAK_BAYANGAN)}>
-          <Svg
-            width={KOTAK_BAYANGAN.lebar * SKALA}
-            height={KOTAK_BAYANGAN.tinggi * SKALA}
-            viewBox={kotakSvg(KOTAK_BAYANGAN)}
-          >
-            <Ellipse
-              cx={82}
-              cy={89}
-              rx={60}
-              ry={3.5}
-              fill={WARNA_ADEGAN.bayangan}
-              opacity={0.55}
-            />
-          </Svg>
-        </View>
+          <Animated.View testID="motor-lampu-rem" style={[gayaKotak(KOTAK_REM), gayaRem]}>
+            <Svg
+              width={KOTAK_REM.lebar * SKALA}
+              height={KOTAK_REM.tinggi * SKALA}
+              viewBox={kotakSvg(KOTAK_REM)}
+            >
+              <Defs>
+                <RadialGradient
+                  id="rem-motor"
+                  cx={17}
+                  cy={40}
+                  r={24}
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <Stop offset={0} stopColor={WARNA_ADEGAN.lampuRem} stopOpacity={0.9} />
+                  <Stop offset={1} stopColor={WARNA_ADEGAN.lampuRem} stopOpacity={0} />
+                </RadialGradient>
+              </Defs>
+              <Circle cx={17} cy={40} r={24} fill="url(#rem-motor)" />
+              <Circle cx={17} cy={40} r={2.6} fill={WARNA_ADEGAN.titikRem} />
+            </Svg>
+          </Animated.View>
 
-        <Animated.View testID="motor-sorot" style={[gayaKotak(KOTAK_SOROT), gayaSorot]}>
-          <Svg
-            width={KOTAK_SOROT.lebar * SKALA}
-            height={KOTAK_SOROT.tinggi * SKALA}
-            viewBox={kotakSvg(KOTAK_SOROT)}
-          >
-            <Defs>
-              <LinearGradient
-                id="sorot-motor"
-                x1={116}
-                y1={0}
-                x2={272}
-                y2={0}
-                gradientUnits="userSpaceOnUse"
-              >
-                <Stop offset={0} stopColor={WARNA_ADEGAN.sorot} stopOpacity={0.6} />
-                <Stop offset={1} stopColor={WARNA_ADEGAN.sorot} stopOpacity={0} />
-              </LinearGradient>
-              <RadialGradient
-                id="genangan-motor"
-                cx={200}
-                cy={89}
-                r={60}
-                gradientUnits="userSpaceOnUse"
-              >
-                <Stop offset={0} stopColor={WARNA_ADEGAN.sorot} stopOpacity={0.32} />
-                <Stop offset={1} stopColor={WARNA_ADEGAN.sorot} stopOpacity={0} />
-              </RadialGradient>
-            </Defs>
-            <Path d="M116 41 L272 10 L272 90 L116 48 Z" fill="url(#sorot-motor)" />
-            <Ellipse cx={200} cy={89} rx={64} ry={6} fill="url(#genangan-motor)" />
-          </Svg>
-        </Animated.View>
+          <Animated.View testID="motor-percik" style={[gayaKotak(KOTAK_PERCIK), gayaPercik]}>
+            <Svg
+              width={KOTAK_PERCIK.lebar * SKALA}
+              height={KOTAK_PERCIK.tinggi * SKALA}
+              viewBox={kotakSvg(KOTAK_PERCIK)}
+            >
+              <Defs>
+                <RadialGradient
+                  id="percik-motor"
+                  cx={124}
+                  cy={88}
+                  r={26}
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <Stop offset={0} stopColor={WARNA_ADEGAN.percikTengah} stopOpacity={1} />
+                  <Stop offset={0.3} stopColor={WARNA_ADEGAN.percikTepi} stopOpacity={0.9} />
+                  <Stop offset={1} stopColor={WARNA_ADEGAN.percikLuar} stopOpacity={0} />
+                </RadialGradient>
+              </Defs>
+              <Circle cx={124} cy={88} r={26} fill="url(#percik-motor)" />
+            </Svg>
+          </Animated.View>
 
-        <RiderArt
-          lebar={LEBAR_MOTOR}
-          warna={WARNA_ADEGAN.garisMotor}
-          isi={WARNA_ADEGAN.isiKotak}
-          isiRoda={WARNA_ADEGAN.isiRoda}
-          lampuDepan={WARNA_ADEGAN.lampuDepan}
-          jarakRoda={nilai.geser}
-          kepala={nilai.kepala}
-          jari={nilai.jari}
-          lengan={lengan}
-          tangan={tangan}
-          badan={badan}
-        />
-
-        <Animated.View testID="motor-kabur" style={[StyleSheet.absoluteFill, gayaKabur]}>
-          {PUSAT_KABUR.map((pusat) => (
-            <View
-              key={pusat.x}
-              style={{
-                position: 'absolute',
-                left: pusat.x - JARI_KABUR,
-                top: pusat.y - JARI_KABUR,
-                width: JARI_KABUR * 2,
-                height: JARI_KABUR * 2,
-                borderRadius: JARI_KABUR,
-                backgroundColor: WARNA_ADEGAN.kabur,
-                opacity: 0.25,
-              }}
+          {BUTIR_DEBU.map((butir, index) => (
+            <ButirDebuView
+              key={`debu-${index}`}
+              testID={`debu-${index}`}
+              butir={butir}
+              tampak={nilai.debuTampak[index % 2]}
+              sebar={nilai.debuSebar[index % 2]}
             />
           ))}
         </Animated.View>
-
-        <Animated.View testID="motor-lampu-rem" style={[gayaKotak(KOTAK_REM), gayaRem]}>
-          <Svg
-            width={KOTAK_REM.lebar * SKALA}
-            height={KOTAK_REM.tinggi * SKALA}
-            viewBox={kotakSvg(KOTAK_REM)}
-          >
-            <Defs>
-              <RadialGradient
-                id="rem-motor"
-                cx={17}
-                cy={40}
-                r={24}
-                gradientUnits="userSpaceOnUse"
-              >
-                <Stop offset={0} stopColor={WARNA_ADEGAN.lampuRem} stopOpacity={0.9} />
-                <Stop offset={1} stopColor={WARNA_ADEGAN.lampuRem} stopOpacity={0} />
-              </RadialGradient>
-            </Defs>
-            <Circle cx={17} cy={40} r={24} fill="url(#rem-motor)" />
-            <Circle cx={17} cy={40} r={2.6} fill={WARNA_ADEGAN.titikRem} />
-          </Svg>
-        </Animated.View>
-
-        <Animated.View testID="motor-percik" style={[gayaKotak(KOTAK_PERCIK), gayaPercik]}>
-          <Svg
-            width={KOTAK_PERCIK.lebar * SKALA}
-            height={KOTAK_PERCIK.tinggi * SKALA}
-            viewBox={kotakSvg(KOTAK_PERCIK)}
-          >
-            <Defs>
-              <RadialGradient
-                id="percik-motor"
-                cx={124}
-                cy={88}
-                r={26}
-                gradientUnits="userSpaceOnUse"
-              >
-                <Stop offset={0} stopColor={WARNA_ADEGAN.percikTengah} stopOpacity={1} />
-                <Stop offset={0.3} stopColor={WARNA_ADEGAN.percikTepi} stopOpacity={0.9} />
-                <Stop offset={1} stopColor={WARNA_ADEGAN.percikLuar} stopOpacity={0} />
-              </RadialGradient>
-            </Defs>
-            <Circle cx={124} cy={88} r={26} fill="url(#percik-motor)" />
-          </Svg>
-        </Animated.View>
-
-        {BUTIR_DEBU.map((butir, index) => (
-          <ButirDebuView
-            key={`debu-${index}`}
-            testID={`debu-${index}`}
-            butir={butir}
-            tampak={nilai.debuTampak[index % 2]}
-            sebar={nilai.debuSebar[index % 2]}
-          />
-        ))}
       </Animated.View>
     </Animated.View>
   );

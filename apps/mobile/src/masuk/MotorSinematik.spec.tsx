@@ -24,10 +24,13 @@ import {
   type NilaiMotor,
 } from './MotorSinematik';
 import {
+  TITIK_ANGKAT,
   TITIK_DEBU_SEBAR,
   TITIK_KEPALA,
   TITIK_REM,
   TITIK_TUKIK,
+  kurvaLesat,
+  kurvaPudar,
 } from './jadwalAdegan';
 import { WARNA_ADEGAN } from './warnaAdegan';
 
@@ -104,6 +107,8 @@ let hasilMotor: {
   nilai: NilaiMotor;
   datang: (jeda: number, geserDatang: number) => void;
   taruh: (geser: number) => void;
+  pergi: (geserPergi: number) => void;
+  melesat: (geserLesat: number) => void;
 } | null = null;
 
 /** Komponen uji yang memanggil hook dan menyimpan hasilnya. */
@@ -126,6 +131,8 @@ function hasilSekarang(): {
   nilai: NilaiMotor;
   datang: (jeda: number, geserDatang: number) => void;
   taruh: (geser: number) => void;
+  pergi: (geserPergi: number) => void;
+  melesat: (geserLesat: number) => void;
 } {
   if (!hasilMotor) {
     throw new Error('hasil hook belum dibuat');
@@ -438,5 +445,175 @@ describe('MotorSinematik', () => {
     expect(nilai.debuTampak[0].value).toBe(0);
     expect(nilai.debuSebar[0].value).toBe(0);
     expect(batal).toHaveBeenCalled();
+  });
+
+  it('ban depan terangkat dari roda belakang', () => {
+    const pohon = render(<Uji {...DASAR} />);
+
+    act(() => {
+      hasilSekarang().nilai.angkat.value = -6;
+    });
+    renderUlang(pohon, {});
+
+    expect(gaya(pohon, 'motor-angkat').transform).toEqual([
+      { translateX: -37.5 },
+      { translateY: 41.25 },
+      { rotate: '-6deg' },
+      { translateX: 37.5 },
+      { translateY: -41.25 },
+    ]);
+  });
+
+  it('asap di belakang motor dan tertinggal di jalan', () => {
+    const pohon = render(<Uji {...DASAR} />);
+
+    const gayaAsap = gaya(pohon, 'motor-asap');
+    expect(gayaAsap.left).toBeCloseTo(9.84375);
+    expect(gayaAsap.top).toBeCloseTo(71.71875);
+    expect(gayaAsap.width).toBeCloseTo(6.5625);
+    expect(gayaAsap.opacity).toBe(0);
+
+    act(() => {
+      hasilSekarang().nilai.geser.value = 100;
+      hasilSekarang().nilai.asapSebar.value = 0.5;
+      hasilSekarang().nilai.asapTampak.value = 0.5;
+    });
+    renderUlang(pohon, {});
+
+    const gayaAsapBaru = gaya(pohon, 'motor-asap');
+    expect(gayaAsapBaru.transform).toEqual([
+      { translateX: -108.4375 },
+      { translateY: -3.75 },
+      { scale: 1.4 },
+    ]);
+    expect(gayaAsapBaru.opacity).toBe(0.5);
+
+    const anak = anakMotor(cari(pohon, 'motor-sinematik').props.children);
+    expect(anak.map((satu) => satu.props.testID)).toEqual(['motor-asap', 'motor-angkat']);
+  });
+
+  it('pergi dari tengah gerak datang', () => {
+    const timing = jest.spyOn(reanimated, 'withTiming');
+    const jeda = jest.spyOn(reanimated, 'withDelay');
+    render(<Uji {...DASAR} />);
+
+    act(() => {
+      const nilai = hasilSekarang().nilai;
+      nilai.geser.value = -300;
+      nilai.rem.value = 1;
+      nilai.tukik.value = 8;
+      nilai.kepala.value = 18;
+      nilai.laju.value = 1;
+      nilai.jari.value = 0.15;
+      nilai.sorotSkala.value = 1.9;
+      nilai.percikTampak.value = 1;
+      nilai.debuTampak[0].value = 0.8;
+    });
+
+    act(() => {
+      hasilSekarang().pergi(287);
+    });
+
+    expect(
+      timing.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === 287 &&
+          panggilan[1]?.duration === 380 &&
+          panggilan[1]?.easing === presets.exitEasing,
+      ),
+    ).toBe(true);
+    const selain = timing.mock.calls.filter((panggilan) => panggilan[0] !== 287);
+    expect(selain.length).toBeGreaterThan(0);
+    expect(selain.every((panggilan) => panggilan[1]?.duration === 120)).toBe(true);
+    expect(jeda).not.toHaveBeenCalled();
+
+    const nilai = hasilSekarang().nilai;
+    expect(nilai.geser.value).toBe(287);
+    expect(nilai.jari.value).toBe(1);
+    expect(nilai.laju.value).toBe(0);
+    expect(nilai.sorotSkala.value).toBe(1);
+    expect(nilai.sorotTampak.value).toBe(1);
+    expect(nilai.rem.value).toBe(0);
+    expect(nilai.tukik.value).toBe(0);
+    expect(nilai.kepala.value).toBe(0);
+    expect(nilai.percikTampak.value).toBe(0);
+    expect(nilai.debuTampak[0].value).toBe(0);
+    expect(nilai.debuTampak[1].value).toBe(0);
+  });
+
+  it('melesat memakai jadwal masuk berhasil', () => {
+    const jeda = jest.spyOn(reanimated, 'withDelay');
+    const timing = jest.spyOn(reanimated, 'withTiming');
+    const deret = jest.spyOn(presets, 'deretTitik');
+    render(<Uji {...DASAR} />);
+
+    act(() => {
+      hasilSekarang().melesat(405);
+    });
+
+    expect(jeda.mock.calls.map((panggilan) => panggilan[0])).toEqual([
+      450, 450, 530, 530, 590, 690, 690,
+    ]);
+
+    expect(
+      timing.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === 405 &&
+          panggilan[1]?.duration === 720 &&
+          panggilan[1]?.easing === kurvaLesat,
+      ),
+    ).toBe(true);
+    expect(
+      timing.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === 1.6 &&
+          panggilan[1]?.duration === 500 &&
+          panggilan[1]?.easing === kurvaPudar,
+      ),
+    ).toBe(true);
+    expect(
+      timing.mock.calls.some(
+        (panggilan) => panggilan[0] === 1 && panggilan[1]?.duration === 180,
+      ),
+    ).toBe(true);
+    expect(
+      timing.mock.calls.some(
+        (panggilan) => panggilan[0] === 0.15 && panggilan[1]?.duration === 180,
+      ),
+    ).toBe(true);
+
+    expect(
+      deret.mock.calls.some(
+        (panggilan) => panggilan[0] === TITIK_ANGKAT && panggilan[1] === 760,
+      ),
+    ).toBe(true);
+
+    const nilai = hasilSekarang().nilai;
+    expect(nilai.geser.value).toBe(405);
+    expect(nilai.angkat.value).toBe(-1);
+    expect(nilai.laju.value).toBe(1);
+    expect(nilai.jari.value).toBe(0.15);
+    expect(nilai.asapTampak.value).toBe(0);
+    expect(nilai.asapSebar.value).toBe(1);
+  });
+
+  it('taruh sesudah melesat mengembalikan semuanya', () => {
+    render(<Uji {...DASAR} />);
+
+    act(() => {
+      hasilSekarang().melesat(405);
+    });
+
+    act(() => {
+      hasilSekarang().taruh(287);
+    });
+
+    const nilai = hasilSekarang().nilai;
+    expect(nilai.angkat.value).toBe(0);
+    expect(nilai.asapTampak.value).toBe(0);
+    expect(nilai.asapSebar.value).toBe(0);
+    expect(nilai.laju.value).toBe(0);
+    expect(nilai.jari.value).toBe(1);
+    expect(nilai.sorotSkala.value).toBe(1);
   });
 });
