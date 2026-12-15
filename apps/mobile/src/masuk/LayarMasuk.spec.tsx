@@ -18,11 +18,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as reanimated from 'react-native-reanimated';
 import { LinearGradient } from 'react-native-svg';
 
-import { standardEasing } from '../components/motion/presets';
+import { exitEasing, standardEasing } from '../components/motion/presets';
 import { LayarMasuk } from './LayarMasuk';
 import type { FormMasukProps } from './FormMasuk';
 import type { FormDaftarProps } from './FormDaftar';
-import { MASUK_LANGSUNG } from './jadwalAdegan';
+import { MASUK_LANGSUNG, kurvaRedup } from './jadwalAdegan';
 
 /** Bentuk gaya yang dibaca di tes. */
 interface Gaya {
@@ -110,6 +110,7 @@ interface HasilMerek {
 interface Simpul {
   type: string;
   props: Record<string, unknown>;
+  children?: unknown[] | null;
 }
 
 // Props terakhir yang diterima tiap komponen yang ditiru.
@@ -655,9 +656,11 @@ describe('LayarMasuk', () => {
     expect(mockAktifLambai).toBe(false);
   });
 
-  it('berhasil Masuk: form pudar lalu app diberi tahu setelah waktunya', () => {
+  it('berhasil Masuk: motor melesat, lembar turun, lalu app diberi tahu', () => {
     jest.useFakeTimers();
-    const spyWithDelay = jest.spyOn(reanimated, 'withDelay');
+    const spyTiming = jest.spyOn(reanimated, 'withTiming');
+    const spyDelay = jest.spyOn(reanimated, 'withDelay');
+    const spyGulir = jest.spyOn(ScrollView.prototype, 'scrollTo');
     const onLoginSuccess = jest.fn();
 
     const pohon = renderLayar(onLoginSuccess);
@@ -668,10 +671,55 @@ describe('LayarMasuk', () => {
       mockPropsMasuk?.onBerhasil();
     });
 
-    expect(spyWithDelay).toHaveBeenCalledWith(1000, expect.anything());
+    expect(mockMotor.melesat).toHaveBeenCalledWith(405);
+    expect(mockJalan.melesat).toHaveBeenCalledTimes(1);
+    expect(mockMerek.sembunyikan).toHaveBeenCalledTimes(1);
+    expect(
+      spyTiming.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === 460 &&
+          panggilan[1]?.duration === 420 &&
+          panggilan[1]?.easing === exitEasing,
+      ),
+    ).toBe(true);
+    expect(
+      spyTiming.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === 0.82 &&
+          panggilan[1]?.duration === 520 &&
+          panggilan[1]?.easing === kurvaRedup,
+      ),
+    ).toBe(true);
+    expect(
+      spyTiming.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === 0 &&
+          panggilan[1]?.duration === 520 &&
+          panggilan[1]?.easing === kurvaRedup,
+      ),
+    ).toBe(true);
+    expect(spyDelay).toHaveBeenCalledWith(650, expect.anything());
+    expect(spyDelay).toHaveBeenCalledWith(1100, expect.anything());
+
+    expect(gaya(pohon, 'lembar').transform).toEqual([{ translateY: 460 }]);
+    expect(pohon.getByTestId('lembar').props.pointerEvents).toBe('none');
+    expect(gaya(pohon, 'tirai-redup').opacity).toBe(0.82);
+    expect(gaya(pohon, 'penutup-status-bar').opacity).toBe(0);
+    expect(gaya(pohon, 'wadah-form').opacity).toBe(1);
 
     act(() => {
-      jest.advanceTimersByTime(1399);
+      jest.advanceTimersByTime(449);
+    });
+    expect(spyGulir).not.toHaveBeenCalled();
+
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(spyGulir).toHaveBeenCalledTimes(1);
+    expect(spyGulir).toHaveBeenCalledWith({ y: 0, animated: true });
+
+    act(() => {
+      jest.advanceTimersByTime(1199);
     });
     expect(onLoginSuccess).not.toHaveBeenCalled();
 
@@ -737,6 +785,9 @@ describe('LayarMasuk', () => {
       mockPropsMasuk?.onBerhasil();
     });
     expect(onLoginSuccess).toHaveBeenCalledTimes(1);
+    expect(mockMotor.melesat).not.toHaveBeenCalled();
+    expect(mockJalan.melesat).not.toHaveBeenCalled();
+    expect(mockMerek.sembunyikan).not.toHaveBeenCalled();
 
     act(() => {
       mockPropsMasuk?.onKeDaftar();
@@ -848,6 +899,7 @@ describe('LayarMasuk', () => {
 
   it('berhasil Masuk lalu layar dibongkar: app tidak diberi tahu', () => {
     jest.useFakeTimers();
+    const spyGulir = jest.spyOn(ScrollView.prototype, 'scrollTo');
     const onLoginSuccess = jest.fn();
 
     const pohon = renderLayar(onLoginSuccess);
@@ -861,8 +913,31 @@ describe('LayarMasuk', () => {
     pohon.unmount();
 
     act(() => {
-      jest.advanceTimersByTime(1400);
+      jest.advanceTimersByTime(1650);
     });
     expect(onLoginSuccess).not.toHaveBeenCalled();
+    expect(spyGulir).not.toHaveBeenCalled();
+  });
+
+  it('tirai redup di antara pemandangan dan merek', () => {
+    const pohon = renderLayar();
+
+    kirimLayout(pohon, 360, 800);
+
+    const tirai = pohon.getByTestId('tirai-redup');
+    expect(gaya(pohon, 'tirai-redup').opacity).toBe(0);
+    expect(gaya(pohon, 'tirai-redup').backgroundColor).toBe('#121319');
+    expect(gaya(pohon, 'tirai-redup').height).toBe(800);
+    expect(tirai.props.pointerEvents).toBe('none');
+
+    const gulir = anakLayar(pohon)[1];
+    const anak = (gulir.children ?? []).filter(adalahSimpul);
+    const urutan = anak.map((satu) => satu.props.testID);
+    expect(urutan).toEqual([
+      'panggung-adegan',
+      'tirai-redup',
+      'ruang-adegan',
+      'lembar',
+    ]);
   });
 });

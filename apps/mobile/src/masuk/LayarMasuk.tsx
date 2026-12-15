@@ -45,9 +45,11 @@ import {
   GANTI_MODE,
   JARAK_BANGUN,
   MASUK_LANGSUNG,
+  SUKSES_MASUK,
   kurvaPudar,
+  kurvaRedup,
 } from './jadwalAdegan';
-import { JADWAL_SUKSES_DAFTAR, JADWAL_SUKSES_MASUK } from './jadwalMasuk';
+import { JADWAL_SUKSES_DAFTAR } from './jadwalMasuk';
 import {
   GESER_DAFTAR,
   JARAK_ATAS_FORM,
@@ -186,6 +188,7 @@ function IsiLayarMasuk({
 
   const nilaiMode = useSharedValue(0);
   const h = useSharedValue(0);
+  const tirai = useSharedValue(0);
   const lembar = useSharedValue(kurangiGerak ? 0 : JARAK_BANGUN.lembar);
   const penutup = useSharedValue(kurangiGerak ? 1 : 0);
 
@@ -206,6 +209,7 @@ function IsiLayarMasuk({
 
   const refGulir = useRef<ScrollView>(null);
   const timerSelesai = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timerGulir = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timerLambai = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sudahMasuk = useRef(false);
 
@@ -299,16 +303,38 @@ function IsiLayarMasuk({
       return;
     }
     setPergi(true);
-    h.value = withDelay(
-      JADWAL_SUKSES_MASUK.form.jeda,
-      withTiming(1, {
-        duration: JADWAL_SUKSES_MASUK.form.durasi,
+    motor.melesat(tata.geserLesat);
+    jalan.melesat();
+    merek.sembunyikan();
+    lembar.value = withDelay(
+      SUKSES_MASUK.lembar.jeda,
+      withTiming(ruang.tinggi - tata.atasLembar.masuk + TINGGI_BAYANGAN, {
+        duration: SUKSES_MASUK.lembar.durasi,
         easing: exitEasing,
       }),
     );
+    tirai.value = withDelay(
+      SUKSES_MASUK.redup.jeda,
+      withTiming(SUKSES_MASUK.redup.tirai, {
+        duration: SUKSES_MASUK.redup.durasi,
+        easing: kurvaRedup,
+      }),
+    );
+    penutup.value = withDelay(
+      SUKSES_MASUK.redup.jeda,
+      withTiming(0, {
+        duration: SUKSES_MASUK.redup.durasi,
+        easing: kurvaRedup,
+      }),
+    );
+    // Gulir ditunda supaya centang sempat terlihat, karena di layar pendek
+    // tombolnya ikut tergulir.
+    timerGulir.current = setTimeout(() => {
+      refGulir.current?.scrollTo({ y: 0, animated: true });
+    }, SUKSES_MASUK.gulir);
     timerSelesai.current = setTimeout(() => {
       onLoginSuccess();
-    }, JADWAL_SUKSES_MASUK.selesai);
+    }, SUKSES_MASUK.selesai);
   };
 
   const berhasilDaftar = (): void => {
@@ -338,12 +364,16 @@ function IsiLayarMasuk({
     });
   };
 
-  // Timer selesai dan timer lambai dibersihkan saat layar dibongkar.
+  // Timer selesai, timer gulir, dan timer lambai dibersihkan saat layar dibongkar.
   useEffect(
     () => () => {
       if (timerSelesai.current !== null) {
         clearTimeout(timerSelesai.current);
         timerSelesai.current = null;
+      }
+      if (timerGulir.current !== null) {
+        clearTimeout(timerGulir.current);
+        timerGulir.current = null;
       }
       if (timerLambai.current !== null) {
         clearTimeout(timerLambai.current);
@@ -364,6 +394,10 @@ function IsiLayarMasuk({
 
   const gayaPenutup = useAnimatedStyle(() => ({
     opacity: penutup.value,
+  }));
+
+  const gayaTirai = useAnimatedStyle(() => ({
+    opacity: tirai.value,
   }));
 
   const atasMasuk = tata.atasLembar.masuk;
@@ -426,6 +460,23 @@ function IsiLayarMasuk({
           </LapisMode>
         </View>
 
+        {/* Pemandangan diredupkan dengan tirai sewarna latar, bukan opacity di
+            panggungnya, karena di Android lapisan yang bertumpuk jadi saling
+            tembus. */}
+        <Animated.View
+          testID="tirai-redup"
+          style={[
+            gaya.tirai,
+            {
+              width: tata.lebar,
+              height: ruang.tinggi,
+              backgroundColor: colors.bg,
+            },
+            gayaTirai,
+          ]}
+          pointerEvents="none"
+        />
+
         <MerekPanel nilai={merek.nilai} lebar={tata.lebar} atas={tata.nolMerek} />
 
         <Animated.View
@@ -433,7 +484,11 @@ function IsiLayarMasuk({
           style={kurangiGerak ? gayaRuangDiam : gayaRuang}
         />
 
-        <Animated.View testID="lembar" style={[gaya.lembar, gayaLembar]}>
+        <Animated.View
+          testID="lembar"
+          style={[gaya.lembar, gayaLembar]}
+          pointerEvents={pergi ? 'none' : 'auto'}
+        >
           <View
             testID="bayangan-lembar"
             style={[gaya.bayangan, { width: tata.lebar, height: tinggiBayang }]}
@@ -549,6 +604,11 @@ const gaya = StyleSheet.create({
   panggung: {
     position: 'absolute',
     left: 0,
+  },
+  tirai: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
   },
   lembar: {
     flexGrow: 1,
