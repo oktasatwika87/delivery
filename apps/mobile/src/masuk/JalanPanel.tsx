@@ -29,9 +29,11 @@ import Svg, {
 } from 'react-native-svg';
 
 import { useTheme } from '../theme/ThemeProvider';
-import { deretTitik, motorEasing } from '../components/motion/presets';
+import { deretTitik, motorEasing, standardEasing } from '../components/motion/presets';
 import {
+  MOMEN_PEMBUKA,
   SUKSES_MASUK,
+  TITIK_GELOMBANG_TAMPAK,
   TITIK_JEJAK_LEBAR,
   TITIK_JEJAK_TAMPAK,
   kurvaPudar,
@@ -67,6 +69,12 @@ const JARAK_PANTULAN_REM = 23;
 const ATAS_JEJAK = 344;
 /** Tebal jejak cahaya. */
 const TINGGI_JEJAK = 5;
+/** Letak gelombang cahaya dari roda depan. */
+const ATAS_GELOMBANG = 347.5;
+/** Tebal gelombang cahaya. */
+const TINGGI_GELOMBANG = 5;
+/** Sudut bulat ujung gelombang cahaya. */
+const SUDUT_GELOMBANG = 2.5;
 
 /** Nilai bersama yang dipakai jalan. */
 export interface NilaiJalan {
@@ -82,18 +90,24 @@ export interface NilaiJalan {
   jejakTampak: SharedValue<number>;
   /** Lebar jejak cahaya, tumbuh dari kiri. */
   jejakLebar: SharedValue<number>;
+  /** Panjang gelombang cahaya, dari nol ke satu. */
+  gelombang: SharedValue<number>;
+  /** Opasitas gelombang cahaya. */
+  gelombangTampak: SharedValue<number>;
 }
 
 /**
  * Nilai dan gerakan jalan.
  *
  * Aspal, sinar, dan ujung rute cuma opasitas, jadi pudar bareng dari jadwal
- * yang diberikan. Garis putus dan jejak cahaya diam sampai motor melesat.
+ * yang diberikan. Garis putus, jejak cahaya, dan gelombang cahaya diam
+ * sampai dipanggil.
  */
 export function useJalanPanel(tampil: boolean): {
   nilai: NilaiJalan;
   bangun: (jadwal: JadwalJalan) => void;
   melesat: () => void;
+  kejut: () => void;
 } {
   const aspal = useSharedValue(tampil ? 1 : 0);
   const sinar = useSharedValue(tampil ? 1 : 0);
@@ -101,6 +115,8 @@ export function useJalanPanel(tampil: boolean): {
   const alir = useSharedValue(0);
   const jejakTampak = useSharedValue(0);
   const jejakLebar = useSharedValue(0.5);
+  const gelombang = useSharedValue(0);
+  const gelombangTampak = useSharedValue(0);
 
   const bangun = useCallback(
     (jadwal: JadwalJalan) => {
@@ -148,12 +164,40 @@ export function useJalanPanel(tampil: boolean): {
     );
   }, [alir, jejakTampak, jejakLebar]);
 
+  /**
+   * Gelombang cahaya merambat dari roda depan.
+   *
+   * Motor rem keras, jadi cahaya di bawah rodanya menyapu ke dua arah.
+   */
+  const kejut = useCallback(() => {
+    gelombangTampak.value = withDelay(
+      MOMEN_PEMBUKA.gelombang.jeda,
+      deretTitik(TITIK_GELOMBANG_TAMPAK, MOMEN_PEMBUKA.gelombang.durasi, standardEasing),
+    );
+    gelombang.value = withDelay(
+      MOMEN_PEMBUKA.gelombang.jeda,
+      withTiming(1, {
+        duration: MOMEN_PEMBUKA.gelombang.durasi,
+        easing: standardEasing,
+      }),
+    );
+  }, [gelombangTampak, gelombang]);
+
   const nilai = useMemo(
-    () => ({ aspal, sinar, ujung, alir, jejakTampak, jejakLebar }),
-    [aspal, sinar, ujung, alir, jejakTampak, jejakLebar],
+    () => ({
+      aspal,
+      sinar,
+      ujung,
+      alir,
+      jejakTampak,
+      jejakLebar,
+      gelombang,
+      gelombangTampak,
+    }),
+    [aspal, sinar, ujung, alir, jejakTampak, jejakLebar, gelombang, gelombangTampak],
   );
 
-  return useMemo(() => ({ nilai, bangun, melesat }), [nilai, bangun, melesat]);
+  return useMemo(() => ({ nilai, bangun, melesat, kejut }), [nilai, bangun, melesat, kejut]);
 }
 
 export interface JalanPanelProps {
@@ -213,6 +257,24 @@ export function JalanPanel({
   });
 
   const gayaPantulanRem = useAnimatedStyle(() => ({ opacity: rem.value }));
+
+  const gayaGelombangKiri = useAnimatedStyle(() => ({
+    opacity: nilai.gelombangTampak.value,
+    transform: [
+      { translateX: rodaDepanX / 2 },
+      { scaleX: nilai.gelombang.value },
+      { translateX: -rodaDepanX / 2 },
+    ],
+  }));
+
+  const gayaGelombangKanan = useAnimatedStyle(() => ({
+    opacity: nilai.gelombangTampak.value,
+    transform: [
+      { translateX: -(lebar - rodaDepanX) / 2 },
+      { scaleX: nilai.gelombang.value },
+      { translateX: (lebar - rodaDepanX) / 2 },
+    ],
+  }));
 
   return (
     <View testID="jalan-panel" style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -366,6 +428,38 @@ export function JalanPanel({
             borderRadius: 2,
           },
           gayaGarisBiru,
+        ]}
+      />
+
+      <Animated.View
+        testID="gelombang-kiri"
+        style={[
+          {
+            position: 'absolute',
+            left: 0,
+            top: ATAS_GELOMBANG,
+            width: rodaDepanX,
+            height: TINGGI_GELOMBANG,
+            backgroundColor: WARNA_ADEGAN.gelombang,
+            borderRadius: SUDUT_GELOMBANG,
+          },
+          gayaGelombangKiri,
+        ]}
+      />
+
+      <Animated.View
+        testID="gelombang-kanan"
+        style={[
+          {
+            position: 'absolute',
+            left: rodaDepanX,
+            top: ATAS_GELOMBANG,
+            width: lebar - rodaDepanX,
+            height: TINGGI_GELOMBANG,
+            backgroundColor: WARNA_ADEGAN.gelombang,
+            borderRadius: SUDUT_GELOMBANG,
+          },
+          gayaGelombangKanan,
         ]}
       />
 

@@ -16,6 +16,7 @@ import { JalanPanel, useJalanPanel, type NilaiJalan } from './JalanPanel';
 import * as presets from '../components/motion/presets';
 import {
   MASUK_LANGSUNG,
+  TITIK_GELOMBANG_TAMPAK,
   TITIK_JEJAK_LEBAR,
   TITIK_JEJAK_TAMPAK,
   type JadwalJalan,
@@ -90,6 +91,8 @@ const DASAR: PropsUji = {
 let bangunJalan: ((jadwal: JadwalJalan) => void) | null = null;
 /** Fungsi melesat dari hook yang terakhir dirender. */
 let melesatJalan: (() => void) | null = null;
+/** Fungsi kejut dari hook yang terakhir dirender. */
+let kejutJalan: (() => void) | null = null;
 /** Nilai bersama dari hook yang terakhir dirender. */
 let nilaiJalan: NilaiJalan | null = null;
 /** Nilai bersama geser motor dari render terakhir. */
@@ -102,6 +105,7 @@ function Uji(props: PropsUji): React.JSX.Element {
   const hasil = useJalanPanel(props.tampil);
   bangunJalan = hasil.bangun;
   melesatJalan = hasil.melesat;
+  kejutJalan = hasil.kejut;
   nilaiJalan = hasil.nilai;
 
   const geser = useSharedValue(0);
@@ -136,6 +140,14 @@ function melesatSekarang(): () => void {
     throw new Error('fungsi melesat belum dibuat');
   }
   return melesatJalan;
+}
+
+/** Fungsi kejut yang terakhir dirender. */
+function kejutSekarang(): () => void {
+  if (!kejutJalan) {
+    throw new Error('fungsi kejut belum dibuat');
+  }
+  return kejutJalan;
 }
 
 /** Nilai bersama jalan yang terakhir dirender. */
@@ -176,6 +188,7 @@ describe('JalanPanel', () => {
   beforeEach(() => {
     bangunJalan = null;
     melesatJalan = null;
+    kejutJalan = null;
     nilaiJalan = null;
     geserMotor = null;
     remMotor = null;
@@ -450,6 +463,67 @@ describe('JalanPanel', () => {
 
     const anak = pohon.getByTestId('jalan-panel').children;
     expect(anak[anak.length - 1].props.testID).toBe('jejak-cahaya');
+  });
+
+  it('gelombang merambat dari roda depan', () => {
+    const pohon = render(<Uji {...DASAR} />);
+
+    expect(gaya(pohon, 'gelombang-kiri').opacity).toBe(0);
+    expect(gaya(pohon, 'gelombang-kanan').opacity).toBe(0);
+
+    act(() => {
+      nilaiSekarang().gelombangTampak.value = 1;
+      nilaiSekarang().gelombang.value = 0.5;
+    });
+    renderUlang(pohon, {});
+
+    const gayaKiri = gaya(pohon, 'gelombang-kiri');
+    expect(gayaKiri.left).toBe(0);
+    expect(gayaKiri.width).toBe(221.25);
+    expect(gayaKiri.top).toBe(347.5);
+    expect(gayaKiri.height).toBe(5);
+    expect(gayaKiri.borderRadius).toBe(2.5);
+    expect(gayaKiri.opacity).toBe(1);
+    expect(gayaKiri.transform).toEqual([
+      { translateX: 110.625 },
+      { scaleX: 0.5 },
+      { translateX: -110.625 },
+    ]);
+
+    const gayaKanan = gaya(pohon, 'gelombang-kanan');
+    expect(gayaKanan.left).toBe(221.25);
+    expect(gayaKanan.width).toBe(138.75);
+    expect(gayaKanan.borderRadius).toBe(2.5);
+    expect(gayaKanan.opacity).toBe(1);
+    expect(gayaKanan.transform).toEqual([
+      { translateX: -69.375 },
+      { scaleX: 0.5 },
+      { translateX: 69.375 },
+    ]);
+  });
+
+  it('kejut memakai jadwal pembuka', () => {
+    const jeda = jest.spyOn(reanimated, 'withDelay');
+    const timing = jest.spyOn(reanimated, 'withTiming');
+    const deret = jest.spyOn(presets, 'deretTitik');
+    render(<Uji {...DASAR} />);
+
+    act(() => {
+      kejutSekarang()();
+    });
+
+    expect(jeda.mock.calls.map((panggilan) => panggilan[0])).toEqual([1620, 1620]);
+    expect(deret.mock.calls[0][0]).toBe(TITIK_GELOMBANG_TAMPAK);
+    expect(deret.mock.calls[0][1]).toBe(560);
+    expect(deret.mock.calls[0][2]).toBe(presets.standardEasing);
+    expect(
+      timing.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === 1 &&
+          panggilan[1]?.duration === 560 &&
+          panggilan[1]?.easing === presets.standardEasing,
+      ),
+    ).toBe(true);
   });
 
   it('dasar jalan sampai tepi bawah layar', () => {
