@@ -8,15 +8,22 @@
 
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
-import { act, render, type RenderResult } from '@testing-library/react-native';
+import { act, render, within, type RenderResult } from '@testing-library/react-native';
 import * as reanimated from 'react-native-reanimated';
-import { RadialGradient } from 'react-native-svg';
+import { Line, RadialGradient } from 'react-native-svg';
 
 import { Logo } from '../theme/Logo';
+import * as presets from '../components/motion/presets';
 import { exitEasing } from '../components/motion/presets';
 import { NamaKilau } from './NamaKilau';
 import { MerekPanel, useMerekPanel, type NilaiMerek } from './MerekPanel';
-import { MASUK_LANGSUNG, kurvaPudar, type JadwalMerek } from './jadwalAdegan';
+import {
+  MASUK_LANGSUNG,
+  PEMBUKA,
+  kurvaPudar,
+  type JadwalMerek,
+} from './jadwalAdegan';
+import { WARNA_ADEGAN } from './warnaAdegan';
 
 /** Bentuk gaya yang dibaca di tes. */
 interface Gaya {
@@ -26,6 +33,9 @@ interface Gaya {
   height?: number;
   alignItems?: string;
   opacity?: number;
+  borderWidth?: number;
+  borderRadius?: number;
+  borderColor?: string;
   transform?: { translateY?: number; scale?: number }[];
 }
 
@@ -40,6 +50,7 @@ interface PropsUji {
 let hasilMerek: {
   nilai: NilaiMerek;
   muncul: (jadwal: JadwalMerek) => void;
+  hantam: () => void;
   kilau: (jeda: number) => void;
   aturKalimat: (tampil: boolean, durasi?: number) => void;
   sembunyikan: () => void;
@@ -57,6 +68,7 @@ function Uji({ tampil, lebar, atas }: PropsUji): React.JSX.Element {
 function hasilSekarang(): {
   nilai: NilaiMerek;
   muncul: (jadwal: JadwalMerek) => void;
+  hantam: () => void;
   kilau: (jeda: number) => void;
   aturKalimat: (tampil: boolean, durasi?: number) => void;
   sembunyikan: () => void;
@@ -302,5 +314,92 @@ describe('MerekPanel', () => {
     const gayaMerek = gaya(pohon, 'merek-panel');
     expect(gayaMerek.opacity).toBe(0);
     expect(gayaMerek.transform).toEqual([{ translateY: -8 }, { scale: 0.97 }]);
+  });
+
+  it('cincin dan percikan di tempat helm', () => {
+    const pohon = render(<Uji tampil={false} lebar={360} atas={20} />);
+
+    const gayaCincin0 = gaya(pohon, 'cincin-0');
+    expect(gayaCincin0.left).toBe(185.5);
+    expect(gayaCincin0.top).toBe(76.5);
+    expect(gayaCincin0.width).toBe(23);
+    expect(gayaCincin0.height).toBe(23);
+    expect(gayaCincin0.opacity).toBe(0);
+    expect(gayaCincin0.borderWidth).toBe(3);
+    expect(gayaCincin0.borderRadius).toBe(11.5);
+    expect(gayaCincin0.borderColor).toBe(WARNA_ADEGAN.cincinHangat);
+    expect(gayaCincin0.transform).toEqual([{ scale: 0.3 }]);
+
+    const gayaCincin1 = gaya(pohon, 'cincin-1');
+    expect(gayaCincin1.left).toBe(186);
+    expect(gayaCincin1.top).toBe(77);
+    expect(gayaCincin1.width).toBe(22);
+    expect(gayaCincin1.height).toBe(22);
+    expect(gayaCincin1.opacity).toBe(0);
+    expect(gayaCincin1.borderWidth).toBe(2);
+    expect(gayaCincin1.borderRadius).toBe(11);
+    expect(gayaCincin1.borderColor).toBe(WARNA_ADEGAN.cincinDingin);
+    expect(gayaCincin1.transform).toEqual([{ scale: 0.3 }]);
+
+    const gayaPijar = gaya(pohon, 'pijar-merek');
+    expect(gayaPijar.left).toBe(167);
+    expect(gayaPijar.top).toBe(58);
+    expect(gayaPijar.width).toBe(60);
+    expect(gayaPijar.height).toBe(60);
+    expect(gayaPijar.opacity).toBe(0);
+
+    const dalamPijar = within(pohon.getByTestId('pijar-merek', { includeHiddenElements: true }));
+    const garis = dalamPijar.UNSAFE_getAllByType(Line);
+    expect(garis).toHaveLength(6);
+    expect(garis.every((satu) => satu.props.stroke === WARNA_ADEGAN.pijar)).toBe(true);
+    expect(garis.every((satu) => satu.props.strokeWidth === 2.5)).toBe(true);
+    expect(garis.every((satu) => satu.props.strokeLinecap === 'round')).toBe(true);
+  });
+
+  it('hantam memakai jadwal pembuka', () => {
+    const jeda = jest.spyOn(reanimated, 'withDelay');
+    const deret = jest.spyOn(presets, 'deretTitik');
+    render(<Uji tampil={false} lebar={360} atas={20} />);
+
+    act(() => {
+      hasilSekarang().hantam();
+    });
+
+    expect(jeda.mock.calls.map((panggilan) => panggilan[0])).toEqual([
+      2155, 2155, 2155, 2155, 2235, 2235, 2155, 2155,
+    ]);
+    expect(deret.mock.calls.map((panggilan) => panggilan[1])).toEqual([
+      1000, 1000, 650, 650, 650, 650, 420, 420,
+    ]);
+
+    const nilai = hasilSekarang().nilai;
+    expect(nilai.halo.value).toBe(0.35);
+    expect(nilai.haloSkala.value).toBe(1);
+    expect(nilai.cincinTampak[0].value).toBe(0);
+    expect(nilai.cincinTampak[1].value).toBe(0);
+    expect(nilai.cincinSkala[0].value).toBe(6);
+    expect(nilai.cincinSkala[1].value).toBe(6);
+    expect(nilai.pijarTampak.value).toBe(0);
+    expect(nilai.pijarSkala.value).toBe(1.8);
+  });
+
+  it('muncul lalu hantam memakai jadwal pembuka', () => {
+    const jeda = jest.spyOn(reanimated, 'withDelay');
+    render(<Uji tampil={false} lebar={360} atas={20} />);
+
+    hasilSekarang().muncul(PEMBUKA);
+
+    expect(jeda.mock.calls.map((panggilan) => panggilan[0])).toEqual([
+      1700, 1720, 1870, 1870, 1870, 2155, 2200, 2670,
+    ]);
+
+    act(() => {
+      hasilSekarang().hantam();
+    });
+
+    const nilai = hasilSekarang().nilai;
+    expect(nilai.halo.value).toBe(0.35);
+    expect(nilai.haloSkala.value).toBe(1);
+    expect(nilai.pijarSkala.value).toBe(1.8);
   });
 });
