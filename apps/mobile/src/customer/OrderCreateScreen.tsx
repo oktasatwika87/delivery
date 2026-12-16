@@ -15,7 +15,7 @@
  * seperti flow lama.
  */
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Alert,
   ActivityIndicator,
@@ -30,7 +30,7 @@ import {
 } from 'react-native';
 
 import { createOrder } from '../sync/client';
-import { locationService, type PermissionStatus } from '../map/location';
+import { useTitikAntar, type FaseTitikAntar, type PosisiTitikAntar } from './useTitikAntar';
 import type { CreateOrderInput } from '@delivery/shared';
 
 interface OrderCreateScreenProps {
@@ -68,9 +68,6 @@ interface FormErrors {
   coordinates?: string;
 }
 
-/** 'pending' sampai requestPermission selesai, setelah itu hasil izinnya. */
-type LocationPhase = 'pending' | PermissionStatus;
-
 export function OrderCreateScreen({ onBack, onCreateSuccess }: OrderCreateScreenProps): React.JSX.Element {
   const [form, setForm] = useState<FormData>({
     recipientName: '',
@@ -92,58 +89,9 @@ export function OrderCreateScreen({ onBack, onCreateSuccess }: OrderCreateScreen
   // useRef provides synchronous access to current value.
   const isSubmitting = useRef(false);
 
-  // Minta izin lalu ambil posisi GPS. Effect jalan ulang setiap attemptId
-  // naik (tombol Coba lagi). Cleanup menandai alur lama batal dan melepas
-  // listener-nya, termasuk listener yang baru selesai didaftarkan setelah
-  // layar ditutup, jadi tidak ada setState di layar yang sudah ditutup.
-  const [locationPhase, setLocationPhase] = useState<LocationPhase>('pending');
-  const [position, setPosition] = useState<{ lat: number; lng: number } | null>(null);
-  const [attemptId, setAttemptId] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    let unsubscribe: (() => void) | undefined;
-
-    (async () => {
-      const status = await locationService.requestPermission();
-      if (cancelled) return;
-      setLocationPhase(status);
-
-      if (status !== 'granted') {
-        return;
-      }
-
-      // Posisi terakhir dipakai dulu supaya tidak menunggu kiriman
-      // pertama dari listener. Kalau kosong, listener yang mengisi.
-      const last = await locationService.getLastKnown();
-      if (cancelled) return;
-      if (last) {
-        setPosition({ lat: last.coords.latitude, lng: last.coords.longitude });
-      }
-
-      const unsub = await locationService.subscribe((loc) => {
-        if (cancelled) return;
-        setPosition({ lat: loc.coords.latitude, lng: loc.coords.longitude });
-      });
-      if (cancelled) {
-        // Layar sudah ditutup atau Coba lagi sudah ditekan: lepas lagi.
-        unsub();
-      } else {
-        unsubscribe = unsub;
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      unsubscribe?.();
-    };
-  }, [attemptId]);
-
-  const handleRetryLocation = useCallback(() => {
-    // Ulangi alur izin dari awal.
-    setPosition(null);
-    setAttemptId((id) => id + 1);
-  }, []);
+  // Titik antar dari GPS customer. Alur izin dan langganan posisi ada di
+  // hook, layar cuma memakai hasilnya.
+  const { posisi, fase, cobaLagi } = useTitikAntar();
 
   const updateField = (field: keyof FormData, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -188,7 +136,7 @@ export function OrderCreateScreen({ onBack, onCreateSuccess }: OrderCreateScreen
 
     // Titik antar dicek di sini supaya galatnya muncul bersama galat
     // isian lain.
-    if (!position) {
+    if (!posisi) {
       newErrors.coordinates = 'Titik antar belum didapat.';
     }
 
@@ -202,9 +150,9 @@ export function OrderCreateScreen({ onBack, onCreateSuccess }: OrderCreateScreen
       return;
     }
 
-    // validate() sudah mengisi galat titik antar; position dicek lagi
+    // validate() sudah mengisi galat titik antar; posisi dicek lagi
     // supaya tipenya tidak null di payload.
-    if (!validate() || !position) {
+    if (!validate() || !posisi) {
       return;
     }
 
@@ -229,7 +177,7 @@ export function OrderCreateScreen({ onBack, onCreateSuccess }: OrderCreateScreen
           city: form.city.trim(),
           postalCode: form.postalCode.trim(),
           // Urutan [lng, lat] sesuai DeliveryAddress (GeoJSON), jangan dibalik.
-          coordinates: [position.lng, position.lat],
+          coordinates: [posisi.lng, posisi.lat],
         },
         notes: form.notes.trim() || undefined,
       };
@@ -330,11 +278,11 @@ export function OrderCreateScreen({ onBack, onCreateSuccess }: OrderCreateScreen
             ditolak atau diblokir. */}
         <Text style={styles.sectionTitle}>Titik antar</Text>
         {renderTitikAntarContent({
-          phase: locationPhase,
-          position,
-          onRetry: handleRetryLocation,
+          fase,
+          posisi,
+          onCobaLagi: cobaLagi,
         })}
-        {errors.coordinates && !position && <Text style={styles.fieldError}>{errors.coordinates}</Text>}
+        {errors.coordinates && !posisi && <Text style={styles.fieldError}>{errors.coordinates}</Text>}
 
         {/* Detail Barang */}
         <Text style={styles.sectionTitle}>Detail Barang</Text>
@@ -415,39 +363,43 @@ export function OrderCreateScreen({ onBack, onCreateSuccess }: OrderCreateScreen
 }
 
 interface TitikAntarContentProps {
-  phase: LocationPhase;
-  position: { lat: number; lng: number } | null;
-  onRetry: () => void;
+  fase: FaseTitikAntar;
+  posisi: PosisiTitikAntar | null;
+  onCobaLagi: () => void;
 }
 
-function renderTitikAntarContent({ phase, position, onRetry }: TitikAntarContentProps): React.JSX.Element {
-  if (position) {
+function renderTitikAntarContent({
+  fase,
+  posisi,
+  onCobaLagi,
+}: TitikAntarContentProps): React.JSX.Element {
+  if (posisi) {
     return (
       <Text style={styles.titikAntarText}>
-        Titik antar: lokasi Anda saat ini ({position.lat.toFixed(5)}, {position.lng.toFixed(5)})
+        Titik antar: lokasi Anda saat ini ({posisi.lat.toFixed(5)}, {posisi.lng.toFixed(5)})
       </Text>
     );
   }
-  if (phase === 'denied') {
+  if (fase === 'denied') {
     return (
       <View>
         <Text style={styles.titikAntarText}>
           Izin lokasi ditolak. Titik antar dibutuhkan supaya driver bisa menemukan Anda.
         </Text>
         <View style={styles.retryButton}>
-          <Button title="Coba lagi" onPress={onRetry} />
+          <Button title="Coba lagi" onPress={onCobaLagi} />
         </View>
       </View>
     );
   }
-  if (phase === 'blocked') {
+  if (fase === 'blocked') {
     return (
       <View>
         <Text style={styles.titikAntarText}>
           Izin lokasi diblokir. Aktifkan izin lokasi untuk aplikasi ini di Pengaturan, lalu ketuk Coba lagi.
         </Text>
         <View style={styles.retryButton}>
-          <Button title="Coba lagi" onPress={onRetry} />
+          <Button title="Coba lagi" onPress={onCobaLagi} />
         </View>
       </View>
     );
