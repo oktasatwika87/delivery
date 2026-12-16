@@ -4,6 +4,9 @@
  * Pemandangan Gerbang malam di belakang, merek di tengah atas, lalu form di
  * lembar bersudut bulat yang menumpuk pemandangan. Isinya baru dipasang
  * setelah ukuran layar pertama diketahui.
+ *
+ * Kalau app dibuka tanpa sesi, layarnya memutar pembuka sendiri lebih dulu:
+ * motor datang dari kejauhan, lalu jalan dan merek naik ke tempatnya.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -16,6 +19,7 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -26,6 +30,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import {
+  deretTitik,
   exitEasing,
   keluarKeKanan,
   keluarKeKiri,
@@ -33,7 +38,9 @@ import {
 } from '../components/motion/presets';
 import { useLambai } from '../components/motion/useLambai';
 import { useAppAktif } from '../customer/useAppAktif';
+import { hapticLewat, hapticRem } from '../haptics';
 import { useTheme } from '../theme/ThemeProvider';
+import { AdeganJauh } from './AdeganJauh';
 import { DuniaGerbang, useDuniaGerbang } from './DuniaGerbang';
 import { FormDaftar } from './FormDaftar';
 import { FormMasuk } from './FormMasuk';
@@ -45,16 +52,22 @@ import {
   GANTI_MODE,
   JARAK_BANGUN,
   MASUK_LANGSUNG,
+  MOMEN_PEMBUKA,
+  PEMBUKA,
+  SUKSES_DAFTAR,
   SUKSES_MASUK,
+  TITIK_GUNCANG_X,
+  TITIK_GUNCANG_Y,
   kurvaPudar,
   kurvaRedup,
 } from './jadwalAdegan';
-import { JADWAL_SUKSES_DAFTAR } from './jadwalMasuk';
 import {
   GESER_DAFTAR,
   JARAK_ATAS_FORM,
   TINGGI_ADEGAN,
   TINGGI_FORM,
+  TURUN_PEMBUKA,
+  UFUK_JAUH,
   tataAdegan,
   type ModeAdegan,
 } from './tataAdegan';
@@ -82,6 +95,10 @@ export interface LayarMasukProps {
   onRegisterSuccess: () => void;
   /** Alasan keluar dari sesi sebelumnya, kalau ada. */
   logoutReason?: 'auth-expired' | 'manual';
+  /** Kalau benar, layar memutar pembuka sendiri lebih dulu. */
+  denganPembuka?: boolean;
+  /** Dipanggil sekali waktu pembuka selesai. */
+  onPembukaSelesai?: () => void;
 }
 
 /**
@@ -94,6 +111,8 @@ export function LayarMasuk({
   onLoginSuccess,
   onRegisterSuccess,
   logoutReason,
+  denganPembuka = false,
+  onPembukaSelesai,
 }: LayarMasukProps): React.JSX.Element {
   const { colors } = useTheme();
   const [ruang, setRuang] = useState<Ruang | null>(null);
@@ -135,6 +154,8 @@ export function LayarMasuk({
           onLoginSuccess={onLoginSuccess}
           onRegisterSuccess={onRegisterSuccess}
           logoutReason={logoutReason}
+          denganPembuka={denganPembuka}
+          onPembukaSelesai={onPembukaSelesai}
         />
       ) : null}
     </View>
@@ -151,6 +172,10 @@ interface IsiLayarMasukProps {
   onRegisterSuccess: () => void;
   /** Alasan keluar dari sesi sebelumnya, kalau ada. */
   logoutReason?: 'auth-expired' | 'manual';
+  /** Kalau benar, layar memutar pembuka sendiri lebih dulu. */
+  denganPembuka?: boolean;
+  /** Dipanggil sekali waktu pembuka selesai. */
+  onPembukaSelesai?: () => void;
 }
 
 /**
@@ -164,6 +189,8 @@ function IsiLayarMasuk({
   onLoginSuccess,
   onRegisterSuccess,
   logoutReason,
+  denganPembuka = false,
+  onPembukaSelesai,
 }: IsiLayarMasukProps): React.JSX.Element {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -176,6 +203,9 @@ function IsiLayarMasuk({
   const [bannerTutup, setBannerTutup] = useState(false);
   const [pergi, setPergi] = useState(false);
   const [siapLambai, setSiapLambai] = useState(false);
+  // Dibaca sekali, karena app mengubah `denganPembuka` begitu pembukanya selesai.
+  const [sedangPembuka, setSedangPembuka] = useState(denganPembuka && !kurangiGerak);
+  const [mulai, setMulai] = useState(!sedangPembuka);
   const [tinggiForm, setTinggiForm] = useState<Record<ModeAdegan, number>>({
     masuk: TINGGI_FORM.masuk + insets.bottom,
     daftar: TINGGI_FORM.daftar + insets.bottom,
@@ -186,15 +216,24 @@ function IsiLayarMasuk({
     [ruang.lebar, ruang.tinggi, insets.top, insets.bottom],
   );
 
+  // Jarak supaya lembar dan bayangannya keluar layar. Di layar tinggi, jarak
+  // bangun biasa belum cukup untuk menyembunyikannya selama pembuka.
+  const lembarHilang = ruang.tinggi - tata.atasLembar.masuk + TINGGI_BAYANGAN;
+
   const nilaiMode = useSharedValue(0);
   const h = useSharedValue(0);
   const tirai = useSharedValue(0);
-  const lembar = useSharedValue(kurangiGerak ? 0 : JARAK_BANGUN.lembar);
+  const lembar = useSharedValue(
+    kurangiGerak ? 0 : sedangPembuka ? lembarHilang : JARAK_BANGUN.lembar,
+  );
   const penutup = useSharedValue(kurangiGerak ? 1 : 0);
+  const turun = useSharedValue(sedangPembuka ? TURUN_PEMBUKA : 0);
+  const guncangX = useSharedValue(0);
+  const guncangY = useSharedValue(0);
 
   const dunia = useDuniaGerbang({
     tampil: kurangiGerak,
-    gerakBerulang: appAktif && !kurangiGerak,
+    gerakBerulang: appAktif && !kurangiGerak && !sedangPembuka,
   });
   const jalan = useJalanPanel(kurangiGerak);
   const motor = useMotorSinematik(kurangiGerak ? 0 : tata.geserDatang);
@@ -211,37 +250,130 @@ function IsiLayarMasuk({
   const timerSelesai = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timerGulir = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timerLambai = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timerPembuka = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const onPembukaSelesaiRef = useRef(onPembukaSelesai);
   const sudahMasuk = useRef(false);
 
-  // Masuk langsung, jadi tiap lapisan dibangun dengan jadwalnya sendiri.
   useEffect(() => {
+    onPembukaSelesaiRef.current = onPembukaSelesai;
+  });
+
+  // Frame pertama dipakai memasang dan menggambar seluruh layar, dan itu bisa
+  // lama di HP yang lambat. Kalau geraknya mulai lebih dulu, awal pembukanya
+  // lewat tanpa terlihat.
+  useEffect(() => {
+    if (mulai) {
+      return undefined;
+    }
+    let frameKedua = 0;
+    const framePertama = requestAnimationFrame(() => {
+      frameKedua = requestAnimationFrame(() => {
+        setMulai(true);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(framePertama);
+      cancelAnimationFrame(frameKedua);
+    };
+  }, [mulai]);
+
+  // Semua gerak dijadwalkan sekaligus waktu mulai, jadi geraknya jalan di sisi
+  // UI dan tidak tersendat waktu JS sibuk saat app baru dibuka.
+  useEffect(() => {
+    if (!mulai) {
+      return;
+    }
     if (sudahMasuk.current) {
       return;
     }
     sudahMasuk.current = true;
     if (kurangiGerak) {
+      if (denganPembuka) {
+        onPembukaSelesaiRef.current?.();
+      }
       return;
     }
 
-    dunia.bangun(MASUK_LANGSUNG);
-    jalan.bangun(MASUK_LANGSUNG);
-    motor.datang(MASUK_LANGSUNG.motor, tata.geserDatang);
-    merek.muncul(MASUK_LANGSUNG);
+    const jadwal = sedangPembuka ? PEMBUKA : MASUK_LANGSUNG;
+
+    dunia.bangun(jadwal);
+    jalan.bangun(jadwal);
+    motor.datang(jadwal.motor, tata.geserDatang);
+    merek.muncul(jadwal);
     lembar.value = withDelay(
-      MASUK_LANGSUNG.lembar.jeda,
+      jadwal.lembar.jeda,
       withTiming(0, {
-        duration: MASUK_LANGSUNG.lembar.durasi,
+        duration: jadwal.lembar.durasi,
         easing: standardEasing,
       }),
     );
-    penutup.value = withTiming(1, {
-      duration: MASUK_LANGSUNG.penutup.durasi,
-      easing: kurvaPudar,
-    });
+    penutup.value = withDelay(
+      jadwal.penutup.jeda,
+      withTiming(1, {
+        duration: jadwal.penutup.durasi,
+        easing: kurvaPudar,
+      }),
+    );
     timerLambai.current = setTimeout(() => {
       setSiapLambai(true);
-    }, MASUK_LANGSUNG.lambai);
-  }, [dunia, jalan, motor, merek, kurangiGerak, tata, lembar, penutup]);
+    }, jadwal.lambai);
+
+    if (!sedangPembuka) {
+      return;
+    }
+
+    turun.value = withDelay(
+      MOMEN_PEMBUKA.naik.jeda,
+      withTiming(0, {
+        duration: MOMEN_PEMBUKA.naik.durasi,
+        easing: standardEasing,
+      }),
+    );
+    guncangX.value = withDelay(
+      MOMEN_PEMBUKA.guncang.jeda,
+      deretTitik(TITIK_GUNCANG_X, MOMEN_PEMBUKA.guncang.durasi, Easing.linear),
+    );
+    guncangY.value = withDelay(
+      MOMEN_PEMBUKA.guncang.jeda,
+      deretTitik(TITIK_GUNCANG_Y, MOMEN_PEMBUKA.guncang.durasi, Easing.linear),
+    );
+    motor.nyalakan();
+    jalan.kejut();
+    merek.hantam();
+    merek.kilau(MOMEN_PEMBUKA.kilau);
+
+    timerPembuka.current.push(
+      setTimeout(() => {
+        hapticLewat();
+      }, MOMEN_PEMBUKA.getarLewat),
+    );
+    timerPembuka.current.push(
+      setTimeout(() => {
+        hapticRem();
+      }, MOMEN_PEMBUKA.getarRem),
+    );
+    timerPembuka.current.push(
+      setTimeout(() => {
+        setSedangPembuka(false);
+        onPembukaSelesaiRef.current?.();
+      }, MOMEN_PEMBUKA.selesai),
+    );
+  }, [
+    mulai,
+    dunia,
+    jalan,
+    motor,
+    merek,
+    kurangiGerak,
+    denganPembuka,
+    sedangPembuka,
+    tata,
+    lembar,
+    penutup,
+    turun,
+    guncangX,
+    guncangY,
+  ]);
 
   /** Menghentikan lambai yang sedang berjalan. */
   const hentikanLambai = (): void => {
@@ -308,7 +440,7 @@ function IsiLayarMasuk({
     merek.sembunyikan();
     lembar.value = withDelay(
       SUKSES_MASUK.lembar.jeda,
-      withTiming(ruang.tinggi - tata.atasLembar.masuk + TINGGI_BAYANGAN, {
+      withTiming(lembarHilang, {
         duration: SUKSES_MASUK.lembar.durasi,
         easing: exitEasing,
       }),
@@ -343,15 +475,15 @@ function IsiLayarMasuk({
       return;
     }
     h.value = withDelay(
-      JADWAL_SUKSES_DAFTAR.form.jeda,
+      SUKSES_DAFTAR.form.jeda,
       withTiming(1, {
-        duration: JADWAL_SUKSES_DAFTAR.form.durasi,
+        duration: SUKSES_DAFTAR.form.durasi,
         easing: exitEasing,
       }),
     );
     timerSelesai.current = setTimeout(() => {
       onRegisterSuccess();
-    }, JADWAL_SUKSES_DAFTAR.selesai);
+    }, SUKSES_DAFTAR.selesai);
   };
 
   /** Catat tinggi form yang tampil, supaya tinggi lembar ikut form itu. */
@@ -379,6 +511,10 @@ function IsiLayarMasuk({
         clearTimeout(timerLambai.current);
         timerLambai.current = null;
       }
+      timerPembuka.current.forEach((timer) => {
+        clearTimeout(timer);
+      });
+      timerPembuka.current = [];
     },
     [],
   );
@@ -398,6 +534,21 @@ function IsiLayarMasuk({
 
   const gayaTirai = useAnimatedStyle(() => ({
     opacity: tirai.value,
+  }));
+
+  const gayaGuncang = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: guncangX.value },
+      { translateY: guncangY.value },
+    ],
+  }));
+
+  const gayaNaikDepan = useAnimatedStyle(() => ({
+    transform: [{ translateY: turun.value }],
+  }));
+
+  const gayaNaikMerek = useAnimatedStyle(() => ({
+    transform: [{ translateY: turun.value }],
   }));
 
   const atasMasuk = tata.atasLembar.masuk;
@@ -424,12 +575,14 @@ function IsiLayarMasuk({
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         contentInsetAdjustmentBehavior="never"
+        scrollEnabled={!sedangPembuka}
       >
-        <View
+        <Animated.View
           testID="panggung-adegan"
           style={[
             gaya.panggung,
             { top: tata.nolAdegan, width: tata.lebar, height: TINGGI_ADEGAN },
+            gayaGuncang,
           ]}
           pointerEvents="none"
           accessibilityElementsHidden
@@ -441,24 +594,30 @@ function IsiLayarMasuk({
             geserDaftar={GESER_DAFTAR.depan}
             testID="lapis-depan"
           >
-            <JalanPanel
-              nilai={jalan.nilai}
-              lebar={tata.lebar}
-              kiriMotor={tata.kiriMotor}
-              rodaDepanX={tata.rodaDepanX}
-              geser={motor.nilai.geser}
-              rem={motor.nilai.rem}
-              bawah={Math.max(ruang.tinggi - tata.nolAdegan - TINGGI_ADEGAN, 0)}
-            />
-            <MotorSinematik
-              nilai={motor.nilai}
-              kiri={tata.kiriMotor}
-              lengan={lengan}
-              tangan={tangan}
-              badan={badan}
-            />
+            <Animated.View
+              testID="naik-depan"
+              style={[gaya.naikDepan, gayaNaikDepan]}
+              pointerEvents="none"
+            >
+              <JalanPanel
+                nilai={jalan.nilai}
+                lebar={tata.lebar}
+                kiriMotor={tata.kiriMotor}
+                rodaDepanX={tata.rodaDepanX}
+                geser={motor.nilai.geser}
+                rem={motor.nilai.rem}
+                bawah={Math.max(ruang.tinggi - tata.nolAdegan - TINGGI_ADEGAN, 0)}
+              />
+              <MotorSinematik
+                nilai={motor.nilai}
+                kiri={tata.kiriMotor}
+                lengan={lengan}
+                tangan={tangan}
+                badan={badan}
+              />
+            </Animated.View>
           </LapisMode>
-        </View>
+        </Animated.View>
 
         {/* Pemandangan diredupkan dengan tirai sewarna latar, bukan opacity di
             panggungnya, karena di Android lapisan yang bertumpuk jadi saling
@@ -477,7 +636,17 @@ function IsiLayarMasuk({
           pointerEvents="none"
         />
 
-        <MerekPanel nilai={merek.nilai} lebar={tata.lebar} atas={tata.nolMerek} />
+        <Animated.View
+          testID="naik-merek"
+          style={[
+            gaya.naikMerek,
+            { width: tata.lebar, height: ruang.tinggi },
+            gayaNaikMerek,
+          ]}
+          pointerEvents="none"
+        >
+          <MerekPanel nilai={merek.nilai} lebar={tata.lebar} atas={tata.nolMerek} />
+        </Animated.View>
 
         <Animated.View
           testID="ruang-adegan"
@@ -487,7 +656,9 @@ function IsiLayarMasuk({
         <Animated.View
           testID="lembar"
           style={[gaya.lembar, gayaLembar]}
-          pointerEvents={pergi ? 'none' : 'auto'}
+          pointerEvents={pergi || sedangPembuka ? 'none' : 'auto'}
+          accessibilityElementsHidden={sedangPembuka}
+          importantForAccessibility={sedangPembuka ? 'no-hide-descendants' : 'auto'}
         >
           <View
             testID="bayangan-lembar"
@@ -549,6 +720,7 @@ function IsiLayarMasuk({
                     arahMasuk={
                       kurangiGerak ? 'diam' : pernahPindah ? 'kiri' : 'bawah'
                     }
+                    jedaMuncul={sedangPembuka ? MOMEN_PEMBUKA.form : undefined}
                     bannerSesi={bannerSesi}
                     onTutupBannerSesi={() => setBannerTutup(true)}
                     onBerhasil={berhasilMasuk}
@@ -587,6 +759,15 @@ function IsiLayarMasuk({
         ]}
         pointerEvents="none"
       />
+
+      {sedangPembuka ? (
+        <AdeganJauh
+          lebar={tata.lebar}
+          tinggi={ruang.tinggi}
+          ufuk={tata.nolAdegan + UFUK_JAUH}
+          mulai={mulai}
+        />
+      ) : null}
     </>
   );
 }
@@ -606,6 +787,18 @@ const gaya = StyleSheet.create({
     left: 0,
   },
   tirai: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+  },
+  naikDepan: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+  },
+  naikMerek: {
     position: 'absolute',
     left: 0,
     top: 0,
