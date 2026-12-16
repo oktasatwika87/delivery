@@ -448,7 +448,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
 
   if (!res.ok) {
     const body = await res.text();
-    throw new Error(`Gagal membuat order: ${res.status} - ${body}`);
+    throw new ApiError(`Gagal membuat order: ${res.status} - ${body}`, res.status);
   }
 
   return res.json() as Promise<Order>;

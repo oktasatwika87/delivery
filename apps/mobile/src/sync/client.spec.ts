@@ -158,6 +158,63 @@ describe('createOrder', () => {
 
     await expect(createOrder(input)).rejects.toThrow('Gagal membuat order: 500 - Internal Server Error');
   });
+
+  it('403: galat berjenis ApiError dengan status 403', async () => {
+    const { createOrder, ApiError } = clientModule;
+
+    (globalThis.fetch as jest.Mock).mockResolvedValueOnce({
+      status: 403,
+      ok: false,
+      text: () => Promise.resolve('Only customers can create orders'),
+    });
+
+    const input: CreateOrderInput = {
+      items: [{ productId: 'p1', name: 'Item', quantity: 1, unitPriceCents: 10000 }],
+      deliveryAddress: { recipientName: 'X', phone: '0', street: 'Y', city: 'Z', postalCode: '0' },
+    };
+
+    const galat = createOrder(input);
+
+    await expect(galat).rejects.toBeInstanceOf(ApiError);
+    await expect(galat).rejects.toMatchObject({ name: 'ApiError', status: 403 });
+  });
+
+  it('500: galat berjenis ApiError dengan status 500', async () => {
+    const { createOrder, ApiError } = clientModule;
+
+    (globalThis.fetch as jest.Mock).mockResolvedValueOnce({
+      status: 500,
+      ok: false,
+      text: () => Promise.resolve('Internal Server Error'),
+    });
+
+    const input: CreateOrderInput = {
+      items: [{ productId: 'p1', name: 'Item', quantity: 1, unitPriceCents: 10000 }],
+      deliveryAddress: { recipientName: 'X', phone: '0', street: 'Y', city: 'Z', postalCode: '0' },
+    };
+
+    const galat = createOrder(input);
+
+    await expect(galat).rejects.toBeInstanceOf(ApiError);
+    await expect(galat).rejects.toMatchObject({ name: 'ApiError', status: 500 });
+  });
+
+  it('401: galat tetap UnauthorizedError', async () => {
+    const { createOrder, UnauthorizedError } = clientModule;
+
+    (globalThis.fetch as jest.Mock).mockResolvedValueOnce({
+      status: 401,
+      ok: false,
+      text: () => Promise.resolve('Unauthorized'),
+    });
+
+    const input: CreateOrderInput = {
+      items: [{ productId: 'p1', name: 'Item', quantity: 1, unitPriceCents: 10000 }],
+      deliveryAddress: { recipientName: 'X', phone: '0', street: 'Y', city: 'Z', postalCode: '0' },
+    };
+
+    await expect(createOrder(input)).rejects.toBeInstanceOf(UnauthorizedError);
+  });
 });
 
 // 401 dari server harus memicu 'auth-expired' lewat syncEvents dengan token
