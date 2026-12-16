@@ -5,7 +5,7 @@
  *   - App mulai -> layar polos gelap selama cek token di keychain
  *   - Ada token -> pembuka pendek, lalu beranda sesuai role; sinkron dan
  *     kedua socket sudah jalan
- *   - Tidak ada token -> pembuka penuh, lalu LayarMasuk
+ *   - Tidak ada token -> LayarMasuk yang memutar pembuka sendiri
  *   - Setelah login -> handleLoginSuccess() set authenticated=true
  *     DAN beginSyncSession() supaya sinkron dan kedua socket nyala.
  *   - Keluar atau sesi berakhir -> langsung LayarMasuk, tanpa pembuka lagi
@@ -99,8 +99,12 @@ const MapSettingsDenganJendela = withInitialWindow(MapSettingsScreen);
 function App(): React.JSX.Element {
   const [ready, setReady] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
-  // Pembuka hanya sekali di awal, tidak pernah muncul lagi walau keluar.
-  const [pembukaSelesai, setPembukaSelesai] = useState(false);
+  // Pembuka hanya sekali waktu app dibuka; jenisnya ditentukan waktu cek
+  // sesi, jadi sesi yang berakhir di tengah pembuka pendek tidak memutar
+  // pembuka penuh.
+  const [tahapPembuka, setTahapPembuka] = useState<'penuh' | 'pendek' | 'selesai'>('penuh');
+  // Layar Masuk dipasang ulang kalau role tidak terbaca setelah login.
+  const [kunciMasuk, setKunciMasuk] = useState(0);
   const [role, setRole] = useState<UserRole | null>(null);
   const [logoutReason, setLogoutReason] = useState<'auth-expired' | 'manual' | undefined>(undefined);
   // Animasi pindah layar react-native-screens di Android tidak ikut skala
@@ -234,6 +238,7 @@ function App(): React.JSX.Element {
               }
               setAuthenticated(true);
               setRole(userRole);
+              setTahapPembuka('pendek');
               sessionActiveRef.current = true;
               console.log('[App] User role:', userRole);
 
@@ -319,6 +324,9 @@ function App(): React.JSX.Element {
       console.warn('[App] Login success but could not decode role from token');
       // Akhiri sesi: token tersimpan tapi role tidak bisa dibaca.
       endSession('auth-expired');
+      // Layar Masuk sudah berjalan keluar waktu itu, jadi dipasang ulang
+      // supaya formnya kembali.
+      setKunciMasuk((nilai) => nilai + 1);
       return;
     }
 
@@ -385,97 +393,98 @@ function App(): React.JSX.Element {
     hapusDataLokal: () => clearLocalDataForLogout(database),
   });
 
-  if (!ready) {
+  const isi = !ready ? (
     // Layar polos selama cek token, supaya tidak ada kilatan terang.
-    return (
-      <View style={styles.polos}>
-        <StatusBar barStyle="light-content" backgroundColor={themes.gelap.bg} />
-      </View>
-    );
-  }
-
-  if (!pembukaSelesai) {
-    // Pembuka sekali di awal: pendek kalau sesi masih ada, penuh kalau tidak.
-    return (
-      <ThemeProvider name="gelap">
-        <Pembuka
-          mode={authenticated ? 'pendek' : 'penuh'}
-          onSelesai={() => setPembukaSelesai(true)}
-        />
-      </ThemeProvider>
-    );
-  }
+    <View style={styles.polos} />
+  ) : tahapPembuka === 'pendek' ? (
+    // Pembuka singkat kalau sesinya masih ada.
+    <ThemeProvider name="gelap">
+      <Pembuka onSelesai={() => setTahapPembuka('selesai')} />
+    </ThemeProvider>
+  ) : (
+    <DatabaseProvider database={database}>
+      <NavigationContainer>
+        {!authenticated ? (
+          // Layar masuk dan daftar selalu gelap, tidak ikut tema driver.
+          <ThemeProvider name="gelap">
+            <InitialWindowProvider>
+              <LayarMasuk
+                key={kunciMasuk}
+                denganPembuka={tahapPembuka === 'penuh'}
+                onPembukaSelesai={() => setTahapPembuka('selesai')}
+                onLoginSuccess={handleLoginSuccess}
+                onRegisterSuccess={handleLoginSuccess}
+                logoutReason={logoutReason}
+              />
+            </InitialWindowProvider>
+          </ThemeProvider>
+        ) : role === UserRole.DRIVER ? (
+          // Dua layar yang sedang memudar sama-sama setengah tembus, jadi latar
+          // di belakang tumpukan ikut terlihat. Latarnya dibuat sewarna latar
+          // layar driver supaya tidak ada kilatan terang.
+          <View style={styles.latarDriver}>
+            <Stack.Navigator
+              screenOptions={{
+                headerShown: false,
+                // iOS pakai animasi bawaan, jadi gestur geser kembali dari
+                // tepi kiri tetap jalan.
+                animation: animasiTumpukan(kurangiGerak, Platform.OS),
+              }}
+            >
+              <Stack.Screen name="Orders" options={{ contentStyle: styles.latarLayarDriver }}>
+                {() => (
+                  <ThemeProvider name={TEMA_DRIVER}>
+                    <InitialWindowProvider>
+                      <OrdersScreen onLogout={lembarKeluar.buka} />
+                    </InitialWindowProvider>
+                  </ThemeProvider>
+                )}
+              </Stack.Screen>
+              <Stack.Screen
+                name="OrderDetail"
+                component={OrderDetailDenganTema}
+                options={{ contentStyle: styles.latarLayarDriver }}
+              />
+              <Stack.Screen
+                name="OrderDone"
+                component={OrderDoneDenganTema}
+                options={{
+                  animation: kurangiGerak ? 'none' : 'fade',
+                  contentStyle: styles.latarLayarDriver,
+                }}
+              />
+              <Stack.Screen name="Chat" component={ChatDenganJendela} />
+              <Stack.Screen name="Map" component={MapDenganJendela} />
+              <Stack.Screen name="MapSettings" component={MapSettingsDenganJendela} />
+            </Stack.Navigator>
+            <ThemeProvider name={TEMA_DRIVER}>
+              <LembarKeluar {...lembarKeluar.lembar} />
+            </ThemeProvider>
+          </View>
+        ) : role === UserRole.CUSTOMER ? (
+          <CustomerStack onLogout={handleLogout} />
+        ) : (
+          // Should not happen - role should be validated in auth check
+          // Fallback to loading while redirecting
+          <View style={styles.center}>
+            <ActivityIndicator size="large" />
+          </View>
+        )}
+      </NavigationContainer>
+    </DatabaseProvider>
+  );
 
   return (
-    <SafeAreaProvider>
-      <DatabaseProvider database={database}>
-        <NavigationContainer>
-          {!authenticated ? (
-            // Layar masuk dan daftar selalu gelap, tidak ikut tema driver.
-            <ThemeProvider name="gelap">
-              <InitialWindowProvider>
-                <LayarMasuk
-                  onLoginSuccess={handleLoginSuccess}
-                  onRegisterSuccess={handleLoginSuccess}
-                  logoutReason={logoutReason}
-                />
-              </InitialWindowProvider>
-            </ThemeProvider>
-          ) : role === UserRole.DRIVER ? (
-            // Dua layar yang sedang memudar sama-sama setengah tembus, jadi latar
-            // di belakang tumpukan ikut terlihat. Latarnya dibuat sewarna latar
-            // layar driver supaya tidak ada kilatan terang.
-            <View style={styles.latarDriver}>
-              <Stack.Navigator
-                screenOptions={{
-                  headerShown: false,
-                  // iOS pakai animasi bawaan, jadi gestur geser kembali dari
-                  // tepi kiri tetap jalan.
-                  animation: animasiTumpukan(kurangiGerak, Platform.OS),
-                }}
-              >
-                <Stack.Screen name="Orders" options={{ contentStyle: styles.latarLayarDriver }}>
-                  {() => (
-                    <ThemeProvider name={TEMA_DRIVER}>
-                      <InitialWindowProvider>
-                        <OrdersScreen onLogout={lembarKeluar.buka} />
-                      </InitialWindowProvider>
-                    </ThemeProvider>
-                  )}
-                </Stack.Screen>
-                <Stack.Screen
-                  name="OrderDetail"
-                  component={OrderDetailDenganTema}
-                  options={{ contentStyle: styles.latarLayarDriver }}
-                />
-                <Stack.Screen
-                  name="OrderDone"
-                  component={OrderDoneDenganTema}
-                  options={{
-                    animation: kurangiGerak ? 'none' : 'fade',
-                    contentStyle: styles.latarLayarDriver,
-                  }}
-                />
-                <Stack.Screen name="Chat" component={ChatDenganJendela} />
-                <Stack.Screen name="Map" component={MapDenganJendela} />
-                <Stack.Screen name="MapSettings" component={MapSettingsDenganJendela} />
-              </Stack.Navigator>
-              <ThemeProvider name={TEMA_DRIVER}>
-                <LembarKeluar {...lembarKeluar.lembar} />
-              </ThemeProvider>
-            </View>
-          ) : role === UserRole.CUSTOMER ? (
-            <CustomerStack onLogout={handleLogout} />
-          ) : (
-            // Should not happen - role should be validated in auth check
-            // Fallback to loading while redirecting
-            <View style={styles.center}>
-              <ActivityIndicator size="large" />
-            </View>
-          )}
-        </NavigationContainer>
-      </DatabaseProvider>
-    </SafeAreaProvider>
+    <>
+      {/* Bilah status tembus dipasang di akar sejak awal, supaya ukuran layar
+          tidak berubah di tengah pembuka; layar lain menimpanya lewat
+          ScreenFrame. */}
+      <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+      {/* Penyedia area aman di luar semua isi, karena ia menahan anaknya sampai
+          inset diketahui dan jeda itu tidak boleh jatuh tepat sebelum
+          pembuka. */}
+      <SafeAreaProvider>{isi}</SafeAreaProvider>
+    </>
   );
 }
 
