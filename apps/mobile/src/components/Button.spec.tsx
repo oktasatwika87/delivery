@@ -274,15 +274,18 @@ describe('Button', () => {
     expect(gaya.opacity).toBe(0);
   });
 
-  it('sapu belum tampil sebelum lebar tombol diketahui', () => {
-    const { queryByTestId } = render(
+  it('sapu sudah terpasang tapi tidak terlihat sebelum tombol diukur', () => {
+    const { getByTestId } = render(
       <Button title="Simpan" onPress={() => {}} testID="tombol" />,
     );
 
-    expect(queryByTestId('sapu-tombol', { includeHiddenElements: true })).toBeNull();
+    const gaya = StyleSheet.flatten(
+      getByTestId('sapu-tombol', { includeHiddenElements: true }).props.style,
+    );
+    expect(gaya.opacity).toBe(0);
   });
 
-  it('sapu tampil setelah tombol diukur', () => {
+  it('sapu tetap tidak terlihat setelah tombol diukur', () => {
     const { getByTestId } = render(
       <Button title="Simpan" onPress={() => {}} testID="tombol" />,
     );
@@ -291,7 +294,10 @@ describe('Button', () => {
       nativeEvent: { layout: { x: 0, y: 0, width: 200, height: 48 } },
     });
 
-    expect(getByTestId('sapu-tombol', { includeHiddenElements: true })).toBeTruthy();
+    const gaya = StyleSheet.flatten(
+      getByTestId('sapu-tombol', { includeHiddenElements: true }).props.style,
+    );
+    expect(gaya.opacity).toBe(0);
   });
 
   it('sapu disembunyikan dari pembaca layar dan tidak menangkap sentuhan', () => {

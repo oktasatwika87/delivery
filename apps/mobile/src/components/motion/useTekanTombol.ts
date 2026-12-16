@@ -10,7 +10,7 @@
  * mengurangi gerakan, geraknya langsung selesai.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import {
   cancelAnimation,
   useAnimatedStyle,
@@ -49,8 +49,10 @@ export function sisaFaseMasuk(lamaDitekan: number, durasiMasuk: number): number 
 export function useTekanTombol(aktif: boolean) {
   const skala = useSharedValue(1);
   const turun = useSharedValue(0);
-  const sapu = useSharedValue(0);
-  const [lebar, setLebar] = useState(0);
+  /** Posisi sapu tanpa satuan: -1 diam di kiri, 0 menutupi tombol, 1 keluar di kanan. */
+  const sapu = useSharedValue(-1);
+  /** Lebar tombol, dipakai menggeser sapu. */
+  const lebar = useSharedValue(0);
   /** Waktu tombol ditekan, untuk tahu berapa lama tombol ditahan. */
   const ditekanPada = useRef(0);
 
@@ -58,17 +60,19 @@ export function useTekanTombol(aktif: boolean) {
     transform: [{ translateY: turun.value }, { scale: skala.value }],
   }));
 
+  // Lapisan sapu dipasang sejak awal dan tidak terlihat waktu diam, karena
+  // nilai yang berubah bersamaan dengan pemasangan bisa tidak diterapkan.
   const gayaSapu = useAnimatedStyle(() => ({
-    transform: [{ translateX: sapu.value }],
+    opacity: sapu.value <= -1 || sapu.value >= 1 ? 0 : 1,
+    transform: [{ translateX: sapu.value * lebar.value }],
   }));
 
   /** Lebar tombol diketahui dari pengukuran, sapu butuh lebar itu. */
   const aturLebar = useCallback(
     (lebarBaru: number) => {
-      setLebar(lebarBaru);
-      sapu.value = -lebarBaru;
+      lebar.value = lebarBaru;
     },
-    [sapu],
+    [lebar],
   );
 
   const onPressIn = useCallback(() => {
@@ -80,7 +84,7 @@ export function useTekanTombol(aktif: boolean) {
     cancelAnimation(turun);
 
     // Sapu selalu mulai lagi dari kiri, walau sapu yang lama masih keluar.
-    sapu.value = -lebar;
+    sapu.value = -1;
     sapu.value = withTiming(0, {
       duration: motion.duration.sapuMasuk,
       easing: standardEasing,
@@ -96,7 +100,7 @@ export function useTekanTombol(aktif: boolean) {
       easing: standardEasing,
       ...KONFIGURASI_GERAK,
     });
-  }, [aktif, lebar, sapu, skala, turun]);
+  }, [aktif, sapu, skala, turun]);
 
   const onPressOut = useCallback(() => {
     if (!aktif) return;
@@ -113,12 +117,12 @@ export function useTekanTombol(aktif: boolean) {
     sapu.value = withDelay(
       sisa,
       withSequence(
-        withTiming(lebar, {
+        withTiming(1, {
           duration: motion.duration.sapuKeluar,
           easing: exitEasing,
           ...KONFIGURASI_GERAK,
         }),
-        withTiming(-lebar, {
+        withTiming(-1, {
           duration: 0,
           easing: exitEasing,
           ...KONFIGURASI_GERAK,
@@ -157,7 +161,7 @@ export function useTekanTombol(aktif: boolean) {
         ...KONFIGURASI_GERAK,
       }),
     );
-  }, [aktif, lebar, sapu, skala, turun]);
+  }, [aktif, sapu, skala, turun]);
 
   // Tombol yang jadi mati di tengah gerak langsung kembali diam.
   useEffect(() => {
@@ -167,8 +171,8 @@ export function useTekanTombol(aktif: boolean) {
     cancelAnimation(turun);
     skala.value = 1;
     turun.value = 0;
-    sapu.value = -lebar;
-  }, [aktif, lebar, sapu, skala, turun]);
+    sapu.value = -1;
+  }, [aktif, sapu, skala, turun]);
 
   return {
     gayaTombol,
@@ -176,7 +180,5 @@ export function useTekanTombol(aktif: boolean) {
     aturLebar,
     onPressIn,
     onPressOut,
-    /** Bernilai true kalau lebar tombol sudah diketahui, jadi sapu boleh tampil. */
-    siapSapu: lebar > 0,
   };
 }

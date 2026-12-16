@@ -24,30 +24,22 @@ describe('sisaFaseMasuk', () => {
 });
 
 describe('useTekanTombol', () => {
-  it('sapu belum siap sebelum lebar tombol diketahui', () => {
+  it('sapu tidak terlihat sebelum tombol diukur', () => {
     const { result } = renderHook(() => useTekanTombol(true));
 
-    expect(result.current.siapSapu).toBe(false);
-  });
-
-  it('sapu siap setelah tombol diukur', () => {
-    const { result } = renderHook(() => useTekanTombol(true));
-
-    act(() => {
-      result.current.aturLebar(200);
-    });
-
-    expect(result.current.siapSapu).toBe(true);
+    expect(result.current.gayaSapu).toMatchObject({ opacity: 0 });
   });
 
   it('sapu diam di luar tombol saat tombol belum ditekan', () => {
-    const { result } = renderHook(() => useTekanTombol(true));
+    const { result, rerender } = renderHook(() => useTekanTombol(true));
 
     act(() => {
       result.current.aturLebar(200);
     });
+    rerender(undefined);
 
     expect(result.current.gayaSapu).toMatchObject({
+      opacity: 0,
       transform: [{ translateX: -200 }],
     });
   });
@@ -95,6 +87,23 @@ describe('useTekanTombol', () => {
     }
   });
 
+  it('sesudah ditekan sapu menutupi tombol dan kelihatan', () => {
+    const { result, rerender } = renderHook(() => useTekanTombol(true));
+
+    act(() => {
+      result.current.aturLebar(200);
+    });
+    act(() => {
+      result.current.onPressIn();
+    });
+    rerender(undefined);
+
+    expect(result.current.gayaSapu).toMatchObject({
+      opacity: 1,
+      transform: [{ translateX: 0 }],
+    });
+  });
+
   it('setelah dilepas skala memantul dengan tiga potongan waktu', () => {
     const timing = jest.spyOn(reanimated, 'withTiming');
 
@@ -135,6 +144,7 @@ describe('useTekanTombol', () => {
     rerender(undefined);
 
     expect(result.current.gayaSapu).toMatchObject({
+      opacity: 0,
       transform: [{ translateX: -200 }],
     });
     expect(result.current.gayaTombol).toMatchObject({
@@ -160,11 +170,11 @@ describe('useTekanTombol', () => {
       });
 
       expect(timing).toHaveBeenCalledWith(
-        200,
+        1,
         expect.objectContaining({ duration: motion.duration.sapuKeluar }),
       );
       expect(timing).toHaveBeenCalledWith(
-        -200,
+        -1,
         expect.objectContaining({ duration: 0 }),
       );
     } finally {
@@ -218,6 +228,7 @@ describe('useTekanTombol', () => {
       transform: [{ translateY: 0 }, { scale: 1 }],
     });
     expect(result.current.gayaSapu).toMatchObject({
+      opacity: 0,
       transform: [{ translateX: -200 }],
     });
   });

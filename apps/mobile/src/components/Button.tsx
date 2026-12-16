@@ -301,15 +301,13 @@ export function Button({
           hitSlop={size === 'sm' ? SENTUH_SM : undefined}
           style={[s.tombol, gayaUkuran, ...gayaIsi, { overflow: 'hidden' }]}
         >
-          {tombol.siapSapu ? (
-            <Animated.View
-              testID="sapu-tombol"
-              style={[s.lapisanSapu, { backgroundColor: warnaSapu }, tombol.gayaSapu]}
-              pointerEvents="none"
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-            />
-          ) : null}
+          <Animated.View
+            testID="sapu-tombol"
+            style={[s.lapisanSapu, { backgroundColor: warnaSapu }, tombol.gayaSapu]}
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          />
           <View
             testID="judul-tombol"
             style={[s.lapisanJudul, { opacity: loading || success ? 0 : 1 }]}
