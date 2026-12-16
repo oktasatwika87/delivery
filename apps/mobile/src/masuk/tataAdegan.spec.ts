@@ -8,6 +8,7 @@
 import {
   bintangAdegan,
   garisPutusX,
+  jalanJauh,
   jalurGunung,
   letakBintangJatuh,
   tataAdegan,
@@ -89,6 +90,20 @@ describe('jalurGunung', () => {
     expect(jalur.gunung.endsWith('L386.5 360 H593 V440 H-200 Z')).toBe(true);
     expect(jalur.punggung.startsWith('M44.5 342 C86.5 318')).toBe(true);
     expect(jalur.bukit.startsWith('M-200 364 H6.5 C56.5 346')).toBe(true);
+  });
+});
+
+describe('jalanJauh', () => {
+  it('jalan jauh menyempit ke titik hilang', () => {
+    const kecil = jalanJauh(360, 800, 330);
+
+    expect(kecil.aspal).toBe('M172 330 L-193 800 H553 L188 330 Z');
+    expect(kecil.tepi).toBe('M172 330 L-193 800 M188 330 L553 800');
+
+    const besar = jalanJauh(412, 915, 354);
+
+    expect(besar.aspal).toBe('M198 354 L-237.67 915 H649.67 L214 354 Z');
+    expect(besar.tepi).toBe('M198 354 L-237.67 915 M214 354 L649.67 915');
   });
 });
 

@@ -41,6 +41,15 @@ export const GESER_DAFTAR = {
   palem: -52,
   depan: -64,
 } as const;
+/**
+ * Seberapa jauh jalan, motor, dan merek lebih rendah selama pembuka.
+ *
+ * Dunia dan lembar form belum ada waktu itu, jadi motor dan merek diletakkan
+ * lebih ke tengah layar, lalu naik ke tempatnya waktu dunia dibangun.
+ */
+export const TURUN_PEMBUKA = 150;
+/** Letak titik hilang jalan di kejauhan, dari titik nol adegan. */
+export const UFUK_JAUH = 330;
 
 /** Letak semua bagian adegan di layar. */
 export interface TataAdegan {
@@ -121,6 +130,26 @@ export function tataAdegan(
 /** Angka jalur yang digeser, ditulis dengan pembulatan dua desimal. */
 function geser(lebar: number, nilai: number): string {
   return String(Number((nilai + (lebar - LEBAR_PAPAN) / 2).toFixed(2)));
+}
+
+/** Jalur jalan di kejauhan yang menyempit ke titik hilang. */
+export function jalanJauh(
+  lebar: number,
+  tinggi: number,
+  ufuk: number,
+): { aspal: string; tepi: string } {
+  const tengah = lebar / 2;
+  // Kemiringannya tetap di layar yang lebih tinggi, jadi kaki jalannya yang melebar.
+  const kaki = Number(((365 * (tinggi - ufuk)) / 470).toFixed(2));
+  const kiri = Number((tengah - 8).toFixed(2));
+  const kanan = Number((tengah + 8).toFixed(2));
+  const kakiKiri = Number((kiri - kaki).toFixed(2));
+  const kakiKanan = Number((kanan + kaki).toFixed(2));
+
+  return {
+    aspal: `M${kiri} ${ufuk} L${kakiKiri} ${tinggi} H${kakiKanan} L${kanan} ${ufuk} Z`,
+    tepi: `M${kiri} ${ufuk} L${kakiKiri} ${tinggi} M${kanan} ${ufuk} L${kakiKanan} ${tinggi}`,
+  };
 }
 
 /** Jalur gunung, punggung gunung, dan bukit di belakang adegan. */

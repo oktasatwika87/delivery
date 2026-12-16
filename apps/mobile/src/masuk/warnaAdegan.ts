@@ -62,4 +62,40 @@ export const WARNA_ADEGAN = {
   kilauPutih: '#FFFFFF',
   kilauBiru: '#9FC0FF',
   penutup: '#080A12',
+  /** Latar layar sewaktu adegan jauh masih gelap. */
+  latarJauh: '#0B0C12',
+  /** Warna aspal yang masih jauh di kejauhan. */
+  aspalJauh: '#0E1018',
+  /** Warna aspal yang sudah dekat. */
+  aspalDekat: '#171A26',
+  /** Warna terang lorong di sisi jalan. */
+  lorong: '#9FB9FF',
+  /** Warna garis tengah jalan. */
+  garisTengah: '#6F9BFF',
+  /** Warna tengah lampu motor. */
+  lampuTengah: '#FFF4DE',
+  /** Warna tepi lampu motor. */
+  lampuJauh: '#FFE2AE',
+  /** Warna tengah cahaya di sekitar lampu. */
+  suar: '#9FC0FF',
+  /** Warna tepi cahaya di sekitar lampu. */
+  suarLuar: '#6F9BFF',
+  /** Warna inti lampu motor. */
+  intiLampu: '#FFFFFF',
+  /** Warna pusat kilat. */
+  kilat: '#FFFFFF',
+  /** Warna kilat bagian dalam. */
+  kilatDalam: '#EEF3FF',
+  /** Warna kilat bagian tengah. */
+  kilatTengah: '#A9C4FF',
+  /** Warna kilat bagian luar. */
+  kilatLuar: '#105BFF',
+  /** Warna gelombang cahaya dari roda depan. */
+  gelombang: '#EAF1FF',
+  /** Warna cincin pertama dari hantaman helm. */
+  cincinHangat: '#FFC37A',
+  /** Warna cincin kedua dari hantaman helm. */
+  cincinDingin: '#9FC0FF',
+  /** Warna pijar dari hantaman helm. */
+  pijar: '#FFD9A3',
 } as const;

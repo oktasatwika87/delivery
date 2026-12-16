@@ -8,26 +8,42 @@
 import type { TitikWaktu } from '../components/motion/presets';
 
 import {
+  ADEGAN_JAUH,
   GANTI_MODE,
   HELM_JATUH,
   JADWAL_FORM,
   MASUK_LANGSUNG,
+  MOMEN_PEMBUKA,
   MOTOR_DATANG,
+  PEMBUKA,
+  PEMBUKA_PENDEK,
+  SUKSES_DAFTAR,
   SUKSES_MASUK,
   TITIK_ANGKAT,
   TITIK_ASAP_SEBAR,
   TITIK_ASAP_TAMPAK,
+  TITIK_CINCIN_SKALA,
+  TITIK_CINCIN_TAMPAK,
   TITIK_DEBU_SEBAR,
   TITIK_DEBU_TAMPAK,
+  TITIK_GELOMBANG_TAMPAK,
+  TITIK_GUNCANG_X,
+  TITIK_GUNCANG_Y,
+  TITIK_HALO_SKALA,
+  TITIK_HALO_TAMPAK,
   TITIK_JARI,
   TITIK_JEJAK_LEBAR,
   TITIK_JEJAK_TAMPAK,
   TITIK_KEPALA,
+  TITIK_KILAT_SKALA,
+  TITIK_KILAT_TAMPAK,
   TITIK_LAJU,
   TITIK_PELITA_SKALA,
   TITIK_PELITA_TAMPAK,
   TITIK_PERCIK_SKALA,
   TITIK_PERCIK_TAMPAK,
+  TITIK_PIJAR_SKALA,
+  TITIK_PIJAR_TAMPAK,
   TITIK_REM,
   TITIK_SOROT_SKALA,
   TITIK_SOROT_TAMPAK,
@@ -53,6 +69,17 @@ const SEMUA_TITIK: { nama: string; titik: TitikWaktu[] }[] = [
   { nama: 'asap sebar', titik: TITIK_ASAP_SEBAR },
   { nama: 'jejak tampak', titik: TITIK_JEJAK_TAMPAK },
   { nama: 'jejak lebar', titik: TITIK_JEJAK_LEBAR },
+  { nama: 'guncang mendatar', titik: TITIK_GUNCANG_X },
+  { nama: 'guncang tegak', titik: TITIK_GUNCANG_Y },
+  { nama: 'gelombang tampak', titik: TITIK_GELOMBANG_TAMPAK },
+  { nama: 'halo tampak', titik: TITIK_HALO_TAMPAK },
+  { nama: 'halo skala', titik: TITIK_HALO_SKALA },
+  { nama: 'cincin tampak', titik: TITIK_CINCIN_TAMPAK },
+  { nama: 'cincin skala', titik: TITIK_CINCIN_SKALA },
+  { nama: 'pijar tampak', titik: TITIK_PIJAR_TAMPAK },
+  { nama: 'pijar skala', titik: TITIK_PIJAR_SKALA },
+  { nama: 'kilat tampak', titik: TITIK_KILAT_TAMPAK },
+  { nama: 'kilat skala', titik: TITIK_KILAT_SKALA },
 ];
 
 describe('titik waktu', () => {
@@ -101,6 +128,91 @@ describe('jadwal adegan', () => {
     expect(JADWAL_FORM.muncul).toBe(380);
     expect(JADWAL_FORM.keDaftar).toBe(200);
     expect(JADWAL_FORM.keMasuk).toBe(200);
+  });
+
+  it('jadwal pembuka', () => {
+    expect(PEMBUKA).toEqual({
+      penutup: { jeda: 3000, durasi: 300 },
+      langit: { jeda: 3000, durasi: 700 },
+      bintang: { jeda: 3300, durasi: 700 },
+      gunung: { jeda: 3040, durasi: 700 },
+      palem: { jeda: 3180, durasi: 660 },
+      gerbang: { jeda: 3120, durasi: 720 },
+      pelita: { jeda: 3760, durasi: 500 },
+      aspal: { jeda: 3200, durasi: 500 },
+      sinar: { jeda: 1620, durasi: 320 },
+      ujung: { jeda: 3520, durasi: 400 },
+      lembar: { jeda: 3060, durasi: 620 },
+      logo: { jeda: 1700, durasi: 150 },
+      gambarM: { jeda: 1720, durasi: 450 },
+      halo: { jeda: 2155, durasi: 1000 },
+      nama: { jeda: 2200, durasi: 420 },
+      kalimat: { jeda: 2670, durasi: 300 },
+      motor: 920,
+      helm: 1870,
+      lambai: 4600,
+    });
+
+    expect(MOMEN_PEMBUKA).toEqual({
+      getarLewat: 760,
+      getarRem: 1610,
+      guncang: { jeda: 1610, durasi: 340 },
+      gelombang: { jeda: 1620, durasi: 560 },
+      mesin: { jeda: 2120, durasi: 90, kali: 10, naik: -0.7 },
+      asap: { jeda: 2170, durasi: 800, kali: 2 },
+      cincin: [
+        { jeda: 2155, durasi: 650 },
+        { jeda: 2235, durasi: 650 },
+      ],
+      pijar: { jeda: 2155, durasi: 420 },
+      kilau: 2570,
+      selesai: 2900,
+      naik: { jeda: 3000, durasi: 720 },
+      form: 3380,
+    });
+
+    expect(MOMEN_PEMBUKA.mesin.kali % 2).toBe(0);
+
+    const jedaDunia = [
+      PEMBUKA.langit.jeda,
+      PEMBUKA.bintang.jeda,
+      PEMBUKA.gunung.jeda,
+      PEMBUKA.palem.jeda,
+      PEMBUKA.gerbang.jeda,
+      PEMBUKA.pelita.jeda,
+      PEMBUKA.aspal.jeda,
+      PEMBUKA.ujung.jeda,
+      PEMBUKA.lembar.jeda,
+      PEMBUKA.penutup.jeda,
+    ];
+    for (const jeda of jedaDunia) {
+      expect(jeda).toBeGreaterThanOrEqual(MOMEN_PEMBUKA.naik.jeda);
+    }
+    expect(MOMEN_PEMBUKA.selesai).toBeLessThan(MOMEN_PEMBUKA.naik.jeda);
+  });
+
+  it('jadwal adegan jauh', () => {
+    expect(ADEGAN_JAUH).toEqual({
+      habis: 850,
+      lampu: { jeda: 20, durasi: 830 },
+      lampuTampak: 125,
+      garis: { siklus: 620, selisih: 124 },
+      lorong: { siklus: 700, awal: [0, 350, 200] },
+      kilat: { jeda: 640, durasi: 520 },
+    });
+  });
+
+  it('jadwal daftar berhasil dan pembuka pendek', () => {
+    expect(SUKSES_DAFTAR).toEqual({
+      form: { jeda: 700, durasi: 260 },
+      selesai: 960,
+    });
+
+    expect(PEMBUKA_PENDEK).toEqual({
+      muncul: { jeda: 0, durasi: 180 },
+      hilang: { jeda: 480, durasi: 120 },
+      selesai: 600,
+    });
   });
 
   it('jadwal ganti mode', () => {

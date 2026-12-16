@@ -24,6 +24,8 @@ export const KURVA_ADEGAN = {
   jatuh: [0.6, 0, 1, 0.6],
   lesat: [0.55, 0, 0.85, 0.35],
   redup: [0.42, 0, 1, 1],
+  /** Kurva lampu di kejauhan: hampir diam, lalu mendadak dekat. */
+  lampu: [0.75, 0, 0.95, 0.5],
 } as const;
 
 /** Kurva pudar: cepat di awal lalu melambat, untuk pudar masuk. */
@@ -36,6 +38,8 @@ export const kurvaJatuh = Easing.bezier(...KURVA_ADEGAN.jatuh);
 export const kurvaLesat = Easing.bezier(...KURVA_ADEGAN.lesat);
 /** Kurva redup: pelan di awal, untuk meredupkan pemandangan. */
 export const kurvaRedup = Easing.bezier(...KURVA_ADEGAN.redup);
+/** Kurva lampu di kejauhan: hampir diam, lalu mendadak dekat. */
+export const kurvaLampu = Easing.bezier(...KURVA_ADEGAN.lampu);
 
 /** Jadwal gerak bagian dunia gerbang. */
 export interface JadwalDunia {
@@ -65,6 +69,22 @@ export interface JadwalMerek {
   helm: number;
 }
 
+/**
+ * Jadwal lengkap satu layar Masuk.
+ *
+ * Dipakai oleh layar yang dibangun langsung dan oleh pembuka, jadi keduanya
+ * memakai bentuk yang sama.
+ */
+export interface JadwalLayar
+  extends JadwalDunia,
+    JadwalJalan,
+    JadwalMerek {
+  penutup: WaktuGerak;
+  lembar: WaktuGerak;
+  motor: number;
+  lambai: number;
+}
+
 /** Jadwal lengkap ketika layar Masuk dibuka langsung. */
 export const MASUK_LANGSUNG = {
   penutup: { jeda: 0, durasi: 300 },
@@ -86,14 +106,136 @@ export const MASUK_LANGSUNG = {
   motor: 150,
   helm: 370,
   lambai: 1800,
-} as const satisfies JadwalDunia &
-  JadwalJalan &
-  JadwalMerek & {
-    penutup: WaktuGerak;
-    lembar: WaktuGerak;
-    motor: number;
-    lambai: number;
-  };
+} as const satisfies JadwalLayar;
+
+/**
+ * Jadwal lengkap waktu pembuka di layar Masuk.
+ *
+ * Motor dan merek jalan dulu di layar gelap, jadi dunia dan lembar baru
+ * dibangun sesudah pergantian di 3000.
+ */
+export const PEMBUKA = {
+  /** Penutup status bar pudar masuk waktu pergantian. */
+  penutup: { jeda: 3000, durasi: 300 },
+  /** Langit mulai terlihat sesudah pergantian. */
+  langit: { jeda: 3000, durasi: 700 },
+  /** Bintang mulai terlihat sedikit setelah langit. */
+  bintang: { jeda: 3300, durasi: 700 },
+  /** Gunung dibangun sesudah pergantian. */
+  gunung: { jeda: 3040, durasi: 700 },
+  /** Pohon kelapa dibangun belakangan. */
+  palem: { jeda: 3180, durasi: 660 },
+  /** Gerbang dibangun sesudah pergantian. */
+  gerbang: { jeda: 3120, durasi: 720 },
+  /** Cahaya pelita menyala paling akhir. */
+  pelita: { jeda: 3760, durasi: 500 },
+  /** Aspal jalan dibangun sesudah pergantian. */
+  aspal: { jeda: 3200, durasi: 500 },
+  /** Sinar jalan menyala lebih dulu, waktu motor rem. */
+  sinar: { jeda: 1620, durasi: 320 },
+  /** Ujung rute dibangun belakangan. */
+  ujung: { jeda: 3520, durasi: 400 },
+  /** Lembar form naik sesudah pergantian. */
+  lembar: { jeda: 3060, durasi: 620 },
+  /** Logo muncul sesaat sesudah motor rem. */
+  logo: { jeda: 1700, durasi: 150 },
+  /** Huruf M digambar sedikit setelah logo. */
+  gambarM: { jeda: 1720, durasi: 450 },
+  /** Halo meledak waktu helm menghantam logo. */
+  halo: { jeda: 2155, durasi: 1000 },
+  /** Nama naik setelah logo selesai. */
+  nama: { jeda: 2200, durasi: 420 },
+  /** Kalimat muncul paling akhir dari bagian merek. */
+  kalimat: { jeda: 2670, durasi: 300 },
+  /** Jeda motor datang, dihitung dari awal pembuka. */
+  motor: 920,
+  /** Jeda helm jatuh ke logo. */
+  helm: 1870,
+  /** Jeda lambai, jauh setelah pembuka. */
+  lambai: 4600,
+} as const satisfies JadwalLayar;
+
+/**
+ * Momen-momen dalam pembuka yang tidak ada di jadwal layar biasa.
+ *
+ * Semuanya dihitung dari awal pembuka.
+ */
+export const MOMEN_PEMBUKA = {
+  /** Getar waktu motor lewat kamera. */
+  getarLewat: 760,
+  /** Getar waktu motor rem keras. */
+  getarRem: 1610,
+  /** Guncangan layar waktu motor rem keras. */
+  guncang: { jeda: 1610, durasi: 340 },
+  /** Gelombang cahaya merambat dari roda depan. */
+  gelombang: { jeda: 1620, durasi: 560 },
+  /**
+   * Getaran mesin motor.
+   *
+   * Jumlah ulangannya genap supaya motor berhenti tepat di tempatnya.
+   */
+  mesin: { jeda: 2120, durasi: 90, kali: 10, naik: -0.7 },
+  /** Asap di belakang motor, mengepul dua kali. */
+  asap: { jeda: 2170, durasi: 800, kali: 2 },
+  /** Dua cincin cahaya yang meledak di tempat helm. */
+  cincin: [
+    { jeda: 2155, durasi: 650 },
+    { jeda: 2235, durasi: 650 },
+  ],
+  /** Percikan cahaya yang meledak di tempat helm. */
+  pijar: { jeda: 2155, durasi: 420 },
+  /** Jeda kilau nama. */
+  kilau: 2570,
+  /**
+   * Saat pembuka selesai.
+   *
+   * Sedikit sebelum pergantian, supaya gerak berulang dunia sudah jalan
+   * waktu dunianya mulai terlihat.
+   */
+  selesai: 2900,
+  /** Jalan, motor, dan merek naik ke tempatnya. */
+  naik: { jeda: 3000, durasi: 720 },
+  /** Jeda anak form muncul. */
+  form: 3380,
+} as const;
+
+/**
+ * Jadwal adegan motor yang datang dari kejauhan.
+ *
+ * Semua dihitung dari awal adegan jauh.
+ */
+export const ADEGAN_JAUH = {
+  /** Motor sudah lewat kamera. */
+  habis: 850,
+  /** Lampu membesar dari titik hilang. */
+  lampu: { jeda: 20, durasi: 830 },
+  /** Lama lampu pudar masuk. */
+  lampuTampak: 125,
+  /** Siklus garis tengah jalan. */
+  garis: { siklus: 620, selisih: 124 },
+  /** Siklus tiap kelompok lorong. */
+  lorong: { siklus: 700, awal: [0, 350, 200] },
+  /** Kilat menyala waktu motor lewat kamera. */
+  kilat: { jeda: 640, durasi: 520 },
+} as const;
+
+/** Jadwal gerak waktu daftar berhasil. */
+export const SUKSES_DAFTAR = {
+  /** Form pudar. */
+  form: { jeda: 700, durasi: 260 },
+  /** Saat app diberi tahu. */
+  selesai: 960,
+} as const;
+
+/** Jadwal gerak pembuka pendek, dipakai kalau sesi masih ada. */
+export const PEMBUKA_PENDEK = {
+  /** Logo dan nama pudar masuk. */
+  muncul: { jeda: 0, durasi: 180 },
+  /** Logo dan nama pudar keluar. */
+  hilang: { jeda: 480, durasi: 120 },
+  /** Saat layar berikutnya dipasang. */
+  selesai: 600,
+} as const;
 
 /** Jarak yang ditempuh tiap bagian adegan saat dibangun. */
 export const JARAK_BANGUN = {
@@ -382,3 +524,85 @@ export const KEDIP_PELITA = {
 export const KILAU_NAMA = {
   durasi: 800,
 } as const;
+
+/** Titik waktu guncangan layar ke arah mendatar. */
+export const TITIK_GUNCANG_X: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 20, nilai: 6 },
+  { persen: 45, nilai: -4 },
+  { persen: 70, nilai: 2 },
+  { persen: 100, nilai: 0 },
+];
+
+/** Titik waktu guncangan layar ke arah tegak. */
+export const TITIK_GUNCANG_Y: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 20, nilai: -2 },
+  { persen: 45, nilai: 2 },
+  { persen: 70, nilai: -1 },
+  { persen: 100, nilai: 0 },
+];
+
+/** Titik waktu opasitas gelombang cahaya dari roda depan. */
+export const TITIK_GELOMBANG_TAMPAK: TitikWaktu[] = [
+  { persen: 0, nilai: 1 },
+  { persen: 60, nilai: 1 },
+  { persen: 100, nilai: 0 },
+];
+
+/** Titik waktu opasitas halo waktu helm menghantam logo. */
+export const TITIK_HALO_TAMPAK: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 18, nilai: 1 },
+  { persen: 100, nilai: 0.35 },
+];
+
+/** Titik waktu skala halo waktu helm menghantam logo. */
+export const TITIK_HALO_SKALA: TitikWaktu[] = [
+  { persen: 0, nilai: 0.5 },
+  { persen: 18, nilai: 1.1 },
+  { persen: 100, nilai: 1 },
+];
+
+/** Titik waktu opasitas cincin cahaya di tempat helm. */
+export const TITIK_CINCIN_TAMPAK: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 3, nilai: 1 },
+  { persen: 100, nilai: 0 },
+];
+
+/** Titik waktu skala cincin cahaya di tempat helm. */
+export const TITIK_CINCIN_SKALA: TitikWaktu[] = [
+  { persen: 0, nilai: 0.3 },
+  { persen: 3, nilai: 0.4 },
+  { persen: 100, nilai: 6 },
+];
+
+/** Titik waktu opasitas percikan cahaya di tempat helm. */
+export const TITIK_PIJAR_TAMPAK: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 4, nilai: 1 },
+  { persen: 100, nilai: 0 },
+];
+
+/** Titik waktu skala percikan cahaya di tempat helm. */
+export const TITIK_PIJAR_SKALA: TitikWaktu[] = [
+  { persen: 0, nilai: 0.4 },
+  { persen: 4, nilai: 0.5 },
+  { persen: 100, nilai: 1.8 },
+];
+
+/** Titik waktu opasitas kilat waktu motor lewat kamera. */
+export const TITIK_KILAT_TAMPAK: TitikWaktu[] = [
+  { persen: 0, nilai: 0 },
+  { persen: 38, nilai: 1 },
+  { persen: 55, nilai: 0.85 },
+  { persen: 100, nilai: 0 },
+];
+
+/** Titik waktu skala kilat waktu motor lewat kamera. */
+export const TITIK_KILAT_SKALA: TitikWaktu[] = [
+  { persen: 0, nilai: 0.4 },
+  { persen: 38, nilai: 1.15 },
+  { persen: 100, nilai: 1.6 },
+];
