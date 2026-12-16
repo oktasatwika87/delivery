@@ -14,6 +14,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withDelay,
+  withRepeat,
   withSequence,
   withTiming,
   type SharedValue,
@@ -38,6 +39,7 @@ import {
 } from '../components/motion/presets';
 import {
   GANTI_MODE,
+  MOMEN_PEMBUKA,
   MOTOR_DATANG,
   SUKSES_MASUK,
   TITIK_ANGKAT,
@@ -165,6 +167,8 @@ export interface NilaiMotor {
   asapTampak: SharedValue<number>;
   /** Sebaran asap di belakang motor. */
   asapSebar: SharedValue<number>;
+  /** Getaran mesin motor, dalam dp, negatif ke atas. */
+  mesin: SharedValue<number>;
 }
 
 /**
@@ -212,6 +216,7 @@ export function useMotorSinematik(geserAwal: number): {
   taruh: (geser: number) => void;
   pergi: (geserPergi: number) => void;
   melesat: (geserLesat: number) => void;
+  nyalakan: () => void;
 } {
   const geser = useSharedValue(geserAwal);
   const jari = useSharedValue(1);
@@ -230,6 +235,7 @@ export function useMotorSinematik(geserAwal: number): {
   const angkat = useSharedValue(0);
   const asapTampak = useSharedValue(0);
   const asapSebar = useSharedValue(0);
+  const mesin = useSharedValue(0);
 
   const debuTampak = useMemo(
     () => [debuTampakGanjil, debuTampakGenap],
@@ -257,6 +263,7 @@ export function useMotorSinematik(geserAwal: number): {
       angkat,
       asapTampak,
       asapSebar,
+      mesin,
     }),
     [
       geser,
@@ -274,6 +281,7 @@ export function useMotorSinematik(geserAwal: number): {
       angkat,
       asapTampak,
       asapSebar,
+      mesin,
     ],
   );
 
@@ -377,6 +385,42 @@ export function useMotorSinematik(geserAwal: number): {
     ],
   );
 
+  /**
+   * Menyalakan mesin motor.
+   *
+   * Jumlah ulangannya dibatasi, jadi tidak perlu dihentikan waktu layar Masuk
+   * dibangun.
+   */
+  const nyalakan = useCallback(() => {
+    mesin.value = withDelay(
+      MOMEN_PEMBUKA.mesin.jeda,
+      withRepeat(
+        withTiming(MOMEN_PEMBUKA.mesin.naik, {
+          duration: MOMEN_PEMBUKA.mesin.durasi,
+          easing: Easing.linear,
+        }),
+        MOMEN_PEMBUKA.mesin.kali,
+        true,
+      ),
+    );
+    asapTampak.value = withDelay(
+      MOMEN_PEMBUKA.asap.jeda,
+      withRepeat(
+        deretTitik(TITIK_ASAP_TAMPAK, MOMEN_PEMBUKA.asap.durasi, kurvaPudar),
+        MOMEN_PEMBUKA.asap.kali,
+        false,
+      ),
+    );
+    asapSebar.value = withDelay(
+      MOMEN_PEMBUKA.asap.jeda,
+      withRepeat(
+        deretTitik(TITIK_ASAP_SEBAR, MOMEN_PEMBUKA.asap.durasi, kurvaPudar),
+        MOMEN_PEMBUKA.asap.kali,
+        false,
+      ),
+    );
+  }, [mesin, asapTampak, asapSebar]);
+
   const taruh = useCallback(
     (geserBaru: number) => {
       [
@@ -397,6 +441,7 @@ export function useMotorSinematik(geserAwal: number): {
         angkat,
         asapTampak,
         asapSebar,
+        mesin,
       ].forEach((satu) => cancelAnimation(satu));
 
       geser.value = geserBaru;
@@ -416,6 +461,7 @@ export function useMotorSinematik(geserAwal: number): {
       angkat.value = 0;
       asapTampak.value = 0;
       asapSebar.value = 0;
+      mesin.value = 0;
     },
     [
       geser,
@@ -435,6 +481,7 @@ export function useMotorSinematik(geserAwal: number): {
       angkat,
       asapTampak,
       asapSebar,
+      mesin,
     ],
   );
 
@@ -524,8 +571,8 @@ export function useMotorSinematik(geserAwal: number): {
   );
 
   return useMemo(
-    () => ({ nilai, datang, taruh, pergi, melesat }),
-    [nilai, datang, taruh, pergi, melesat],
+    () => ({ nilai, datang, taruh, pergi, melesat, nyalakan }),
+    [nilai, datang, taruh, pergi, melesat, nyalakan],
   );
 }
 
@@ -606,6 +653,11 @@ export function MotorSinematik({
   const gayaPercik = useAnimatedStyle(() => ({
     opacity: nilai.percikTampak.value,
     transform: [{ scale: nilai.percikSkala.value }],
+  }));
+  // Seluruh gambarnya ikut bergetar, karena 0,7 dp di roda tidak kelihatan dan
+  // badan sudah dipakai gerak lambai.
+  const gayaMesin = useAnimatedStyle(() => ({
+    transform: [{ translateY: nilai.mesin.value }],
   }));
 
   return (
@@ -709,19 +761,21 @@ export function MotorSinematik({
             </Svg>
           </Animated.View>
 
-          <RiderArt
-            lebar={LEBAR_MOTOR}
-            warna={WARNA_ADEGAN.garisMotor}
-            isi={WARNA_ADEGAN.isiKotak}
-            isiRoda={WARNA_ADEGAN.isiRoda}
-            lampuDepan={WARNA_ADEGAN.lampuDepan}
-            jarakRoda={nilai.geser}
-            kepala={nilai.kepala}
-            jari={nilai.jari}
-            lengan={lengan}
-            tangan={tangan}
-            badan={badan}
-          />
+          <Animated.View testID="motor-mesin" style={gayaMesin}>
+            <RiderArt
+              lebar={LEBAR_MOTOR}
+              warna={WARNA_ADEGAN.garisMotor}
+              isi={WARNA_ADEGAN.isiKotak}
+              isiRoda={WARNA_ADEGAN.isiRoda}
+              lampuDepan={WARNA_ADEGAN.lampuDepan}
+              jarakRoda={nilai.geser}
+              kepala={nilai.kepala}
+              jari={nilai.jari}
+              lengan={lengan}
+              tangan={tangan}
+              badan={badan}
+            />
+          </Animated.View>
 
           <Animated.View testID="motor-kabur" style={[StyleSheet.absoluteFill, gayaKabur]}>
             {PUSAT_KABUR.map((pusat) => (

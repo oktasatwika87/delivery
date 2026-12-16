@@ -25,6 +25,8 @@ import {
 } from './MotorSinematik';
 import {
   TITIK_ANGKAT,
+  TITIK_ASAP_SEBAR,
+  TITIK_ASAP_TAMPAK,
   TITIK_DEBU_SEBAR,
   TITIK_KEPALA,
   TITIK_REM,
@@ -73,7 +75,7 @@ interface PropsMotor {
 
 /** Bentuk anak motor yang dibaca di tes. */
 interface AnakMotor {
-  props: { testID?: string };
+  props: { testID?: string; children?: unknown };
   type?: unknown;
 }
 
@@ -109,6 +111,7 @@ let hasilMotor: {
   taruh: (geser: number) => void;
   pergi: (geserPergi: number) => void;
   melesat: (geserLesat: number) => void;
+  nyalakan: () => void;
 } | null = null;
 
 /** Komponen uji yang memanggil hook dan menyimpan hasilnya. */
@@ -133,6 +136,7 @@ function hasilSekarang(): {
   taruh: (geser: number) => void;
   pergi: (geserPergi: number) => void;
   melesat: (geserLesat: number) => void;
+  nyalakan: () => void;
 } {
   if (!hasilMotor) {
     throw new Error('hasil hook belum dibuat');
@@ -211,13 +215,17 @@ describe('MotorSinematik', () => {
 
     const tukik = cari(pohon, 'motor-tukik');
     const anak = anakMotor(tukik.props.children);
-    expect(anak[3].type).toBe(RiderArt);
+    expect(anak[3].props.testID).toBe('motor-mesin');
+    expect(anakMotor(anak[3].props.children).some((satu) => satu.type === RiderArt)).toBe(
+      true,
+    );
     expect(
       anak.map((satu) => satu.props.testID).filter((nama) => nama !== undefined),
     ).toEqual([
       'motor-laju',
       'motor-bayangan',
       'motor-sorot',
+      'motor-mesin',
       'motor-kabur',
       'motor-lampu-rem',
       'motor-percik',
@@ -423,6 +431,82 @@ describe('MotorSinematik', () => {
     expect(nilai.percikSkala.value).toBe(2.6);
     expect(nilai.debuTampak[0].value).toBe(0);
     expect(nilai.debuSebar[0].value).toBe(1);
+  });
+
+  it('mesin nyala di tempat', () => {
+    const pohon = render(<Uji {...DASAR} />);
+
+    act(() => {
+      hasilSekarang().nilai.mesin.value = -0.7;
+    });
+    renderUlang(pohon, {});
+
+    expect(gaya(pohon, 'motor-mesin').transform).toEqual([{ translateY: -0.7 }]);
+  });
+
+  it('nyalakan memakai jadwal pembuka', () => {
+    const jeda = jest.spyOn(reanimated, 'withDelay');
+    const ulang = jest.spyOn(reanimated, 'withRepeat');
+    const timing = jest.spyOn(reanimated, 'withTiming');
+    const deret = jest.spyOn(presets, 'deretTitik');
+    render(<Uji {...DASAR} />);
+
+    act(() => {
+      hasilSekarang().nyalakan();
+    });
+
+    expect(jeda.mock.calls.map((panggilan) => panggilan[0])).toEqual([2120, 2170, 2170]);
+
+    expect(
+      ulang.mock.calls.map((panggilan) => [panggilan[1], panggilan[2]]),
+    ).toEqual([
+      [10, true],
+      [2, false],
+      [2, false],
+    ]);
+
+    expect(
+      timing.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === -0.7 &&
+          panggilan[1]?.duration === 90 &&
+          panggilan[1]?.easing === reanimated.Easing.linear,
+      ),
+    ).toBe(true);
+
+    expect(
+      deret.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === TITIK_ASAP_TAMPAK &&
+          panggilan[1] === 800 &&
+          panggilan[2] === kurvaPudar,
+      ),
+    ).toBe(true);
+    expect(
+      deret.mock.calls.some(
+        (panggilan) =>
+          panggilan[0] === TITIK_ASAP_SEBAR &&
+          panggilan[1] === 800 &&
+          panggilan[2] === kurvaPudar,
+      ),
+    ).toBe(true);
+  });
+
+  it('taruh sesudah mesin nyala mengembalikan semuanya', () => {
+    render(<Uji {...DASAR} />);
+
+    act(() => {
+      hasilSekarang().nyalakan();
+    });
+
+    act(() => {
+      hasilSekarang().taruh(287);
+    });
+
+    const nilai = hasilSekarang().nilai;
+    expect(nilai.mesin.value).toBe(0);
+    expect(nilai.asapTampak.value).toBe(0);
+    expect(nilai.asapSebar.value).toBe(0);
   });
 
   it('taruh tanpa gerak', () => {
