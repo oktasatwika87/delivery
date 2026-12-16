@@ -326,7 +326,12 @@ export function JalanPanel({
             gayaAlir,
           ]}
         >
-          <Svg width={lebar + 56} height={6} viewBox={`0 366 ${lebar + 56} 6`}>
+          <Svg
+            width={lebar + 56}
+            height={6}
+            viewBox={`0 366 ${lebar + 56} 6`}
+            preserveAspectRatio="none"
+          >
             <G fill={WARNA_ADEGAN.garisPutus} fillOpacity={0.16}>
               {garisPutusX(lebar).map((x) => (
                 <Rect key={x} x={x} y={368} width={16} height={2} rx={1} />
@@ -360,7 +365,14 @@ export function JalanPanel({
           height: TINGGI_REL,
         }}
       >
-        <Svg width={lebar} height={TINGGI_REL} viewBox={`0 ${ATAS_REL} ${lebar} ${TINGGI_REL}`}>
+        {/* Tinggi svg yang tipis dibulatkan ke piksel, jadi tanpa ini lebarnya
+            ikut mengecil dan garisnya tidak sampai tepi layar. */}
+        <Svg
+          width={lebar}
+          height={TINGGI_REL}
+          viewBox={`0 ${ATAS_REL} ${lebar} ${TINGGI_REL}`}
+          preserveAspectRatio="none"
+        >
           <Line x1={0} y1={350} x2={lebar} y2={350} stroke={colors.rail} strokeWidth={3} />
         </Svg>
       </View>
@@ -382,6 +394,7 @@ export function JalanPanel({
           width={lebar}
           height={TINGGI_SINAR}
           viewBox={`0 ${ATAS_SINAR} ${lebar} ${TINGGI_SINAR}`}
+          preserveAspectRatio="none"
         >
           <Line
             x1={0}
@@ -532,6 +545,7 @@ export function JalanPanel({
           width={lebar}
           height={TINGGI_JEJAK}
           viewBox={`0 ${ATAS_JEJAK} ${lebar} ${TINGGI_JEJAK}`}
+          preserveAspectRatio="none"
         >
           <Defs>
             <LinearGradient id="jejak-cahaya" x1={0} y1={0} x2={1} y2={0}>

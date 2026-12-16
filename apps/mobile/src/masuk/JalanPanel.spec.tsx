@@ -563,4 +563,13 @@ describe('JalanPanel', () => {
     expect(deret.mock.calls[0][2]).toBe(presets.motorEasing);
     expect(deret.mock.calls[1][2]).toBe(presets.motorEasing);
   });
+
+  it('garis tipis selebar layar tidak ikut mengecil', () => {
+    const pohon = render(<Uji {...DASAR} />);
+
+    expect(cariSvg(pohon, '0 348 360 4').props.preserveAspectRatio).toBe('none');
+    expect(cariSvg(pohon, '0 343 360 14').props.preserveAspectRatio).toBe('none');
+    expect(cariSvg(pohon, '0 366 416 6').props.preserveAspectRatio).toBe('none');
+    expect(cariSvg(pohon, '0 344 360 5').props.preserveAspectRatio).toBe('none');
+  });
 });
