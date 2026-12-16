@@ -56,6 +56,13 @@ export interface AppBarProps {
   judulGanti?: { isi: React.ReactNode; kemajuan: SharedValue<number> };
   /** Isi di bawah bar, misalnya garis kemajuan. */
   bawah?: React.ReactNode;
+  /**
+   * Ikon tombol kembali.
+   *
+   * Bawaannya 'arrow_back' dengan label Kembali. 'close' dipakai di layar
+   * yang naik dari bawah, jadi ikonnya silang dan labelnya Tutup.
+   */
+  ikonKembali?: 'arrow_back' | 'close';
 }
 
 export function MainHeader({
@@ -152,6 +159,7 @@ export function AppBar({
   right,
   judulGanti,
   bawah,
+  ikonKembali = 'arrow_back',
 }: AppBarProps): React.JSX.Element {
   const { colors } = useTheme();
 
@@ -165,6 +173,7 @@ export function AppBar({
           right={right}
           judulGanti={judulGanti}
           bawah={bawah}
+          ikonKembali={ikonKembali}
         />
       </ThemeProvider>
     </View>
@@ -179,6 +188,7 @@ function IsiAppBar({
   right,
   judulGanti,
   bawah,
+  ikonKembali = 'arrow_back',
 }: AppBarProps): React.JSX.Element {
   const { colors } = useTheme();
 
@@ -188,10 +198,10 @@ function IsiAppBar({
         <Pressable
           onPress={onBack}
           accessibilityRole="button"
-          accessibilityLabel="Kembali"
+          accessibilityLabel={ikonKembali === 'close' ? 'Tutup' : 'Kembali'}
           style={styles.tombolKembali}
         >
-          <Icon name="arrow_back" size={size.icon} color={colors.text} />
+          <Icon name={ikonKembali} size={size.icon} color={colors.text} />
         </Pressable>
       ) : null}
       {judulGanti ? (

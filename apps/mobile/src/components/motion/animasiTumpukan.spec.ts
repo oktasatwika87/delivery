@@ -6,7 +6,7 @@
  * memakai geser dari kanan.
  */
 
-import { animasiTumpukan } from './animasiTumpukan';
+import { animasiLembar, animasiTumpukan } from './animasiTumpukan';
 
 describe('animasi tumpukan layar driver', () => {
   it('kurangi gerak mematikan semua animasi', () => {
@@ -23,5 +23,15 @@ describe('animasi tumpukan layar driver', () => {
 
   it('platform lain tetap pakai geser dari kanan', () => {
     expect(animasiTumpukan(false, 'android')).toBe('slide_from_right');
+  });
+});
+
+describe('animasi lembar layar', () => {
+  it('kurangi gerak mematikan animasi lembar', () => {
+    expect(animasiLembar(true)).toBe('none');
+  });
+
+  it('tanpa kurangi gerak lembar naik dari bawah', () => {
+    expect(animasiLembar(false)).toBe('slide_from_bottom');
   });
 });

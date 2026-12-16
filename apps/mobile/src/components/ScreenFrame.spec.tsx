@@ -86,6 +86,7 @@ interface Opsi {
   bottomBar?: React.ReactNode;
   connection?: ConnectionBarProps;
   jedaNaikBilahBawah?: number;
+  latar?: 'bg' | 'surface';
 }
 
 function renderKerangka(opsi: Opsi = {}) {
@@ -96,6 +97,7 @@ function renderKerangka(opsi: Opsi = {}) {
         connection={opsi.connection ?? KONEKSI}
         bottomBar={opsi.bottomBar}
         jedaNaikBilahBawah={opsi.jedaNaikBilahBawah}
+        latar={opsi.latar}
       >
         <>
           <View testID="isi-satu" />
@@ -283,5 +285,28 @@ describe('kerangka layar', () => {
     const isi = isiLayar(getByTestId('kepala-layar'));
 
     expect(isiBilahBawah(isi).props.entering).toBeUndefined();
+  });
+
+  test('latar bawaan pakai warna bg tema untuk layar dan bilah bawah', () => {
+    const { toJSON, getByTestId } = renderKerangka({ bottomBar: <View testID="bawah" /> });
+
+    const gayaLayar = StyleSheet.flatten(toJSON().props.style);
+    expect(gayaLayar.backgroundColor).toBe(themes.gelap.bg);
+
+    const isi = isiLayar(getByTestId('kepala-layar'));
+    expect(gaya(isiBilahBawah(isi)).backgroundColor).toBe(themes.gelap.bg);
+  });
+
+  test('latar surface pakai warna surface tema untuk layar dan bilah bawah', () => {
+    const { toJSON, getByTestId } = renderKerangka({
+      bottomBar: <View testID="bawah" />,
+      latar: 'surface',
+    });
+
+    const gayaLayar = StyleSheet.flatten(toJSON().props.style);
+    expect(gayaLayar.backgroundColor).toBe(themes.gelap.surface);
+
+    const isi = isiLayar(getByTestId('kepala-layar'));
+    expect(gaya(isiBilahBawah(isi)).backgroundColor).toBe(themes.gelap.surface);
   });
 });

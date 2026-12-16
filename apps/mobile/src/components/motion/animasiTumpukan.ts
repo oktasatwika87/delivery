@@ -11,6 +11,9 @@ import { Platform } from 'react-native';
 /** Macam animasi yang boleh dipakai native-stack. */
 export type AnimasiTumpukan = 'none' | 'default' | 'slide_from_right';
 
+/** Macam animasi yang boleh dipakai native-stack untuk lembar layar. */
+export type AnimasiLembar = 'none' | 'slide_from_bottom';
+
 export function animasiTumpukan(
   kurangiGerak: boolean,
   os: typeof Platform.OS,
@@ -18,4 +21,15 @@ export function animasiTumpukan(
   if (kurangiGerak) return 'none';
   if (os === 'ios') return 'default';
   return 'slide_from_right';
+}
+
+/**
+ * Animasi lembar layar.
+ *
+ * Lembar masuk dari bawah, seperti panel yang naik. Kalau pengguna minta
+ * kurangi gerak, animasi dimatikan supaya layar langsung tampil.
+ */
+export function animasiLembar(kurangiGerak: boolean): AnimasiLembar {
+  if (kurangiGerak) return 'none';
+  return 'slide_from_bottom';
 }

@@ -14,6 +14,7 @@ import type { SharedValue } from 'react-native-reanimated';
 
 import { AppBar, jepit, MainHeader } from './AppBar';
 import { ThemeProvider } from '../theme/ThemeProvider';
+import { Icon } from '../theme/Icon';
 import { themes } from '../theme/tokens';
 
 /** Nilai ayunan helm yang terakhir diterima logo. */
@@ -190,6 +191,35 @@ describe('AppBar', () => {
     const onBack = jest.fn();
     const { getByLabelText } = render(<AppBar title="Detail Order" onBack={onBack} />);
     fireEvent.press(getByLabelText('Kembali'));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('ikon kembali bawaan memakai panah dan label Kembali', () => {
+    const { getByLabelText, UNSAFE_getAllByType } = render(
+      <AppBar title="Detail Order" onBack={() => {}} />,
+    );
+    expect(getByLabelText('Kembali')).toBeTruthy();
+    const nama = UNSAFE_getAllByType(Icon).map((i) => i.props.name);
+    expect(nama).toContain('arrow_back');
+  });
+
+  it('ikon kembali close memakai ikon silang dan label Tutup', () => {
+    const { getByLabelText, queryByLabelText, UNSAFE_getAllByType } = render(
+      <AppBar title="Detail Order" onBack={() => {}} ikonKembali="close" />,
+    );
+    expect(getByLabelText('Tutup')).toBeTruthy();
+    expect(queryByLabelText('Kembali')).toBeNull();
+    const nama = UNSAFE_getAllByType(Icon).map((i) => i.props.name);
+    expect(nama).toContain('close');
+    expect(nama).not.toContain('arrow_back');
+  });
+
+  it('tekan Tutup memanggil onBack', () => {
+    const onBack = jest.fn();
+    const { getByLabelText } = render(
+      <AppBar title="Detail Order" onBack={onBack} ikonKembali="close" />,
+    );
+    fireEvent.press(getByLabelText('Tutup'));
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 

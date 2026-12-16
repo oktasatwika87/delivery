@@ -41,6 +41,14 @@ export interface ScreenFrameProps {
   jedaNaikBilahBawah?: number;
   /** Peran layar, diteruskan ke bilah koneksi. Bawaannya driver. */
   peran?: PeranKoneksi;
+  /**
+   * Warna latar layar.
+   *
+   * Bawaannya 'bg', warna latar tema. 'surface' dipakai layar form di tema
+   * terang, jadi seluruh layarnya putih. Bilah bawah memakai warna yang sama
+   * dengan layarnya.
+   */
+  latar?: 'bg' | 'surface';
 }
 
 export function ScreenFrame({
@@ -50,13 +58,15 @@ export function ScreenFrame({
   bottomBar,
   jedaNaikBilahBawah,
   peran = 'driver',
+  latar = 'bg',
 }: ScreenFrameProps): React.JSX.Element {
   const { colors } = useTheme();
   const dalamJendela = useInitialWindow();
   const insets = useSafeAreaInsets();
+  const warnaLatar = latar === 'surface' ? colors.surface : colors.bg;
 
   return (
-    <View style={[styles.layar, { backgroundColor: colors.bg }]}>
+    <View style={[styles.layar, { backgroundColor: warnaLatar }]}>
       {/* Status bar layar lain tidak tembus, jadi isinya tidak menimpa
           area jam dan ikon sistem. */}
       <StatusBar
@@ -91,7 +101,9 @@ export function ScreenFrame({
         {header}
         {children}
         {bottomBar ? (
-          <BilahBawah jedaNaik={jedaNaikBilahBawah}>{bottomBar}</BilahBawah>
+          <BilahBawah jedaNaik={jedaNaikBilahBawah} warnaLatar={warnaLatar}>
+            {bottomBar}
+          </BilahBawah>
         ) : null}
       </Animated.View>
     </View>
@@ -102,6 +114,8 @@ interface BilahBawahProps {
   children: React.ReactNode;
   /** Jeda sebelum bilah naik dari bawah. Tanpa nilai, bilah tidak bergerak. */
   jedaNaik?: number;
+  /** Warna latar bilah, sama dengan warna latar layar. */
+  warnaLatar: string;
 }
 
 /**
@@ -110,7 +124,11 @@ interface BilahBawahProps {
  * Dipisah jadi komponen sendiri karena hanya bagian ini yang perlu tahu
  * tinggi area aman di bawah layar.
  */
-function BilahBawah({ children, jedaNaik }: BilahBawahProps): React.JSX.Element {
+function BilahBawah({
+  children,
+  jedaNaik,
+  warnaLatar,
+}: BilahBawahProps): React.JSX.Element {
   const { colors } = useTheme();
   const dalamJendela = useInitialWindow();
   const insets = useSafeAreaInsets();
@@ -122,7 +140,7 @@ function BilahBawah({ children, jedaNaik }: BilahBawahProps): React.JSX.Element 
         styles.bilahBawah,
         {
           paddingBottom: space[4] + insets.bottom,
-          backgroundColor: colors.bg,
+          backgroundColor: warnaLatar,
           borderTopColor: colors.line,
         },
       ]}

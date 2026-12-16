@@ -79,6 +79,13 @@ export interface TextFieldProps {
   blurOnSubmit?: TextInputProps['blurOnSubmit'];
   /** Naik setiap kali pengiriman gagal, dipakai untuk menggetarkan kotak. */
   submitCount?: number;
+  /**
+   * Ukuran kotak isian.
+   *
+   * Bawaannya 'lg' dengan tinggi kolom besar. 'card' kotaknya lebih pendek,
+   * dipakai di form yang kolomnya banyak.
+   */
+  ukuran?: 'lg' | 'card';
   testID?: string;
 }
 
@@ -122,6 +129,9 @@ const gaya = perTema((c) =>
     kotakNonaktif: {
       backgroundColor: c.bg,
       borderColor: c.line,
+    },
+    kotakKartu: {
+      minHeight: size.controlCard,
     },
     kotakMultiline: {
       alignItems: 'flex-start',
@@ -191,6 +201,7 @@ export const TextField = React.forwardRef<TextInput, TextFieldProps>(function Te
     returnKeyType,
     blurOnSubmit,
     submitCount,
+    ukuran = 'lg',
     testID,
   }: TextFieldProps,
   ref: React.ForwardedRef<TextInput>,
@@ -254,6 +265,10 @@ export const TextField = React.forwardRef<TextInput, TextFieldProps>(function Te
 
   if (!editable) {
     gayaKotak.push(s.kotakNonaktif);
+  }
+
+  if (ukuran === 'card') {
+    gayaKotak.push(s.kotakKartu);
   }
 
   if (multiline) {

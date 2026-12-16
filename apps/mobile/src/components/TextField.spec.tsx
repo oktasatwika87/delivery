@@ -66,6 +66,22 @@ describe('TextField', () => {
     expect(gaya.backgroundColor).toBe(themes.gelap.surface);
   });
 
+  it('ukuran bawaan memakai tinggi kotak besar', () => {
+    const { getByLabelText } = render(
+      <TextField label="Kota" value="" onChangeText={() => {}} />,
+    );
+    const gaya = StyleSheet.flatten(getByLabelText('Kota').parent.parent.props.style);
+    expect(gaya.minHeight).toBe(size.controlLg);
+  });
+
+  it('ukuran card memakai tinggi kotak kartu', () => {
+    const { getByLabelText } = render(
+      <TextField label="Kota" value="" onChangeText={() => {}} ukuran="card" />,
+    );
+    const gaya = StyleSheet.flatten(getByLabelText('Kota').parent.parent.props.style);
+    expect(gaya.minHeight).toBe(size.controlCard);
+  });
+
   it('label memakai warna label tema', () => {
     const { getByText } = render(
       <TextField label="Kota" value="" onChangeText={() => {}} />,
