@@ -114,7 +114,7 @@ describe('susunBeranda', () => {
     expect(hasil.sebelumnya.map((row) => row.id)).toEqual(['batal']);
   });
 
-  it('order aktif didahulukan aunque ada order selesai yang dibuat lebih baru', () => {
+  it('order aktif didahulukan walaupun ada order selesai yang dibuat lebih baru', () => {
     const hasil = susunBeranda(
       [
         baris('aktif', 'PREPARING', SEKARANG - 5000),

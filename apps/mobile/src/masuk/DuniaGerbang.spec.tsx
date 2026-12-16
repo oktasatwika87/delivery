@@ -410,7 +410,7 @@ describe('DuniaGerbang', () => {
     expect(gaya(pohon, 'cahaya-pelita-kiri').transform?.[0].scale).toBe(1);
   });
 
-  it('gerak berulang berhenti saat danach dilarang', () => {
+  it('gerak berulang berhenti begitu dilarang', () => {
     const pohon = render(<Uji {...DASAR} gerakBerulang />);
     const batal = jest.spyOn(reanimated, 'cancelAnimation');
 

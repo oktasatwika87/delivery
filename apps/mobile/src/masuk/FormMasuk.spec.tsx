@@ -331,7 +331,7 @@ describe('FormMasuk', () => {
     });
   });
 
-  it('propsi kolom sesuai dengan kegunaan tiap kolom', () => {
+  it('props kolom sesuai dengan kegunaan tiap kolom', () => {
     const { pohon } = renderForm();
 
     const nomor = pohon.getByTestId('masuk-hp').props as {

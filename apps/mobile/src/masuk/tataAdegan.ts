@@ -65,7 +65,7 @@ export interface TataAdegan {
   kiriMotor: number;
   /** Letak titik bawah roda depan motor di layar. */
   rodaDepanX: number;
-  /** Geser motor saat masih datang dari kanan. */
+  /** Geser motor saat masih datang dari kiri. */
   geserDatang: number;
   /** Geser motor saat sudah pergi ke kanan. */
   geserPergi: number;

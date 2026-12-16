@@ -1,7 +1,7 @@
 /**
  * Motor sinematik untuk layar Masuk.
  *
- * Motor datang dari kanan ngebut lalu rem keras, jadi gerakannya punya
+ * Motor datang dari kiri ngebut lalu rem keras, jadi gerakannya punya
  * beberapa lapis: garis laju di belakang, bayangan di bawah, sorot lampu
  * depan, gambar motor, kabur di roda, lampu rem, percikan, dan debu.
  */

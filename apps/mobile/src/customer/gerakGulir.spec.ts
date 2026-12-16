@@ -20,7 +20,7 @@ const RUTE_Y = 180;
 /** Jarak gulir sampai keadaan ciut, dipakai tes garis. */
 const CIUT = 330;
 
-describe('gerak guiir', () => {
+describe('gerak gulir', () => {
   it('nilai dijepit ke rentang nol sampai satu', () => {
     expect(jepit(-2)).toBe(0);
     expect(jepit(0.5)).toBe(0.5);

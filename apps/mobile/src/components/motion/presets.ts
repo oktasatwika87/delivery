@@ -95,7 +95,7 @@ export function deretTitik(
 /**
  * Titik waktu angguk ikon motor di rute.
  *
- * Angsudutnya dalam derajat, jadi ikon motor miring ke depan lalu kembali
+ * Sudutnya dalam derajat, jadi ikon motor miring ke depan lalu kembali
  * tegak.
  */
 export const ANGGUK_IKON: TitikWaktu[] = [
