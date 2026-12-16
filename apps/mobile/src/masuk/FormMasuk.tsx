@@ -46,6 +46,13 @@ export interface FormMasukProps {
   onTenangBerubah: (tenang: boolean) => void;
   /** Inset bawah layar, ditambahkan ke padding bawah. */
   insetBawah: number;
+  /**
+   * Jeda anak form muncul.
+   *
+   * Form dipasang sejak awal pembuka, jadi anaknya menunggu sampai lembarnya
+   * naik.
+   */
+  jedaMuncul?: number;
 }
 
 /**
@@ -59,6 +66,7 @@ export function FormMasuk({
   onKeDaftar,
   onTenangBerubah,
   insetBawah,
+  jedaMuncul,
 }: FormMasukProps): React.JSX.Element {
   const { colors } = useTheme();
   const [hp, setHp] = useState('');
@@ -154,7 +162,7 @@ export function FormMasuk({
 
   return (
     <View style={[gaya.wadah, { paddingBottom: space[8] + insetBawah }]}>
-      <Animated.View entering={masukAnak(arahMasuk, 0)}>
+      <Animated.View entering={masukAnak(arahMasuk, 0, jedaMuncul)}>
         <Text
           accessibilityRole="header"
           style={[gaya.judul, { color: colors.text }]}
@@ -182,7 +190,7 @@ export function FormMasuk({
         ) : null}
       </Animated.View>
 
-      <Animated.View entering={masukAnak(arahMasuk, 1)}>
+      <Animated.View entering={masukAnak(arahMasuk, 1, jedaMuncul)}>
         <TextField
           testID="masuk-hp"
           label="Nomor HP"
@@ -208,7 +216,7 @@ export function FormMasuk({
         />
       </Animated.View>
 
-      <Animated.View entering={masukAnak(arahMasuk, 2)}>
+      <Animated.View entering={masukAnak(arahMasuk, 2, jedaMuncul)}>
         <TextField
           ref={refSandi}
           testID="masuk-sandi"
@@ -243,7 +251,7 @@ export function FormMasuk({
         />
       </Animated.View>
 
-      <Animated.View entering={masukAnak(arahMasuk, 3)} style={gaya.tombol}>
+      <Animated.View entering={masukAnak(arahMasuk, 3, jedaMuncul)} style={gaya.tombol}>
         <Button
           testID="masuk-kirim"
           title="Masuk"
@@ -257,7 +265,7 @@ export function FormMasuk({
         />
       </Animated.View>
 
-      <Animated.View entering={masukAnak(arahMasuk, 4)} style={gaya.baris}>
+      <Animated.View entering={masukAnak(arahMasuk, 4, jedaMuncul)} style={gaya.baris}>
         <BarisPindah
           teks="Belum punya akun?"
           aksi="Daftar"

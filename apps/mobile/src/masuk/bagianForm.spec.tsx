@@ -59,6 +59,17 @@ describe('masukAnak', () => {
     expect(kanan).not.toHaveBeenCalled();
   });
 
+  it('arah bawah bisa memakai jeda sendiri', () => {
+    const bawah = jest.spyOn(presets, 'enterFromBelow');
+    const kiri = jest.spyOn(presets, 'masukDariKiri');
+
+    masukAnak('bawah', 2, 3380);
+    masukAnak('kiri', 0, 3380);
+
+    expect(bawah).toHaveBeenNthCalledWith(1, 3480);
+    expect(kiri).toHaveBeenNthCalledWith(1, 200);
+  });
+
   it('arah diam tidak memanggil preset apa pun', () => {
     const bawah = jest.spyOn(presets, 'enterFromBelow');
     const kanan = jest.spyOn(presets, 'masukDariKanan');

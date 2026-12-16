@@ -476,6 +476,16 @@ describe('FormMasuk', () => {
     expect(bawah).not.toHaveBeenCalled();
   });
 
+  it('anak form menunggu pembuka', () => {
+    const bawah = jest.spyOn(presets, 'enterFromBelow');
+
+    renderForm({ arahMasuk: 'bawah', jedaMuncul: 3380 });
+
+    expect(bawah.mock.calls.map((panggilan) => panggilan[0])).toEqual([
+      3380, 3430, 3480, 3530, 3580,
+    ]);
+  });
+
   it('arah diam tidak memanggil preset gerak apa pun', () => {
     const bawah = jest.spyOn(presets, 'enterFromBelow');
     const kiri = jest.spyOn(presets, 'masukDariKiri');

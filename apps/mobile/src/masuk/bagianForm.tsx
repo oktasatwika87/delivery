@@ -27,14 +27,19 @@ export const GALAT_JARINGAN = 'Gagal terhubung ke server. Coba lagi.';
  * Pembangun masuk anak ke-indeks, atau undefined kalau tanpa gerak.
  *
  * Tiap anak form diberi jeda sedikit lebih lama, jadi form muncul dari atas
- * ke bawah.
+ * ke bawah. Jeda khusus dipakai untuk arah bawah, karena anak yang masuk dari
+ * bawah menunggu lembar formnya siap tampil.
  */
-export function masukAnak(arah: ArahMasuk, indeks: number) {
+export function masukAnak(
+  arah: ArahMasuk,
+  indeks: number,
+  jedaMuncul: number = JADWAL_FORM.muncul,
+) {
   if (arah === 'diam') {
     return undefined;
   }
   if (arah === 'bawah') {
-    return enterFromBelow(JADWAL_FORM.muncul + indeks * motion.stagger.enter);
+    return enterFromBelow(jedaMuncul + indeks * motion.stagger.enter);
   }
   if (arah === 'kanan') {
     return masukDariKanan(JADWAL_FORM.keDaftar + indeks * motion.stagger.enter);
