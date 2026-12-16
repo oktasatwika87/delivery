@@ -27,7 +27,6 @@ import {
   staggerDelay,
   standardEasing,
   tandaBenarMasuk,
-  titikPanelTurun,
 } from './presets';
 import { motion } from '../../theme/tokens';
 import {
@@ -300,7 +299,7 @@ describe('pola gerak', () => {
   });
 });
 
-describe('gerak ganti form dan panel turun', () => {
+describe('gerak ganti form', () => {
   it('masuk dari kanan memakai FadeInRight', () => {
     expect(masukDariKanan()).toBe(FadeInRight);
   });
@@ -385,22 +384,6 @@ describe('gerak ganti form dan panel turun', () => {
       durasi.mockRestore();
       kurva.mockRestore();
     }
-  });
-
-  it('titik panel turun mulai di atas setinggi panel lalu turun dan kembali', () => {
-    expect(titikPanelTurun(384)).toEqual([
-      { persen: 0, nilai: -384 },
-      { persen: 72, nilai: 6 },
-      { persen: 100, nilai: 0 },
-    ]);
-  });
-
-  it('titik panel turun untuk panel daftar memakai tingginya sendiri', () => {
-    expect(titikPanelTurun(262)).toEqual([
-      { persen: 0, nilai: -262 },
-      { persen: 72, nilai: 6 },
-      { persen: 100, nilai: 0 },
-    ]);
   });
 });
 

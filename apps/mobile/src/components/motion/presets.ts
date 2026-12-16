@@ -202,20 +202,6 @@ export function titikDentum(jarak: number): TitikWaktu[] {
   ];
 }
 
-/**
- * Titik waktu panel yang turun dari atas.
- *
- * Nilainya geser tegak dalam dp, dan positif berarti turun. Panel mulai di
- * atas setinggi dirinya, turun lewat enam dp, lalu kembali ke tempatnya.
- */
-export function titikPanelTurun(tinggi: number): TitikWaktu[] {
-  return [
-    { persen: 0, nilai: -tinggi },
-    { persen: 72, nilai: 6 },
-    { persen: 100, nilai: 0 },
-  ];
-}
-
 /** Masuk dari bawah: opacity naik sambil naik 25 dp ke posisi akhir. */
 export function enterFromBelow(delay = 0) {
   return FadeInDown.duration(motion.duration.enter)
