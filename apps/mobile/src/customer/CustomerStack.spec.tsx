@@ -63,6 +63,18 @@ const mockBeranda: { props: PropsBeranda | null; namaTema: string | null } = {
   namaTema: null,
 };
 
+/** Props yang diterima layar buat order. */
+interface PropsBuatOrder {
+  onBack: () => void;
+  onCreateSuccess: (orderId: string) => void;
+}
+
+/** Catatan props dan tema yang diterima layar buat order. */
+const mockBuatOrder: { props: PropsBuatOrder | null; namaTema: string | null } = {
+  props: null,
+  namaTema: null,
+};
+
 /** Fungsi render tiap route, dipakai tes untuk merender layarnya. */
 const mockRenderRoute: Record<
   string,
@@ -71,6 +83,15 @@ const mockRenderRoute: Record<
 
 /** Navigasi tiruan untuk layar beranda. */
 const mockNavigasiBeranda = { navigate: jest.fn(), goBack: jest.fn() };
+
+/** Navigasi tiruan untuk layar buat order. */
+function navigasiBuatOrder(): {
+  navigate: jest.Mock<void, [string]>;
+  goBack: jest.Mock<void, []>;
+  replace: jest.Mock<void, [string, { orderId: string }]>;
+} {
+  return { navigate: jest.fn(), goBack: jest.fn(), replace: jest.fn() };
+}
 
 // Simpan referensi ke React untuk dipakai di dalam factory jest.mock
 // (yang di-hoist ke atas modul). Nama berawalan `mock` agar boleh diakses.
@@ -155,6 +176,21 @@ jest.mock('./CustomerHomeScreen', () => {
     CustomerHomeScreen: (props: PropsBeranda): null => {
       mockBeranda.props = props;
       mockBeranda.namaTema = tema.useTheme().name;
+      return null;
+    },
+  };
+});
+
+// Layar buat order ditiru dengan cara yang sama, jadi tes bisa memeriksa
+// tema dan props yang diteruskan ke layar itu.
+jest.mock('./OrderCreateScreen', () => {
+  const tema = jest.requireActual<typeof import('../theme/ThemeProvider')>(
+    '../theme/ThemeProvider',
+  );
+  return {
+    OrderCreateScreen: (props: PropsBuatOrder): null => {
+      mockBuatOrder.props = props;
+      mockBuatOrder.namaTema = tema.useTheme().name;
       return null;
     },
   };
@@ -314,6 +350,8 @@ describe('CustomerStack', () => {
     mockStatusOrder.namaTema = null;
     mockBeranda.props = null;
     mockBeranda.namaTema = null;
+    mockBuatOrder.props = null;
+    mockBuatOrder.namaTema = null;
     mockFokus = true;
     mockJumlahJendela.dipasang = 0;
   });
@@ -464,5 +502,53 @@ describe('CustomerStack', () => {
     const props = mockBeranda.props;
     if (props === null) throw new Error('beranda tidak dirender');
     expect(props.onLogout).toBe(onLogout);
+  });
+
+  it('layar buat order dirender dengan tema customer di dalam jendela awal', () => {
+    render(<CustomerStack onLogout={jest.fn()} />);
+
+    const renderRoute = mockRenderRoute.OrderCreate;
+    if (!renderRoute) throw new Error('rute buat order tidak terdaftar');
+
+    render(renderRoute({ navigation: navigasiBuatOrder() }));
+
+    expect(mockBuatOrder.namaTema).toBe(TEMA_CUSTOMER);
+    expect(mockJumlahJendela.dipasang).toBeGreaterThan(0);
+  });
+
+  it('layar buat order menutup diri dengan goBack', () => {
+    render(<CustomerStack onLogout={jest.fn()} />);
+
+    const renderRoute = mockRenderRoute.OrderCreate;
+    if (!renderRoute) throw new Error('rute buat order tidak terdaftar');
+
+    const navigasi = navigasiBuatOrder();
+    render(renderRoute({ navigation: navigasi }));
+
+    const props = mockBuatOrder.props;
+    if (props === null) throw new Error('layar buat order tidak dirender');
+
+    props.onBack();
+
+    expect(navigasi.goBack).toHaveBeenCalled();
+  });
+
+  it('layar buat order lanjut ke status order dengan id order', () => {
+    render(<CustomerStack onLogout={jest.fn()} />);
+
+    const renderRoute = mockRenderRoute.OrderCreate;
+    if (!renderRoute) throw new Error('rute buat order tidak terdaftar');
+
+    const navigasi = navigasiBuatOrder();
+    render(renderRoute({ navigation: navigasi }));
+
+    const props = mockBuatOrder.props;
+    if (props === null) throw new Error('layar buat order tidak dirender');
+
+    props.onCreateSuccess('order-customer-7');
+
+    expect(navigasi.replace).toHaveBeenCalledWith('OrderTracking', {
+      orderId: 'order-customer-7',
+    });
   });
 });

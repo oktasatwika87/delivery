@@ -104,6 +104,34 @@ function LayarBeranda({
   );
 }
 
+/**
+ * Layar buat order.
+ *
+ * Layar ini memakai tema terang, jadi isinya perlu dibungkus sendiri.
+ * Kerangka layar mendapat jendela awal dari sini, sejak layar dibuka.
+ */
+function LayarBuatOrder({
+  navigation,
+}: {
+  navigation: NativeStackScreenProps<
+    CustomerStackParamList,
+    'OrderCreate'
+  >['navigation'];
+}): React.JSX.Element {
+  return (
+    <ThemeProvider name={TEMA_CUSTOMER}>
+      <InitialWindowProvider>
+        <OrderCreateScreen
+          onBack={() => navigation.goBack()}
+          onCreateSuccess={(orderId) =>
+            navigation.replace('OrderTracking', { orderId })
+          }
+        />
+      </InitialWindowProvider>
+    </ThemeProvider>
+  );
+}
+
 interface CustomerStackProps {
   onLogout: () => void;
 }
@@ -124,16 +152,7 @@ export function CustomerStack({ onLogout }: CustomerStackProps): React.JSX.Eleme
         )}
       </Stack.Screen>
       <Stack.Screen name="OrderCreate">
-        {({ navigation }) => (
-          <InitialWindowProvider>
-            <OrderCreateScreen
-              onBack={() => navigation.goBack()}
-              onCreateSuccess={(orderId) =>
-                navigation.replace('OrderTracking', { orderId })
-              }
-            />
-          </InitialWindowProvider>
-        )}
+        {({ navigation }) => <LayarBuatOrder navigation={navigation} />}
       </Stack.Screen>
       <Stack.Screen name="OrderTracking" component={LayarStatusOrder} />
       <Stack.Screen name="Chat" component={ChatDenganJendela} />

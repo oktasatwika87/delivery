@@ -1,651 +1,696 @@
 /**
- * Tests untuk OrderCreateScreen.
+ * Tes layar buat order.
  *
- * Screen ini online-only (tidak ada WatermelonDB), jadi mocking lebih simple.
- * Cakupan:
- * 1. Render tanpa crash
- * 2. Submit dengan field kosong jadi validasi block
- * 3. Submit dengan field lengkap jadi createOrder dipanggil dengan payload benar
- * 4. Submit sukses jadi Alert konfirmasi dengan tombol 'Lihat Status' + onCreateSuccess
- * 5. Submit sukses tanpa onCreateSuccess jadi fallback ke tombol 'Kembali ke Home' (legacy)
- * 6. Submit gagal jadi tampil pesan error, form tidak ke-reset
- * 7. Submit butuh posisi GPS (titik antar) sebelum createOrder
+ * Yang diuji: isi form dan aturan kolomnya, total yang selalu tampil,
+ * pengiriman order ke server, penanganan galat, dan keadaan tombol kirim
+ * waktu jaringan tidak ada.
  */
 
 import React from 'react';
-import { Alert } from 'react-native';
-import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
+import { Alert, StyleSheet } from 'react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  waitFor,
+  type RenderResult,
+} from '@testing-library/react-native';
+import type { CreateOrderInput, Order } from '@delivery/shared';
 
-import { OrderCreateScreen } from './OrderCreateScreen';
+import { OrderCreateScreen, type OrderCreateScreenProps } from './OrderCreateScreen';
+import { themes } from '../theme/tokens';
+import type { NetworkStatus } from '../map/networkMonitor';
 
-// Mock react-native untuk Alert
-jest.mock('react-native', () => {
-  const actual = jest.requireActual('react-native');
+/** Panggilan createOrder yang tercatat. */
+const mockCreateOrder = jest.fn<Promise<Order>, [CreateOrderInput]>();
+/** Getaran kotak kolom yang tercatat. */
+const mockHapticError = jest.fn();
+/** Status jaringan yang dipakai layar. */
+const mockStatusJaringan: { nilai: NetworkStatus } = { nilai: 'online' };
+
+/** Posisi mentah dari layanan lokasi. */
+interface PosisiMentah {
+  coords: { latitude: number; longitude: number };
+  timestamp: number;
+}
+
+/** Pendengar posisi yang dipakai layanan lokasi. */
+type PendengarPosisi = (posisi: PosisiMentah) => void;
+
+type IzinLokasi = 'granted' | 'denied' | 'blocked' | 'never_asked';
+
+const mockRequestPermission = jest.fn<Promise<IzinLokasi>, []>();
+const mockGetLastKnown = jest.fn<Promise<PosisiMentah | null>, []>();
+const mockSubscribe = jest.fn<Promise<() => void>, [PendengarPosisi]>();
+const mockLepas = jest.fn<void, []>();
+
+// Berapa kali kotak kolom bergetar karena pengiriman gagal.
+var mockJumlahGetar = 0;
+
+// Nama callable dari locationService dipakai hook titik antar.
+jest.mock('../map/location', () => ({
+  locationService: {
+    requestPermission: () => mockRequestPermission(),
+    getLastKnown: () => mockGetLastKnown(),
+    subscribe: (pendengar: PendengarPosisi) => mockSubscribe(pendengar),
+    hasPermission: () => true,
+    setMinDisplacement: () => {},
+  },
+}));
+
+jest.mock('../map/useNetworkStatus', () => ({
+  useNetworkStatus: () => mockStatusJaringan.nilai,
+}));
+
+jest.mock('../haptics', () => ({
+  hapticError: () => mockHapticError(),
+}));
+
+jest.mock('../sync/client', () => {
+  const actual = jest.requireActual<typeof import('../sync/client')>(
+    '../sync/client',
+  );
   return {
     ...actual,
-    Alert: { ...actual.Alert, alert: jest.fn() },
+    createOrder: (isi: CreateOrderInput) => mockCreateOrder(isi),
   };
 });
 
-// Mock createOrder
-jest.mock('../sync/client', () => ({
-  createOrder: jest.fn(),
-}));
-
-// Mock locationService. Bawaannya izin diberikan dan posisi terakhir ada
-// (lat -8.65, lng 115.2167, Denpasar), jadi tes submit yang lama tetap
-// berjalan. Tes lain mengganti nilainya sendiri.
-const mockRequestPermission = jest.fn().mockResolvedValue('granted');
-const mockGetLastKnown = jest.fn().mockResolvedValue({
-  coords: { latitude: -8.65, longitude: 115.2167 },
-  timestamp: 1000,
+// Getaran kotak kolom dihitung sendiri, supaya tes bisa menghitung berapa
+// kolom yang bergetar waktu pengiriman gagal.
+jest.mock('../components/motion/useFieldShake', () => {
+  const ReactMod = require('react');
+  return {
+    useFieldShake: () => {
+      const shake = ReactMod.useCallback(() => {
+        mockJumlahGetar += 1;
+      }, []);
+      return { style: { transform: [{ translateX: 0 }] }, shake };
+    },
+  };
 });
-const mockUnsubscribe = jest.fn();
-const mockSubscribe = jest.fn().mockResolvedValue(mockUnsubscribe);
 
-jest.mock('../map/location', () => ({
-  locationService: {
-    requestPermission: (...args: unknown[]) => mockRequestPermission(...args),
-    getLastKnown: (...args: unknown[]) => mockGetLastKnown(...args),
-    subscribe: (...args: unknown[]) => mockSubscribe(...args),
-    hasPermission: jest.fn(() => true),
-    setMinDisplacement: jest.fn(),
+/** Jawaban server yang dipakai saat order berhasil. */
+const ORDER: Order = {
+  id: 'order-123',
+  customerId: 'user-1',
+  status: 'PENDING',
+  items: [],
+  deliveryAddress: {
+    recipientName: 'Budi Santoso',
+    phone: '081234567890',
+    street: 'Jl. Merdeka No. 1',
+    city: 'Jakarta',
+    postalCode: '10110',
   },
-}));
+  totalCents: 50000,
+  currency: 'IDR',
+  createdAt: '2026-08-30T00:00:00Z',
+  updatedAt: '2026-08-30T00:00:00Z',
+  version: 1,
+};
+
+/** Penuntas order yang sedang dikirim. */
+const penuntas: Array<(order: Order) => void> = [];
+
+interface HasilRender {
+  pohon: RenderResult;
+  onBack: jest.Mock<void, []>;
+  onSukses: jest.Mock<void, [string]>;
+}
+
+/** Render layar buat order dengan props bawaan. */
+function renderLayar(props: Partial<OrderCreateScreenProps> = {}): HasilRender {
+  const onBack = jest.fn<void, []>();
+  const onSukses = jest.fn<void, [string]>();
+  const pohon = render(
+    <OrderCreateScreen onBack={onBack} onCreateSuccess={onSukses} {...props} />,
+  );
+  return { pohon, onBack, onSukses };
+}
+
+/** Isi semua kolom dengan isi yang benar. */
+function isiForm(pohon: RenderResult): void {
+  fireEvent.changeText(pohon.getByTestId('order-nama'), 'Budi Santoso');
+  fireEvent.changeText(pohon.getByTestId('order-hp'), '081234567890');
+  fireEvent.changeText(pohon.getByTestId('order-alamat'), 'Jl. Merdeka No. 1');
+  fireEvent.changeText(pohon.getByTestId('order-kota'), 'Jakarta');
+  fireEvent.changeText(pohon.getByTestId('order-kode-pos'), '10110');
+  fireEvent.changeText(pohon.getByTestId('order-barang'), 'Nasi Goreng');
+  fireEvent.changeText(pohon.getByTestId('order-jumlah'), '2');
+  fireEvent.changeText(pohon.getByTestId('order-harga'), '25000');
+}
+
+/** Tunggu sampai titik antar punya posisi. */
+async function tungguPosisi(pohon: RenderResult): Promise<void> {
+  await waitFor(() => {
+    expect(pohon.getByText('-8.65000, 115.21670')).toBeTruthy();
+  });
+}
+
+/** Buat createOrder menggantung, supaya layar sedang mengirim. */
+function tahanOrder(): void {
+  mockCreateOrder.mockImplementationOnce(
+    () =>
+      new Promise<Order>((selesai) => {
+        penuntas.push(selesai);
+      }),
+  );
+}
+
+/** Warna tepi kotak sebuah kolom. */
+function warnaTepi(pohon: RenderResult, testID: string): unknown {
+  const kotak = pohon.getByTestId(testID).parent?.parent;
+  const gaya = StyleSheet.flatten(kotak?.props.style);
+  return gaya?.borderColor;
+}
+
+/** Teks tombol kirim. */
+function tekanKirim(pohon: RenderResult): void {
+  fireEvent.press(pohon.getByTestId('order-kirim'));
+}
 
 describe('OrderCreateScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    // clearAllMocks tidak mengembalikan implementasi, jadi nilai bawaan
-    // dipasang ulang supaya perubahan di satu tes tidak terbawa ke tes lain.
+    mockJumlahGetar = 0;
+    penuntas.length = 0;
+    mockStatusJaringan.nilai = 'online';
+    mockCreateOrder.mockReset();
+    mockCreateOrder.mockResolvedValue(ORDER);
+    mockRequestPermission.mockReset();
     mockRequestPermission.mockResolvedValue('granted');
+    mockGetLastKnown.mockReset();
     mockGetLastKnown.mockResolvedValue({
       coords: { latitude: -8.65, longitude: 115.2167 },
       timestamp: 1000,
     });
-    mockSubscribe.mockResolvedValue(mockUnsubscribe);
+    mockSubscribe.mockReset();
+    mockSubscribe.mockResolvedValue(mockLepas);
   });
 
-  it('render tanpa crash', () => {
-    const onBack = jest.fn();
-    const { getByText, getByPlaceholderText } = render(
-      <OrderCreateScreen onBack={onBack} />
-    );
+  it('layar tampil: judul layar, dua judul bagian, dan semua kolom isian', () => {
+    const { pohon } = renderLayar();
 
-    expect(getByText('Buat Order Baru')).toBeTruthy();
-    expect(getByPlaceholderText('Nama Penerima')).toBeTruthy();
-    expect(getByPlaceholderText('Nama Barang')).toBeTruthy();
-    expect(getByText('Buat Order')).toBeTruthy();
-    expect(getByText('Batal')).toBeTruthy();
+    expect(pohon.getByText('Buat order')).toBeTruthy();
+    expect(pohon.getByText('Penerima')).toBeTruthy();
+    expect(pohon.getByText('Barang')).toBeTruthy();
+    expect(pohon.getByTestId('gulir-form')).toBeTruthy();
+    expect(pohon.getByTestId('baris-total')).toBeTruthy();
+    expect(pohon.getByTestId('order-kirim')).toBeTruthy();
+    expect(pohon.getByTestId('order-nama')).toBeTruthy();
+    expect(pohon.getByTestId('order-hp')).toBeTruthy();
+    expect(pohon.getByTestId('order-alamat')).toBeTruthy();
+    expect(pohon.getByTestId('order-kota')).toBeTruthy();
+    expect(pohon.getByTestId('order-kode-pos')).toBeTruthy();
+    expect(pohon.getByTestId('order-barang')).toBeTruthy();
+    expect(pohon.getByTestId('order-jumlah')).toBeTruthy();
+    expect(pohon.getByTestId('order-harga')).toBeTruthy();
+    expect(pohon.getByTestId('order-catatan')).toBeTruthy();
   });
 
-  it('submit dengan field kosong jadi validasi block, createOrder tidak dipanggil', async () => {
-    const onBack = jest.fn();
-    const { getByText } = render(<OrderCreateScreen onBack={onBack} />);
+  it('kirim kosong: galat kolom tampil dan order tidak dibuat', async () => {
+    const { pohon } = renderLayar();
 
-    fireEvent.press(getByText('Buat Order'));
+    tekanKirim(pohon);
 
-    // Validasi errors harus muncul
     await waitFor(() => {
-      expect(getByText('Nama penerima wajib diisi')).toBeTruthy();
+      expect(pohon.getByText('Nama penerima wajib diisi')).toBeTruthy();
     });
-
-    // createOrder tidak boleh dipanggil
-    const { createOrder } = require('../sync/client');
-    expect(createOrder).not.toHaveBeenCalled();
+    expect(pohon.getByText('Nomor HP wajib diisi')).toBeTruthy();
+    expect(pohon.getByText('Alamat wajib diisi')).toBeTruthy();
+    expect(pohon.getByText('Kota wajib diisi')).toBeTruthy();
+    expect(pohon.getByText('Kode pos wajib diisi')).toBeTruthy();
+    expect(pohon.getByText('Nama barang wajib diisi')).toBeTruthy();
+    expect(pohon.getByText('Harga satuan harus lebih dari 0')).toBeTruthy();
+    expect(mockCreateOrder).not.toHaveBeenCalled();
   });
 
-  it('qty = 0 jadi validasi block dengan pesan "Jumlah harus lebih dari 0"', async () => {
-    const onBack = jest.fn();
-    const { getByText, getByPlaceholderText } = render(<OrderCreateScreen onBack={onBack} />);
+  it('jumlah 0: galat jumlah tampil dan order tidak dibuat', async () => {
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
 
-    // Isi form dengan qty = 0
-    fireEvent.changeText(getByPlaceholderText('Nama Penerima'), 'Budi');
-    fireEvent.changeText(getByPlaceholderText('No. Telepon'), '081234567890');
-    fireEvent.changeText(getByPlaceholderText('Alamat / Jalan'), 'Jl. Test');
-    fireEvent.changeText(getByPlaceholderText('Kota'), 'Jakarta');
-    fireEvent.changeText(getByPlaceholderText('Kode Pos'), '10110');
-    fireEvent.changeText(getByPlaceholderText('Nama Barang'), 'Item');
-    fireEvent.changeText(getByPlaceholderText('Jumlah'), '0');
-    fireEvent.changeText(getByPlaceholderText('Harga (IDR)'), '10000');
-
-    fireEvent.press(getByText('Buat Order'));
+    isiForm(pohon);
+    fireEvent.changeText(pohon.getByTestId('order-jumlah'), '0');
+    tekanKirim(pohon);
 
     await waitFor(() => {
-      expect(getByText('Jumlah harus lebih dari 0')).toBeTruthy();
+      expect(pohon.getByText('Jumlah harus lebih dari 0')).toBeTruthy();
     });
-
-    const { createOrder } = require('../sync/client');
-    expect(createOrder).not.toHaveBeenCalled();
+    expect(mockCreateOrder).not.toHaveBeenCalled();
   });
 
-  it('qty negatif jadi validasi block dengan pesan "Jumlah harus lebih dari 0"', async () => {
-    const onBack = jest.fn();
-    const { getByText, getByPlaceholderText } = render(<OrderCreateScreen onBack={onBack} />);
+  it('harga 0: galat harga tampil dan order tidak dibuat', async () => {
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
 
-    // Isi form dengan qty negatif
-    fireEvent.changeText(getByPlaceholderText('Nama Penerima'), 'Budi');
-    fireEvent.changeText(getByPlaceholderText('No. Telepon'), '081234567890');
-    fireEvent.changeText(getByPlaceholderText('Alamat / Jalan'), 'Jl. Test');
-    fireEvent.changeText(getByPlaceholderText('Kota'), 'Jakarta');
-    fireEvent.changeText(getByPlaceholderText('Kode Pos'), '10110');
-    fireEvent.changeText(getByPlaceholderText('Nama Barang'), 'Item');
-    fireEvent.changeText(getByPlaceholderText('Jumlah'), '-5');
-    fireEvent.changeText(getByPlaceholderText('Harga (IDR)'), '10000');
-
-    fireEvent.press(getByText('Buat Order'));
+    isiForm(pohon);
+    fireEvent.changeText(pohon.getByTestId('order-harga'), '0');
+    tekanKirim(pohon);
 
     await waitFor(() => {
-      expect(getByText('Jumlah harus lebih dari 0')).toBeTruthy();
+      expect(pohon.getByText('Harga satuan harus lebih dari 0')).toBeTruthy();
     });
-
-    const { createOrder } = require('../sync/client');
-    expect(createOrder).not.toHaveBeenCalled();
+    expect(mockCreateOrder).not.toHaveBeenCalled();
   });
 
-  it('harga = 0 jadi validasi block dengan pesan "Harga satuan harus lebih dari 0"', async () => {
-    const onBack = jest.fn();
-    const { getByText, getByPlaceholderText } = render(<OrderCreateScreen onBack={onBack} />);
+  it('jumlah negatif diubah jadi lima dan terkirim sebagai lima', async () => {
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
 
-    // Isi form dengan harga = 0
-    fireEvent.changeText(getByPlaceholderText('Nama Penerima'), 'Budi');
-    fireEvent.changeText(getByPlaceholderText('No. Telepon'), '081234567890');
-    fireEvent.changeText(getByPlaceholderText('Alamat / Jalan'), 'Jl. Test');
-    fireEvent.changeText(getByPlaceholderText('Kota'), 'Jakarta');
-    fireEvent.changeText(getByPlaceholderText('Kode Pos'), '10110');
-    fireEvent.changeText(getByPlaceholderText('Nama Barang'), 'Item');
-    fireEvent.changeText(getByPlaceholderText('Jumlah'), '2');
-    fireEvent.changeText(getByPlaceholderText('Harga (IDR)'), '0');
+    isiForm(pohon);
+    fireEvent.changeText(pohon.getByTestId('order-jumlah'), '-5');
 
-    fireEvent.press(getByText('Buat Order'));
+    expect(pohon.getByTestId('order-jumlah').props.value).toBe('5');
+
+    tekanKirim(pohon);
 
     await waitFor(() => {
-      expect(getByText('Harga satuan harus lebih dari 0')).toBeTruthy();
+      expect(mockCreateOrder).toHaveBeenCalledTimes(1);
     });
-
-    const { createOrder } = require('../sync/client');
-    expect(createOrder).not.toHaveBeenCalled();
+    expect(mockCreateOrder.mock.calls[0][0].items[0].quantity).toBe(5);
   });
 
-  it('submit dengan field lengkap jadi createOrder dipanggil dengan payload benar', async () => {
-    const { createOrder } = require('../sync/client');
-    createOrder.mockResolvedValueOnce({
-      id: 'order-123',
-      status: 'PENDING',
-      customerId: 'user-1',
-      items: [],
-      deliveryAddress: {},
-      totalCents: 25000,
-      currency: 'IDR',
-      version: 1,
-      createdAt: '2026-08-30T00:00:00Z',
-      updatedAt: '2026-08-30T00:00:00Z',
-    });
+  it('isi lengkap: order dibuat dengan isi, jumlah, harga, dan koordinat yang benar', async () => {
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
 
-    const onBack = jest.fn();
-    const { getByPlaceholderText, getByText } = render(
-      <OrderCreateScreen onBack={onBack} />
-    );
+    isiForm(pohon);
+    tekanKirim(pohon);
 
-    // Tunggu sampai posisi tampil (bawaan mock).
     await waitFor(() => {
-      expect(getByText(/Titik antar: lokasi Anda saat ini/)).toBeTruthy();
+      expect(mockCreateOrder).toHaveBeenCalledTimes(1);
     });
 
-    // Isi form
-    fireEvent.changeText(getByPlaceholderText('Nama Penerima'), 'Budi Santoso');
-    fireEvent.changeText(getByPlaceholderText('No. Telepon'), '081234567890');
-    fireEvent.changeText(getByPlaceholderText('Alamat / Jalan'), 'Jl. Merdeka No. 1');
-    fireEvent.changeText(getByPlaceholderText('Kota'), 'Jakarta');
-    fireEvent.changeText(getByPlaceholderText('Kode Pos'), '10110');
-    fireEvent.changeText(getByPlaceholderText('Nama Barang'), 'Nasi Goreng');
-    fireEvent.changeText(getByPlaceholderText('Jumlah'), '2');
-    fireEvent.changeText(getByPlaceholderText('Harga (IDR)'), '25000');
-
-    // Submit
-    fireEvent.press(getByText('Buat Order'));
-
-    // Verify createOrder dipanggil dengan arg yang benar
-    await waitFor(() => {
-      expect(createOrder).toHaveBeenCalledTimes(1);
-    });
-
-    const callArg = createOrder.mock.calls[0][0];
-    expect(callArg.items).toHaveLength(1);
-    expect(callArg.items[0].name).toBe('Nasi Goreng');
-    expect(callArg.items[0].quantity).toBe(2);
-    expect(callArg.items[0].unitPriceCents).toBe(25000);
-    expect(callArg.deliveryAddress.recipientName).toBe('Budi Santoso');
-    expect(callArg.deliveryAddress.phone).toBe('081234567890');
-    expect(callArg.deliveryAddress.street).toBe('Jl. Merdeka No. 1');
-    expect(callArg.deliveryAddress.city).toBe('Jakarta');
-    expect(callArg.deliveryAddress.postalCode).toBe('10110');
+    const isi = mockCreateOrder.mock.calls[0][0];
+    expect(isi.items).toHaveLength(1);
+    expect(isi.items[0].name).toBe('Nasi Goreng');
+    expect(isi.items[0].quantity).toBe(2);
+    expect(isi.items[0].unitPriceCents).toBe(25000);
+    expect(isi.deliveryAddress.recipientName).toBe('Budi Santoso');
+    expect(isi.deliveryAddress.phone).toBe('081234567890');
+    expect(isi.deliveryAddress.street).toBe('Jl. Merdeka No. 1');
+    expect(isi.deliveryAddress.city).toBe('Jakarta');
+    expect(isi.deliveryAddress.postalCode).toBe('10110');
     // Koordinat ikut dikirim dengan urutan [lng, lat].
-    expect(callArg.deliveryAddress.coordinates).toEqual([115.2167, -8.65]);
+    expect(isi.deliveryAddress.coordinates).toEqual([115.2167, -8.65]);
   });
 
-  it('submit sukses dengan onCreateSuccess jadi Alert tombol "Lihat Status", callback dipanggil dengan order.id', async () => {
-    const orderId = '12345678-0000-0000-0000-000000000000';
-    const { createOrder } = require('../sync/client');
-    createOrder.mockResolvedValueOnce({
-      id: orderId,
-      status: 'PENDING',
-      customerId: 'user-1',
-      items: [],
-      deliveryAddress: {},
-      totalCents: 10000,
-      currency: 'IDR',
-      version: 1,
-      createdAt: '2026-08-30T00:00:00Z',
-      updatedAt: '2026-08-30T00:00:00Z',
-    });
+  it('harga tampil bertitik tapi terkirim tanpa titik', async () => {
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
 
-    const onBack = jest.fn();
-    const onCreateSuccess = jest.fn();
-    const { getByPlaceholderText, getByText } = render(
-      <OrderCreateScreen onBack={onBack} onCreateSuccess={onCreateSuccess} />
-    );
+    isiForm(pohon);
 
-    // Tunggu sampai lokasi tersedia
-    await waitFor(() => {
-      expect(getByText(/Titik antar: lokasi Anda saat ini/)).toBeTruthy();
-    });
+    expect(pohon.getByTestId('order-harga').props.value).toBe('25.000');
 
-    // Isi minimal form
-    fireEvent.changeText(getByPlaceholderText('Nama Penerima'), 'Budi');
-    fireEvent.changeText(getByPlaceholderText('No. Telepon'), '081234567890');
-    fireEvent.changeText(getByPlaceholderText('Alamat / Jalan'), 'Jl. Test');
-    fireEvent.changeText(getByPlaceholderText('Kota'), 'Jakarta');
-    fireEvent.changeText(getByPlaceholderText('Kode Pos'), '10110');
-    fireEvent.changeText(getByPlaceholderText('Nama Barang'), 'Item');
-    fireEvent.changeText(getByPlaceholderText('Harga (IDR)'), '10000');
-
-    fireEvent.press(getByText('Buat Order'));
+    tekanKirim(pohon);
 
     await waitFor(() => {
-      expect(Alert.alert).toHaveBeenCalledWith(
-        'Order Berhasil',
-        expect.stringContaining('Order berhasil dibuat'),
-        expect.arrayContaining([
-          expect.objectContaining({ text: 'Lihat Status' }),
-        ])
-      );
+      expect(mockCreateOrder).toHaveBeenCalledTimes(1);
     });
-
-    // Verify onCreateSuccess dipanggil dengan order.id
-    const alertCall = (Alert.alert as jest.Mock).mock.calls[0];
-    const buttons = alertCall[2] as Array<{ text: string; onPress: () => void }>;
-    const lihatStatusBtn = buttons.find((b) => b.text === 'Lihat Status');
-    expect(lihatStatusBtn).toBeDefined();
-
-    // Trigger the button press
-    lihatStatusBtn!.onPress();
-    expect(onCreateSuccess).toHaveBeenCalledWith(orderId);
-    expect(onBack).not.toHaveBeenCalled();
+    expect(mockCreateOrder.mock.calls[0][0].items[0].unitPriceCents).toBe(25000);
   });
 
-  it('submit sukses tanpa onCreateSuccess, fallback ke tombol "Kembali ke Home"', async () => {
-    const { createOrder } = require('../sync/client');
-    createOrder.mockResolvedValueOnce({
-      id: '12345678-0000-0000-0000-000000000000',
-      status: 'PENDING',
-      customerId: 'user-1',
-      items: [],
-      deliveryAddress: {},
-      totalCents: 10000,
-      currency: 'IDR',
-      version: 1,
-      createdAt: '2026-08-30T00:00:00Z',
-      updatedAt: '2026-08-30T00:00:00Z',
-    });
+  it('sukses: dialog Lihat Status ada dan memanggil onCreateSuccess dengan id order', async () => {
+    const { pohon, onSukses } = renderLayar();
+    await tungguPosisi(pohon);
 
-    const onBack = jest.fn();
-    const { getByPlaceholderText, getByText } = render(
-      <OrderCreateScreen onBack={onBack} />
-    );
+    isiForm(pohon);
+    tekanKirim(pohon);
 
     await waitFor(() => {
-      expect(getByText(/Titik antar: lokasi Anda saat ini/)).toBeTruthy();
+      expect(jest.mocked(Alert.alert)).toHaveBeenCalledTimes(1);
     });
 
-    fireEvent.changeText(getByPlaceholderText('Nama Penerima'), 'Budi');
-    fireEvent.changeText(getByPlaceholderText('No. Telepon'), '081234567890');
-    fireEvent.changeText(getByPlaceholderText('Alamat / Jalan'), 'Jl. Test');
-    fireEvent.changeText(getByPlaceholderText('Kota'), 'Jakarta');
-    fireEvent.changeText(getByPlaceholderText('Kode Pos'), '10110');
-    fireEvent.changeText(getByPlaceholderText('Nama Barang'), 'Item');
-    fireEvent.changeText(getByPlaceholderText('Harga (IDR)'), '10000');
+    const tombol = jest.mocked(Alert.alert).mock.calls[0][2];
+    expect(tombol?.[0]?.text).toBe('Lihat Status');
 
-    fireEvent.press(getByText('Buat Order'));
+    tombol?.[0]?.onPress?.();
 
-    await waitFor(() => {
-      expect(Alert.alert).toHaveBeenCalledWith(
-        'Order Berhasil',
-        expect.stringContaining('Order berhasil dibuat'),
-        expect.arrayContaining([
-          expect.objectContaining({ text: 'Kembali ke Home' }),
-        ])
-      );
-    });
+    expect(onSukses).toHaveBeenCalledWith('order-123');
   });
 
-  it('submit gagal jadi tampil pesan error, form tidak ke-reset', async () => {
-    const { createOrder } = require('../sync/client');
-    createOrder.mockRejectedValueOnce(new Error('Gagal membuat order: 500 - Server error'));
+  it('sukses tanpa onCreateSuccess: dialog Kembali ke Home', async () => {
+    const pohon = render(<OrderCreateScreen onBack={jest.fn()} />);
+    await tungguPosisi(pohon);
 
-    const onBack = jest.fn();
-    const { getByPlaceholderText, getByText } = render(
-      <OrderCreateScreen onBack={onBack} />
-    );
+    isiForm(pohon);
+    tekanKirim(pohon);
 
     await waitFor(() => {
-      expect(getByText(/Titik antar: lokasi Anda saat ini/)).toBeTruthy();
+      expect(jest.mocked(Alert.alert)).toHaveBeenCalledTimes(1);
     });
 
-    // Isi form
-    fireEvent.changeText(getByPlaceholderText('Nama Penerima'), 'Budi');
-    fireEvent.changeText(getByPlaceholderText('No. Telepon'), '081234567890');
-    fireEvent.changeText(getByPlaceholderText('Alamat / Jalan'), 'Jl. Test');
-    fireEvent.changeText(getByPlaceholderText('Kota'), 'Jakarta');
-    fireEvent.changeText(getByPlaceholderText('Kode Pos'), '10110');
-    fireEvent.changeText(getByPlaceholderText('Nama Barang'), 'Item');
-    fireEvent.changeText(getByPlaceholderText('Harga (IDR)'), '10000');
-
-    // Submit
-    fireEvent.press(getByText('Buat Order'));
-
-    // Error harus muncul
-    await waitFor(() => {
-      expect(getByText('Gagal membuat order: 500 - Server error')).toBeTruthy();
-    });
-
-    // Form tidak ke-reset (nama masih ada)
-    expect(getByPlaceholderText('Nama Penerima').props.value).toBe('Budi');
+    const tombol = jest.mocked(Alert.alert).mock.calls[0][2];
+    expect(tombol?.[0]?.text).toBe('Kembali ke Home');
   });
 
-  it('double-tap race condition jadi order hanya di-create sekali', async () => {
-    const { createOrder } = require('../sync/client');
-    // Simulasi response lambat
-    let resolveOrder: (value: unknown) => void;
-    createOrder.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveOrder = resolve;
-        })
-    );
+  it('kirim gagal: banner tampil dan isian tetap', async () => {
+    mockCreateOrder.mockRejectedValueOnce(new Error('jaringan putus'));
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
 
-    const onBack = jest.fn();
-    const { getByPlaceholderText, getByText } = render(
-      <OrderCreateScreen onBack={onBack} />
-    );
+    isiForm(pohon);
+    tekanKirim(pohon);
 
     await waitFor(() => {
-      expect(getByText(/Titik antar: lokasi Anda saat ini/)).toBeTruthy();
+      expect(pohon.getByText('Gagal terhubung ke server')).toBeTruthy();
     });
-
-    // Isi form
-    fireEvent.changeText(getByPlaceholderText('Nama Penerima'), 'Budi');
-    fireEvent.changeText(getByPlaceholderText('No. Telepon'), '081234567890');
-    fireEvent.changeText(getByPlaceholderText('Alamat / Jalan'), 'Jl. Test');
-    fireEvent.changeText(getByPlaceholderText('Kota'), 'Jakarta');
-    fireEvent.changeText(getByPlaceholderText('Kode Pos'), '10110');
-    fireEvent.changeText(getByPlaceholderText('Nama Barang'), 'Item');
-    fireEvent.changeText(getByPlaceholderText('Jumlah'), '2');
-    fireEvent.changeText(getByPlaceholderText('Harga (IDR)'), '10000');
-
-    // Get the submit button BEFORE tapping (button text changes to "Mengirim..." after first tap)
-    const submitButton = getByText('Buat Order');
-
-    // Double-tap: 2x press dalam waktu singkat
-    fireEvent.press(submitButton);
-    fireEvent.press(submitButton);
-
-    // createOrder harus dipanggil HANYA 1 kali despite double-tap
-    // Karena state loading = true setelah tap pertama, tap kedua diabaikan
-    expect(createOrder).toHaveBeenCalledTimes(1);
-
-    // Resolve the order to clean up
-    resolveOrder!({
-      id: 'order-123',
-      status: 'PENDING',
-      customerId: 'user-1',
-      items: [],
-      deliveryAddress: {},
-      totalCents: 20000,
-      currency: 'IDR',
-      version: 1,
-      createdAt: '2026-08-30T00:00:00Z',
-      updatedAt: '2026-08-30T00:00:00Z',
-    });
+    expect(pohon.getByTestId('order-nama').props.value).toBe('Budi Santoso');
   });
 
-  // Titik antar dari GPS customer.
+  it('sesi berakhir: banner minta masuk lagi', async () => {
+    const { UnauthorizedError } = jest.requireActual<
+      typeof import('../sync/client')
+    >('../sync/client');
+    mockCreateOrder.mockRejectedValueOnce(new UnauthorizedError());
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
 
-  it('posisi lat -8.65, lng 115.2167 dikirim sebagai coordinates [115.2167, -8.65]', async () => {
-    // Bawaan mock sudah memberi lat -8.65, lng 115.2167.
-    const { createOrder } = require('../sync/client');
-    createOrder.mockResolvedValueOnce({
-      id: 'order-123',
-      status: 'PENDING',
-      customerId: 'user-1',
-      items: [],
-      deliveryAddress: {},
-      totalCents: 25000,
-      currency: 'IDR',
-      version: 1,
-      createdAt: '2026-08-30T00:00:00Z',
-      updatedAt: '2026-08-30T00:00:00Z',
-    });
-
-    const onBack = jest.fn();
-    const { getByPlaceholderText, getByText } = render(
-      <OrderCreateScreen onBack={onBack} />
-    );
-
-    // Tunggu sampai posisi tampil di UI
-    await waitFor(() => {
-      expect(getByText(/Titik antar: lokasi Anda saat ini/)).toBeTruthy();
-    });
-
-    fireEvent.changeText(getByPlaceholderText('Nama Penerima'), 'Budi');
-    fireEvent.changeText(getByPlaceholderText('No. Telepon'), '081234567890');
-    fireEvent.changeText(getByPlaceholderText('Alamat / Jalan'), 'Jl. Test');
-    fireEvent.changeText(getByPlaceholderText('Kota'), 'Jakarta');
-    fireEvent.changeText(getByPlaceholderText('Kode Pos'), '10110');
-    fireEvent.changeText(getByPlaceholderText('Nama Barang'), 'Item');
-    fireEvent.changeText(getByPlaceholderText('Harga (IDR)'), '10000');
-
-    fireEvent.press(getByText('Buat Order'));
+    isiForm(pohon);
+    tekanKirim(pohon);
 
     await waitFor(() => {
-      expect(createOrder).toHaveBeenCalledTimes(1);
+      expect(pohon.getByText('Sesi berakhir')).toBeTruthy();
     });
-
-    const callArg = createOrder.mock.calls[0][0];
-    // Urutan [lng, lat]: lat -8.65, lng 115.2167.
-    expect(callArg.deliveryAddress.coordinates).toEqual([115.2167, -8.65]);
+    expect(pohon.getByText('Silakan masuk lagi.')).toBeTruthy();
   });
 
-  it('izin ditolak: submit tidak memanggil createOrder dan menampilkan "Titik antar belum didapat."', async () => {
-    mockRequestPermission.mockResolvedValue('denied');
-    const { createOrder } = require('../sync/client');
-    const onBack = jest.fn();
-    const { getByPlaceholderText, getByText } = render(
-      <OrderCreateScreen onBack={onBack} />
+  it('order ditolak server: banner minta periksa isian', async () => {
+    const { ApiError } = jest.requireActual<typeof import('../sync/client')>(
+      '../sync/client',
     );
+    mockCreateOrder.mockRejectedValueOnce(new ApiError('ditolak', 400));
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
 
-    // Pesan izin ditolak tampil
+    isiForm(pohon);
+    tekanKirim(pohon);
+
     await waitFor(() => {
-      expect(
-        getByText(/Izin lokasi ditolak\. Titik antar dibutuhkan/)
-      ).toBeTruthy();
+      expect(pohon.getByText('Order ditolak server')).toBeTruthy();
     });
-
-    // Isi form lengkap
-    fireEvent.changeText(getByPlaceholderText('Nama Penerima'), 'Budi');
-    fireEvent.changeText(getByPlaceholderText('No. Telepon'), '081234567890');
-    fireEvent.changeText(getByPlaceholderText('Alamat / Jalan'), 'Jl. Test');
-    fireEvent.changeText(getByPlaceholderText('Kota'), 'Jakarta');
-    fireEvent.changeText(getByPlaceholderText('Kode Pos'), '10110');
-    fireEvent.changeText(getByPlaceholderText('Nama Barang'), 'Item');
-    fireEvent.changeText(getByPlaceholderText('Harga (IDR)'), '10000');
-
-    fireEvent.press(getByText('Buat Order'));
-
-    // Pesan validasi titik antar harus muncul
-    await waitFor(() => {
-      expect(getByText('Titik antar belum didapat.')).toBeTruthy();
-    });
-
-    expect(createOrder).not.toHaveBeenCalled();
+    expect(pohon.getByText('Periksa isinya, lalu coba lagi.')).toBeTruthy();
   });
 
-  it('tanpa posisi terakhir, teks berganti dari "Mencari lokasi Anda..." ke "Titik antar: ..." saat listener mengirim posisi', async () => {
-    mockGetLastKnown.mockResolvedValue(null);
-    // Simpan listener supaya tes bisa mengirim posisi sendiri.
-    let capturedListener: ((loc: unknown) => void) | null = null;
-    mockSubscribe.mockImplementation((listener: (loc: unknown) => void) => {
-      capturedListener = listener;
-      return Promise.resolve(mockUnsubscribe);
-    });
+  it('server bermasalah: banner minta coba lagi sebentar lagi', async () => {
+    const { ApiError } = jest.requireActual<typeof import('../sync/client')>(
+      '../sync/client',
+    );
+    mockCreateOrder.mockRejectedValueOnce(new ApiError('rusak', 500));
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
 
-    const onBack = jest.fn();
-    const { getByText } = render(<OrderCreateScreen onBack={onBack} />);
+    isiForm(pohon);
+    tekanKirim(pohon);
 
-    // Awalnya tampil "Mencari lokasi Anda..."
     await waitFor(() => {
-      expect(getByText(/Mencari lokasi Anda\.\.\./)).toBeTruthy();
+      expect(pohon.getByText('Gagal membuat order')).toBeTruthy();
+    });
+    expect(
+      pohon.getByText('Server sedang bermasalah. Coba lagi sebentar lagi.'),
+    ).toBeTruthy();
+  });
+
+  it('banner hilang waktu isian diubah', async () => {
+    mockCreateOrder.mockRejectedValueOnce(new Error('jaringan putus'));
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
+
+    isiForm(pohon);
+    tekanKirim(pohon);
+
+    await waitFor(() => {
+      expect(pohon.getByText('Gagal terhubung ke server')).toBeTruthy();
     });
 
-    expect(capturedListener).not.toBeNull();
+    fireEvent.changeText(pohon.getByTestId('order-nama'), 'Budi');
 
-    // Kirim posisi lewat listener; teks harus berganti.
+    expect(pohon.queryByText('Gagal terhubung ke server')).toBeNull();
+  });
+
+  it('ketuk dua kali hanya membuat satu order', async () => {
+    tahanOrder();
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
+
+    isiForm(pohon);
+    tekanKirim(pohon);
+    tekanKirim(pohon);
+
+    await waitFor(() => {
+      expect(mockCreateOrder).toHaveBeenCalledTimes(1);
+    });
+
     await act(async () => {
-      capturedListener!({
+      penuntas[0]?.(ORDER);
+    });
+  });
+
+  it('izin ditolak: kirim menampilkan galat titik antar dan order tidak dibuat', async () => {
+    mockRequestPermission.mockResolvedValue('denied');
+    const { pohon } = renderLayar();
+
+    await waitFor(() => {
+      expect(pohon.getByText('Izin lokasi ditolak')).toBeTruthy();
+    });
+
+    isiForm(pohon);
+    tekanKirim(pohon);
+
+    await waitFor(() => {
+      expect(pohon.getByText('Titik antar belum didapat.')).toBeTruthy();
+    });
+    expect(mockCreateOrder).not.toHaveBeenCalled();
+  });
+
+  it('posisi dari langganan dipakai untuk koordinat', async () => {
+    mockGetLastKnown.mockResolvedValue(null);
+    let pendengar: PendengarPosisi | null = null;
+    mockSubscribe.mockImplementation((dengar: PendengarPosisi) => {
+      pendengar = dengar;
+      return Promise.resolve(mockLepas);
+    });
+
+    const { pohon } = renderLayar();
+
+    await waitFor(() => {
+      expect(mockSubscribe).toHaveBeenCalled();
+    });
+
+    await act(async () => {
+      pendengar?.({
         coords: { latitude: -8.65, longitude: 115.2167 },
         timestamp: 1000,
       });
     });
 
+    await tungguPosisi(pohon);
+
+    isiForm(pohon);
+    tekanKirim(pohon);
+
     await waitFor(() => {
-      expect(getByText(/Titik antar: lokasi Anda saat ini/)).toBeTruthy();
+      expect(mockCreateOrder).toHaveBeenCalledTimes(1);
     });
+    expect(mockCreateOrder.mock.calls[0][0].deliveryAddress.coordinates).toEqual([
+      115.2167, -8.65,
+    ]);
   });
 
-  it('unmount memanggil unsubscribe', async () => {
-    const onBack = jest.fn();
-    const { unmount } = render(<OrderCreateScreen onBack={onBack} />);
+  it('dibongkar saat mengirim tidak memunculkan apa pun', async () => {
+    tahanOrder();
+    const { pohon, onSukses } = renderLayar();
+    await tungguPosisi(pohon);
 
-    // Tunggu sampai subscribe dipanggil (bawaan mock).
+    isiForm(pohon);
+    tekanKirim(pohon);
+
+    await waitFor(() => {
+      expect(mockCreateOrder).toHaveBeenCalledTimes(1);
+    });
+
+    pohon.unmount();
+
+    await act(async () => {
+      penuntas[0]?.(ORDER);
+    });
+
+    expect(jest.mocked(Alert.alert)).not.toHaveBeenCalled();
+    expect(onSukses).not.toHaveBeenCalled();
+  });
+
+  it('menutup layar melepas langganan posisi', async () => {
+    const { pohon } = renderLayar();
+
     await waitFor(() => {
       expect(mockSubscribe).toHaveBeenCalled();
     });
 
-    // Menutup layar menjalankan cleanup dan melepas listener. Listener
-    // bisa baru terdaftar setelah promise subscribe selesai, jadi tunggu
-    // sampai unsubscribe benar-benar dipanggil.
-    unmount();
+    pohon.unmount();
+
     await waitFor(() => {
-      expect(mockUnsubscribe).toHaveBeenCalled();
+      expect(mockLepas).toHaveBeenCalled();
     });
   });
 
-  it('izin ditolak lalu Coba lagi diizinkan: subscribe dipanggil', async () => {
-    // Percobaan pertama ditolak.
+  it('coba lagi mengulang permintaan izin', async () => {
     mockRequestPermission.mockResolvedValueOnce('denied');
-    // Percobaan kedua (setelah Coba lagi) diizinkan.
     mockRequestPermission.mockResolvedValueOnce('granted');
+    const { pohon } = renderLayar();
 
-    const onBack = jest.fn();
-    const { getByText } = render(<OrderCreateScreen onBack={onBack} />);
-
-    // Tunggu pesan izin ditolak dan tombol Coba lagi muncul.
     await waitFor(() => {
-      expect(
-        getByText(/Izin lokasi ditolak\. Titik antar dibutuhkan/)
-      ).toBeTruthy();
+      expect(pohon.getByText('Izin lokasi ditolak')).toBeTruthy();
     });
 
-    // Saat izin ditolak, subscribe tidak dipanggil.
     expect(mockSubscribe).not.toHaveBeenCalled();
 
-    fireEvent.press(getByText('Coba lagi'));
+    fireEvent.press(pohon.getByText('Coba lagi'));
 
-    // Tunggu percobaan kedua selesai.
     await waitFor(() => {
       expect(mockSubscribe).toHaveBeenCalled();
     });
   });
 
-  it('galat titik antar hilang sendiri begitu posisi didapat', async () => {
+  it('galat titik antar hilang begitu posisi didapat', async () => {
     mockGetLastKnown.mockResolvedValue(null);
-    // Simpan listener supaya tes bisa mengirim posisi sendiri.
-    let capturedListener: ((loc: unknown) => void) | null = null;
-    mockSubscribe.mockImplementation((listener: (loc: unknown) => void) => {
-      capturedListener = listener;
-      return Promise.resolve(mockUnsubscribe);
+    let pendengar: PendengarPosisi | null = null;
+    mockSubscribe.mockImplementation((dengar: PendengarPosisi) => {
+      pendengar = dengar;
+      return Promise.resolve(mockLepas);
     });
 
-    const onBack = jest.fn();
-    const { getByPlaceholderText, getByText, queryByText } = render(
-      <OrderCreateScreen onBack={onBack} />
-    );
+    const { pohon } = renderLayar();
 
-    // Tunggu sampai fase "Mencari lokasi Anda..." tampil.
+    isiForm(pohon);
+    tekanKirim(pohon);
+
     await waitFor(() => {
-      expect(getByText(/Mencari lokasi Anda\.\.\./)).toBeTruthy();
+      expect(pohon.getByText('Titik antar belum didapat.')).toBeTruthy();
     });
+    expect(mockCreateOrder).not.toHaveBeenCalled();
 
-    // Isi semua field supaya satu-satunya yang gagal validasi adalah titik antar.
-    fireEvent.changeText(getByPlaceholderText('Nama Penerima'), 'Budi');
-    fireEvent.changeText(getByPlaceholderText('No. Telepon'), '081234567890');
-    fireEvent.changeText(getByPlaceholderText('Alamat / Jalan'), 'Jl. Test');
-    fireEvent.changeText(getByPlaceholderText('Kota'), 'Jakarta');
-    fireEvent.changeText(getByPlaceholderText('Kode Pos'), '10110');
-    fireEvent.changeText(getByPlaceholderText('Nama Barang'), 'Item');
-    fireEvent.changeText(getByPlaceholderText('Harga (IDR)'), '10000');
-
-    fireEvent.press(getByText('Buat Order'));
-
-    // Galat titik antar tampil, createOrder tidak dipanggil.
-    await waitFor(() => {
-      expect(getByText('Titik antar belum didapat.')).toBeTruthy();
-    });
-    const { createOrder } = require('../sync/client');
-    expect(createOrder).not.toHaveBeenCalled();
-
-    expect(capturedListener).not.toBeNull();
-
-    // Posisi tiba lewat listener; galat titik antar harus hilang sendiri.
     await act(async () => {
-      capturedListener!({
+      pendengar?.({
         coords: { latitude: -8.65, longitude: 115.2167 },
         timestamp: 1000,
       });
     });
 
-    expect(queryByText('Titik antar belum didapat.')).toBeNull();
+    expect(pohon.queryByText('Titik antar belum didapat.')).toBeNull();
   });
 
-  it('galat titik antar muncul bersama galat isian lain', async () => {
+  it('galat titik antar muncul bersama galat kolom lain', async () => {
     mockRequestPermission.mockResolvedValue('denied');
-    const onBack = jest.fn();
-    const { getByText } = render(<OrderCreateScreen onBack={onBack} />);
-
-    // Tunggu sampai pesan izin ditolak tampil.
-    await waitFor(() => {
-      expect(
-        getByText(/Izin lokasi ditolak\. Titik antar dibutuhkan/)
-      ).toBeTruthy();
-    });
-
-    // Submit dengan semua field kosong: galat isian dan galat titik antar
-    // harus tampil bersamaan.
-    fireEvent.press(getByText('Buat Order'));
+    const { pohon } = renderLayar();
 
     await waitFor(() => {
-      expect(getByText('Nama penerima wajib diisi')).toBeTruthy();
+      expect(pohon.getByText('Izin lokasi ditolak')).toBeTruthy();
     });
-    expect(getByText('Titik antar belum didapat.')).toBeTruthy();
+
+    tekanKirim(pohon);
+
+    await waitFor(() => {
+      expect(pohon.getByText('Nama penerima wajib diisi')).toBeTruthy();
+    });
+    expect(pohon.getByText('Titik antar belum didapat.')).toBeTruthy();
+  });
+
+  it('total berubah mengikuti jumlah dan harga', async () => {
+    const { pohon } = renderLayar();
+
+    expect(pohon.getByText('Rp 0')).toBeTruthy();
+
+    isiForm(pohon);
+
+    await waitFor(() => {
+      expect(pohon.getByText('Rp 50.000')).toBeTruthy();
+    });
+
+    fireEvent.changeText(pohon.getByTestId('order-jumlah'), '3');
+
+    await waitFor(() => {
+      expect(pohon.getByText('Rp 75.000')).toBeTruthy();
+    });
+  });
+
+  it('offline: tombol kirim mati dengan baris bantu dan order tidak dibuat', async () => {
+    mockStatusJaringan.nilai = 'offline';
+    const { pohon } = renderLayar();
+
+    await tungguPosisi(pohon);
+
+    isiForm(pohon);
+    tekanKirim(pohon);
+
+    expect(
+      pohon.getByText('Butuh koneksi internet untuk membuat order'),
+    ).toBeTruthy();
+    expect(mockCreateOrder).not.toHaveBeenCalled();
+  });
+
+  it('unknown: tombol kirim mati dengan baris bantu dan order tidak dibuat', async () => {
+    mockStatusJaringan.nilai = 'unknown';
+    const { pohon } = renderLayar();
+
+    await tungguPosisi(pohon);
+
+    isiForm(pohon);
+    tekanKirim(pohon);
+
+    expect(
+      pohon.getByText('Butuh koneksi internet untuk membuat order'),
+    ).toBeTruthy();
+    expect(mockCreateOrder).not.toHaveBeenCalled();
+  });
+
+  it('Tutup tidak jalan selama mengirim', async () => {
+    tahanOrder();
+    const { pohon, onBack } = renderLayar();
+    await tungguPosisi(pohon);
+
+    isiForm(pohon);
+    tekanKirim(pohon);
+
+    await waitFor(() => {
+      expect(mockCreateOrder).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.press(pohon.getByLabelText('Tutup'));
+
+    expect(onBack).not.toHaveBeenCalled();
+
+    await act(async () => {
+      penuntas[0]?.(ORDER);
+    });
+  });
+
+  it('galat kolom membuat kolom bergetar', async () => {
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
+
+    tekanKirim(pohon);
+
+    await waitFor(() => {
+      expect(pohon.getByText('Nama penerima wajib diisi')).toBeTruthy();
+    });
+    expect(mockJumlahGetar).toBe(7);
+  });
+
+  it('pindah kolom lewat tombol papan ketik', () => {
+    const { pohon } = renderLayar();
+
+    expect(warnaTepi(pohon, 'order-hp')).not.toBe(themes.gelap.focus);
+
+    fireEvent(pohon.getByTestId('order-nama'), 'submitEditing');
+
+    expect(warnaTepi(pohon, 'order-hp')).toBe(themes.gelap.focus);
+
+    fireEvent(pohon.getByTestId('order-kota'), 'submitEditing');
+
+    expect(warnaTepi(pohon, 'order-kode-pos')).toBe(themes.gelap.focus);
+    // Mock TextInput tidak memblur kolom sebelumnya, jadi fokus lama
+    // tidak ikut hilang di tes.
   });
 });
