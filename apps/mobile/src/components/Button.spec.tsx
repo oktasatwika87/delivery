@@ -384,4 +384,25 @@ describe('Button', () => {
 
     expect(getByTestId('tombol').props.android_ripple).toBeUndefined();
   });
+
+  it('label aksesibilitas memakai judul kalau tidak diberi', () => {
+    const { getByTestId } = render(
+      <Button title="Simpan" onPress={() => {}} testID="tombol" />,
+    );
+
+    expect(getByTestId('tombol').props.accessibilityLabel).toBe('Simpan');
+  });
+
+  it('label aksesibilitas bisa diganti', () => {
+    const { getByTestId } = render(
+      <Button
+        title="Unduh"
+        onPress={() => {}}
+        accessibilityLabel="Unduh peta Denpasar"
+        testID="tombol"
+      />,
+    );
+
+    expect(getByTestId('tombol').props.accessibilityLabel).toBe('Unduh peta Denpasar');
+  });
 });

@@ -69,6 +69,8 @@ export interface ButtonProps {
   success?: boolean;
   helpText?: string;
   testID?: string;
+  /** Label untuk pembaca layar, bawaannya isi tombol. */
+  accessibilityLabel?: string;
 }
 
 const gaya = perTema((c) =>
@@ -206,6 +208,7 @@ export function Button({
   success = false,
   helpText,
   testID,
+  accessibilityLabel,
 }: ButtonProps): React.JSX.Element {
   const { name, colors } = useTheme();
   const s = gaya[name];
@@ -296,7 +299,7 @@ export function Button({
           onLayout={ukurTombol}
           disabled={mati}
           accessibilityRole="button"
-          accessibilityLabel={title}
+          accessibilityLabel={accessibilityLabel ?? title}
           accessibilityState={{ disabled: mati, busy: loading && !success }}
           hitSlop={size === 'sm' ? SENTUH_SM : undefined}
           style={[s.tombol, gayaUkuran, ...gayaIsi, { overflow: 'hidden' }]}
