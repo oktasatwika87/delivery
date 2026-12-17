@@ -7,7 +7,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { TextInput, TextStyle } from 'react-native';
 
 import { AppBar } from '../components/AppBar';
@@ -42,6 +42,14 @@ import { useTitikAntar } from './useTitikAntar';
 
 /** Pesan galat titik antar. */
 const PESAN_TITIK_ANTAR = 'Titik antar belum didapat.';
+
+/**
+ * Lama centang success ditahan sebelum layar pindah ke status order.
+ *
+ * Centang digambar 320 milidetik, lalu ditunjukkan sebentar supaya pengguna
+ * tahu ordernya sudah masuk.
+ */
+const TAHAN_SUKSES = 520;
 
 /** Isi banner galat kirim. */
 interface IsiBanner {
@@ -84,12 +92,8 @@ function bannerDari(kesalahan: unknown): IsiBanner {
 export interface OrderCreateScreenProps {
   /** Dipanggil saat layar ditutup dari kepala layar. */
   onBack: () => void;
-  /**
-   * Dipanggil saat order berhasil dibuat, dengan id order.
-   *
-   * Kalau tidak diisi, layar ini memakai tombol Kembali ke Home.
-   */
-  onCreateSuccess?: (orderId: string) => void;
+  /** Dipanggil saat order berhasil dibuat, dengan id order. */
+  onCreateSuccess: (orderId: string) => void;
 }
 
 export function OrderCreateScreen({
@@ -112,6 +116,8 @@ export function OrderCreateScreen({
   const masihHidup = useRef(true);
   // Pengaman kirim ganda, jadi mengetuk dua kali tidak membuat dua order.
   const sedangKirimRef = useRef(false);
+  // Timer pemindah ke status order, dibersihkan kalau layar dibongkar.
+  const timerSukses = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refHp = useRef<TextInput>(null);
   const refAlamat = useRef<TextInput>(null);
@@ -125,6 +131,10 @@ export function OrderCreateScreen({
   useEffect(() => {
     return () => {
       masihHidup.current = false;
+      if (timerSukses.current !== null) {
+        clearTimeout(timerSukses.current);
+        timerSukses.current = null;
+      }
     };
   }, []);
 
@@ -160,7 +170,7 @@ export function OrderCreateScreen({
   };
 
   const kirim = async (): Promise<void> => {
-    if (sedangKirimRef.current) {
+    if (sedangKirimRef.current || sukses) {
       return;
     }
     Keyboard.dismiss();
@@ -185,14 +195,13 @@ export function OrderCreateScreen({
         return;
       }
       setSukses(true);
-      const tombol = onCreateSuccess
-        ? { text: 'Lihat Status', onPress: () => onCreateSuccess(order.id) }
-        : { text: 'Kembali ke Home', onPress: onBack };
-      Alert.alert(
-        'Order Berhasil',
-        `Order berhasil dibuat!\nID: ${order.id.slice(0, 8).toUpperCase()}`,
-        [tombol],
-      );
+      timerSukses.current = setTimeout(() => {
+        timerSukses.current = null;
+        if (!masihHidup.current) {
+          return;
+        }
+        onCreateSuccess(order.id);
+      }, TAHAN_SUKSES);
     } catch (kesalahan) {
       if (!masihHidup.current) {
         return;
@@ -208,7 +217,7 @@ export function OrderCreateScreen({
   };
 
   const editable = !sedangKirim && !sukses;
-  const matiJaringan = statusJaringan !== 'online' && !sedangKirim;
+  const matiJaringan = statusJaringan !== 'online' && !sedangKirim && !sukses;
   const galatTitikAntar =
     dikirim && posisi === null ? PESAN_TITIK_ANTAR : undefined;
 
@@ -237,6 +246,7 @@ export function OrderCreateScreen({
         variant="primary"
         size="lg"
         loading={sedangKirim}
+        success={sukses}
         disabled={matiJaringan}
         helpText={
           matiJaringan ? 'Butuh koneksi internet untuk membuat order' : undefined
@@ -259,7 +269,7 @@ export function OrderCreateScreen({
           title="Buat order"
           ikonKembali="close"
           onBack={() => {
-            if (sedangKirim) {
+            if (sedangKirim || sukses) {
               return;
             }
             onBack();

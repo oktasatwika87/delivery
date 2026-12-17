@@ -158,6 +158,15 @@ function tahanOrder(): void {
   );
 }
 
+/** Tunggu sampai alur izin lokasi selesai, semuanya di dalam act. */
+async function tungguLokasi(): Promise<void> {
+  for (let i = 0; i < 8; i += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+
 /** Warna tepi kotak sebuah kolom. */
 function warnaTepi(pohon: RenderResult, testID: string): unknown {
   const kotak = pohon.getByTestId(testID).parent?.parent;
@@ -189,7 +198,11 @@ describe('OrderCreateScreen', () => {
     mockSubscribe.mockResolvedValue(mockLepas);
   });
 
-  it('layar tampil: judul layar, dua judul bagian, dan semua kolom isian', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('layar tampil: judul layar, dua judul bagian, dan semua kolom isian', async () => {
     const { pohon } = renderLayar();
 
     expect(pohon.getByText('Buat order')).toBeTruthy();
@@ -207,6 +220,8 @@ describe('OrderCreateScreen', () => {
     expect(pohon.getByTestId('order-jumlah')).toBeTruthy();
     expect(pohon.getByTestId('order-harga')).toBeTruthy();
     expect(pohon.getByTestId('order-catatan')).toBeTruthy();
+
+    await tungguLokasi();
   });
 
   it('kirim kosong: galat kolom tampil dan order tidak dibuat', async () => {
@@ -312,38 +327,82 @@ describe('OrderCreateScreen', () => {
     expect(mockCreateOrder.mock.calls[0][0].items[0].unitPriceCents).toBe(25000);
   });
 
-  it('sukses: dialog Lihat Status ada dan memanggil onCreateSuccess dengan id order', async () => {
+  it('sukses: centang muncul lalu pindah ke status order setelah 520 ms', async () => {
     const { pohon, onSukses } = renderLayar();
     await tungguPosisi(pohon);
 
     isiForm(pohon);
-    tekanKirim(pohon);
 
-    await waitFor(() => {
-      expect(jest.mocked(Alert.alert)).toHaveBeenCalledTimes(1);
+    jest.useFakeTimers();
+    tekanKirim(pohon);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
     });
 
-    const tombol = jest.mocked(Alert.alert).mock.calls[0][2];
-    expect(tombol?.[0]?.text).toBe('Lihat Status');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(519);
+    });
+    expect(onSukses).not.toHaveBeenCalled();
 
-    tombol?.[0]?.onPress?.();
-
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+    });
+    expect(onSukses).toHaveBeenCalledTimes(1);
     expect(onSukses).toHaveBeenCalledWith('order-123');
   });
 
-  it('sukses tanpa onCreateSuccess: dialog Kembali ke Home', async () => {
-    const pohon = render(<OrderCreateScreen onBack={jest.fn()} />);
+  it('sukses: layar dibongkar sebelum waktunya tidak memanggil onCreateSuccess', async () => {
+    const { pohon, onSukses } = renderLayar();
     await tungguPosisi(pohon);
 
     isiForm(pohon);
-    tekanKirim(pohon);
 
-    await waitFor(() => {
-      expect(jest.mocked(Alert.alert)).toHaveBeenCalledTimes(1);
+    jest.useFakeTimers();
+    tekanKirim(pohon);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    pohon.unmount();
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(600);
+    });
+    expect(onSukses).not.toHaveBeenCalled();
+  });
+
+  it('sukses: ketukan kirim sesudah berhasil tidak membuat order kedua', async () => {
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
+
+    isiForm(pohon);
+
+    jest.useFakeTimers();
+    tekanKirim(pohon);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
     });
 
-    const tombol = jest.mocked(Alert.alert).mock.calls[0][2];
-    expect(tombol?.[0]?.text).toBe('Kembali ke Home');
+    tekanKirim(pohon);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(600);
+    });
+
+    expect(mockCreateOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('sukses: tidak ada dialog, Alert tidak pernah dipanggil', async () => {
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
+
+    isiForm(pohon);
+
+    jest.useFakeTimers();
+    tekanKirim(pohon);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(600);
+    });
+
+    expect(jest.mocked(Alert.alert)).not.toHaveBeenCalled();
   });
 
   it('kirim gagal: banner tampil dan isian tetap', async () => {
@@ -678,7 +737,7 @@ describe('OrderCreateScreen', () => {
     expect(mockJumlahGetar).toBe(7);
   });
 
-  it('pindah kolom lewat tombol papan ketik', () => {
+  it('pindah kolom lewat tombol papan ketik', async () => {
     const { pohon } = renderLayar();
 
     expect(warnaTepi(pohon, 'order-hp')).not.toBe(themes.gelap.focus);
@@ -690,7 +749,9 @@ describe('OrderCreateScreen', () => {
     fireEvent(pohon.getByTestId('order-kota'), 'submitEditing');
 
     expect(warnaTepi(pohon, 'order-kode-pos')).toBe(themes.gelap.focus);
-    // Mock TextInput tidak memblur kolom sebelumnya, jadi fokus lama
+    // Tiruan TextInput tidak memblur kolom sebelumnya, jadi fokus lama
     // tidak ikut hilang di tes.
+
+    await tungguLokasi();
   });
 });
