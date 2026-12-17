@@ -29,6 +29,7 @@ import {
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { DatabaseProvider } from '@nozbe/watermelondb/react';
 import { useReducedMotion } from 'react-native-reanimated';
 import { database } from './src/db';
@@ -86,7 +87,28 @@ const OrderDetailDenganTema = (): React.JSX.Element => (
     <OrderDetailDenganJendela />
   </ThemeProvider>
 );
-const ChatDenganJendela = withInitialWindow(ChatScreen);
+/**
+ * Layar chat driver.
+ *
+ * Layar ini memakai tema driver, jadi isinya perlu dibungkus sendiri.
+ * Kerangka layar mendapat jendela awal dari sini, sejak layar dibuka.
+ */
+function LayarChatDriver({
+  navigation,
+  route,
+}: NativeStackScreenProps<RootStackParamList, 'Chat'>): React.JSX.Element {
+  return (
+    <ThemeProvider name={TEMA_DRIVER}>
+      <InitialWindowProvider>
+        <ChatScreen
+          roomId={route.params.roomId}
+          lawan="Customer"
+          onBack={() => navigation.goBack()}
+        />
+      </InitialWindowProvider>
+    </ThemeProvider>
+  );
+}
 // Layar sukses tidak dibungkus jendela awal, geraknya memang momennya.
 const OrderDoneDenganTema = (): React.JSX.Element => (
   <ThemeProvider name={TEMA_DRIVER}>
@@ -453,7 +475,11 @@ function App(): React.JSX.Element {
                   contentStyle: styles.latarLayarDriver,
                 }}
               />
-              <Stack.Screen name="Chat" component={ChatDenganJendela} />
+              <Stack.Screen
+                name="Chat"
+                component={LayarChatDriver}
+                options={{ contentStyle: styles.latarLayarDriver }}
+              />
               <Stack.Screen name="Map" component={MapDenganJendela} />
               <Stack.Screen name="MapSettings" component={MapSettingsDenganJendela} />
             </Stack.Navigator>

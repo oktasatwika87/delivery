@@ -30,16 +30,21 @@ const mockOpsiNavigator: OpsiNavigator = {};
 /** Opsi route yang tercatat, diisi waktu Navigator dirender. */
 const mockOpsiRoute: Record<string, OpsiRute> = {};
 
-/** Navigasi yang dipakai layar status order. */
-interface NavigasiStatusOrder {
-  navigate: (nama: string, params: { roomId: string }) => void;
+/** Navigasi yang dipakai layar tumpukan. */
+interface NavigasiTumpukan {
+  navigate: (nama: string, params?: { roomId?: string }) => void;
   goBack: () => void;
 }
 
-/** Props layar status order sesuai NativeStackScreenProps. */
-interface PropsLayarStatusOrder {
-  navigation: NavigasiStatusOrder;
-  route: { params: { orderId: string } };
+/**
+ * Props layar tumpukan.
+ *
+ * Cukup navigasi dan route, jadi layar status order dan layar chat bisa
+ * dirender dengan cara yang sama.
+ */
+interface PropsLayarTumpukan {
+  navigation: NavigasiTumpukan;
+  route: { params: { orderId?: string; roomId?: string } };
 }
 
 /** Props layar status order yang diterima OrderTrackingScreen. */
@@ -50,7 +55,23 @@ interface PropsStatusOrder {
   onOpenChat: (roomId: string) => void;
 }
 
-let mockKomponenStatusOrder: ComponentType<PropsLayarStatusOrder> | null = null;
+let mockKomponenStatusOrder: ComponentType<PropsLayarTumpukan> | null = null;
+
+/** Komponen layar chat yang terdaftar di tumpukan. */
+let mockKomponenChat: ComponentType<PropsLayarTumpukan> | null = null;
+
+/** Props yang diterima layar chat. */
+interface PropsChat {
+  roomId: string;
+  lawan: 'Driver' | 'Customer';
+  onBack: () => void;
+}
+
+/** Catatan props dan tema yang diterima layar chat. */
+const mockChat: { props: PropsChat | null; namaTema: string | null } = {
+  props: null,
+  namaTema: null,
+};
 
 /** Catatan props dan tema yang diterima layar status order. */
 const mockStatusOrder: { props: PropsStatusOrder | null; namaTema: string | null } = {
@@ -129,7 +150,7 @@ jest.mock('@react-navigation/native-stack', () => ({
       options,
     }: {
       name: string;
-      component?: ComponentType<PropsLayarStatusOrder>;
+      component?: ComponentType<PropsLayarTumpukan>;
       children?: (props: { navigation: unknown }) => ReactElement;
       options?: OpsiRute;
     }): null => {
@@ -138,6 +159,9 @@ jest.mock('@react-navigation/native-stack', () => ({
         mockScreenComponents[routeName] = component;
         if (routeName === 'OrderTracking') {
           mockKomponenStatusOrder = component;
+        }
+        if (routeName === 'Chat') {
+          mockKomponenChat = component;
         }
       }
       if (renderChildren !== undefined) {
@@ -207,21 +231,28 @@ jest.mock('./OrderCreateScreen', () => {
   };
 });
 
-// Komponen penanda dengan `__marker` supaya bisa dibandingkan identitasnya.
-// Kalau CustomerStack import ChatScreen dari '../screens/ChatScreen',
-// identitas yang didaftarkan untuk route 'Chat' akan jadi identitas
-// mockChatScreenMarker di bawah ini.
+// Layar chat ditiru jadi komponen yang merekam props dan nama tema yang
+// berlaku di dalamnya, sama seperti layar status order. Penanda
+// '__marker' dipakai untuk memastikan layarnya memang dari
+// '../screens/ChatScreen'.
 //
 // Penanda didefinisikan DI DALAM factory jest.mock di bawah, bukan sebagai
 // variabel top-level, supaya tidak kena TDZ saat jest.mock di-hoist ke atas
 // modul oleh transform jest.
 jest.mock('../screens/ChatScreen', () => {
-  function createMarker(): ComponentType<object> & { __marker: string } {
-    const marker = (): null => null;
-    marker.__marker = 'CHATSCREEN_FROM_SCREENS_FOLDER';
-    return marker;
-  }
-  return { ChatScreen: createMarker() };
+  const tema = jest.requireActual<typeof import('../theme/ThemeProvider')>(
+    '../theme/ThemeProvider',
+  );
+  return {
+    ChatScreen: Object.assign(
+      (props: PropsChat): null => {
+        mockChat.props = props;
+        mockChat.namaTema = tema.useTheme().name;
+        return null;
+      },
+      { __marker: 'CHATSCREEN_FROM_SCREENS_FOLDER' },
+    ),
+  };
 });
 
 // Penhitung jendela awal, supaya tes bisa tahu berapa kali penyedia jendela
@@ -241,7 +272,7 @@ jest.mock('../components/motion/InitialWindow', () => ({
 // Impor identitas marker yang sebenarnya, lewat require agar referensi
 // sama dengan yang dipakai factory. Pakai helper untuk komparasi.
 const mockChatScreenMarkerModule = jest.requireMock<{
-  ChatScreen: ((props: object) => null) & { __marker: string };
+  ChatScreen: ((props: PropsChat) => null) & { __marker: string };
 }>('../screens/ChatScreen');
 const mockChatScreenMarker = mockChatScreenMarkerModule.ChatScreen;
 
@@ -360,6 +391,9 @@ describe('CustomerStack', () => {
       delete mockOpsiRoute[key];
     }
     mockKomponenStatusOrder = null;
+    mockKomponenChat = null;
+    mockChat.props = null;
+    mockChat.namaTema = null;
     mockStatusOrder.props = null;
     mockStatusOrder.namaTema = null;
     mockBeranda.props = null;
@@ -370,15 +404,47 @@ describe('CustomerStack', () => {
     mockJumlahJendela.dipasang = 0;
   });
 
-  it('route Chat di customer stack memakai ChatScreen dari src/screens, bukan App', () => {
+  it('rute chat customer merender layar chat dari src/screens', () => {
     render(<CustomerStack onLogout={jest.fn()} />);
 
-    const chatComponent = mockScreenComponents.Chat;
-    expect(chatComponent).toBeDefined();
-    // Komponen untuk 'Chat' haruslah mockChatScreenMarker yang kita mock
-    // untuk '../screens/ChatScreen', bukan default-export App.tsx.
-    expect(chatComponent).toBe(mockChatScreenMarker);
+    const Layar = mockKomponenChat;
+    if (Layar === null) throw new Error('layar chat tidak terdaftar');
+
+    const goBack = jest.fn();
+    render(
+      <Layar
+        navigation={{ navigate: jest.fn(), goBack }}
+        route={{ params: { roomId: 'room-customer-1' } }}
+      />,
+    );
+
+    // Layarnya dari src/screens, bukan dari App.tsx.
     expect(mockChatScreenMarker.__marker).toBe('CHATSCREEN_FROM_SCREENS_FOLDER');
+    expect(mockChat.namaTema).toBe(TEMA_CUSTOMER);
+
+    const props = mockChat.props;
+    if (props === null) throw new Error('layar chat tidak dirender');
+    expect(props.roomId).toBe('room-customer-1');
+    expect(props.lawan).toBe('Driver');
+
+    props.onBack();
+    expect(goBack).toHaveBeenCalled();
+  });
+
+  it('rute chat customer memasang jendela awal untuk kerangkanya', () => {
+    render(<CustomerStack onLogout={jest.fn()} />);
+
+    const Layar = mockKomponenChat;
+    if (Layar === null) throw new Error('layar chat tidak terdaftar');
+
+    render(
+      <Layar
+        navigation={{ navigate: jest.fn(), goBack: jest.fn() }}
+        route={{ params: { roomId: 'room-customer-1' } }}
+      />,
+    );
+
+    expect(mockJumlahJendela.dipasang).toBeGreaterThan(0);
   });
 
   it('tumpukan customer memakai animasi geser dari kanan', () => {

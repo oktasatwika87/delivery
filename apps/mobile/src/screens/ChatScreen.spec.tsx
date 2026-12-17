@@ -1,16 +1,20 @@
 /**
- * Tes untuk ChatScreen. join_room dikirim ulang setiap connect, dan
- * tidak ada join_room kalau layar ditutup sebelum chatSocket.connect() resolve.
+ * Tes untuk ChatScreen.
+ *
+ * join_room dikirim ulang setiap connect, dan tidak ada join_room kalau
+ * layar ditutup sebelum chatSocket.connect() resolve.
  *
  * Pola render sama dengan OrderDetailScreen.spec.tsx: withDatabase diganti
  * fungsi yang mengembalikan komponen apa adanya, database lewat prop,
- * useRoute memakai mock, tanpa `any`.
+ * tanpa `any`.
  */
 
 import React from 'react';
+import { Platform } from 'react-native';
 import { render, waitFor, act, fireEvent } from '@testing-library/react-native';
 import { Database, appSchema, tableSchema } from '@nozbe/watermelondb';
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ChatMessageModel } from '../db/models/ChatMessageModel';
 
@@ -36,12 +40,6 @@ jest.mock('react-native-config', () => ({
   default: { API_BASE_URL: 'http://localhost:3000' },
 }));
 
-// --- Mock navigasi ---
-jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ navigate: jest.fn() }),
-  useRoute: () => ({ params: { roomId: 'room-abc' } }),
-}));
-
 // --- Mock session ---
 const mockGetCurrentUserId = jest.fn().mockResolvedValue('user-driver-1');
 jest.mock('../sync/session', () => ({
@@ -62,21 +60,23 @@ jest.mock('../sync', () => ({
   },
 }));
 
-// --- Mock koleksi pesan chat, diam saja, supaya observe tidak error ---
-const mockCollectionQuery = jest.fn().mockReturnValue({
-  observe: jest.fn().mockReturnValue({
-    subscribe: jest.fn().mockImplementation((observer: { next: (records: unknown[]) => void }) => {
-      observer.next([]);
-      return { unsubscribe: jest.fn() };
-    }),
-  }),
-  observeWithColumns: jest.fn().mockReturnValue({
-    subscribe: jest.fn().mockImplementation((observer: { next: (records: unknown[]) => void }) => {
-      observer.next([]);
-      return { unsubscribe: jest.fn() };
-    }),
-  }),
-});
+// --- Mock status jaringan ---
+// Layar memakai status ini untuk tahu kalau sambungan sudah putus.
+let mockStatusJaringan: 'online' | 'offline' = 'online';
+jest.mock('../map/useNetworkStatus', () => ({
+  useNetworkStatus: () => mockStatusJaringan,
+}));
+
+// --- Mock bilah koneksi ---
+// Dipakai layar lain, jadi dicatat supaya tes bisa memastikan layar chat
+// tidak memasang bilah itu sendiri.
+const mockBilahKoneksi = { dipakai: 0 };
+jest.mock('../components/ConnectionBar', () => ({
+  ConnectionBar: (): null => {
+    mockBilahKoneksi.dipakai += 1;
+    return null;
+  },
+}));
 
 // --- Mock chatSocket ---
 // chatSocket itu singleton, jadi dikendalikan penuh supaya tes bisa (a)
@@ -217,25 +217,12 @@ mockSocketState.fireNewMessage = (message: unknown): void => {
   mockNewMessageListeners.forEach((cb) => cb(message));
 };
 
-// --- Mock database: observe() kosong untuk koleksi pesan ---
-const mockDatabase = {
-  get: jest.fn((name: string) => {
-    if (name === 'chat_messages') {
-      return { query: mockCollectionQuery };
-    }
-    return { query: jest.fn().mockReturnValue({ fetch: jest.fn().mockResolvedValue([]) }) };
-  }),
-  write: jest.fn().mockImplementation(async (fn: () => Promise<void>) => fn()),
-  batch: jest.fn(),
-};
-
 // --- Import setelah semua mock ---
 import { ChatScreen } from './ChatScreen';
 
-// Fungsi bantu untuk render dengan database tiruan.
-function renderChatScreen() {
-  return render(<ChatScreen database={mockDatabase as never} />);
-}
+const mockInsets = useSafeAreaInsets as jest.MockedFunction<
+  typeof useSafeAreaInsets
+>;
 
 // --- Database WatermelonDB sungguhan untuk tes status pesan ---
 // Tes label dan penanda kirim butuh observe yang benar-benar memancarkan
@@ -255,7 +242,7 @@ const schemaChat = appSchema({
         { name: 'client_created_at', type: 'number' },
         { name: 'server_created_at', type: 'number', isOptional: true },
         { name: 'server_version', type: 'number' },
-        { name: 'deleted_at', type: 'number', isOptional: true },
+        { name: 'deleted_at', type: 'number' },
         { name: 'failed_sync_attempts', type: 'number' },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
@@ -274,17 +261,51 @@ function buatDatabase(): Database {
   return new Database({ adapter, modelClasses: [ChatMessageModel] });
 }
 
-describe('ChatScreen: join_room saat connect berulang', () => {
+/** Simpan satu pesan ke database tiruan. */
+async function simpanPesan(
+  db: Database,
+  isi: string,
+  pengirim: string,
+  waktuMs: number,
+  status: 'SENT' | 'PENDING_SEND' = 'SENT',
+): Promise<void> {
+  await db.write(async () => {
+    await db.get<ChatMessageModel>('chat_messages').create((m) => {
+      m.roomId = 'room-abc';
+      m.senderId = pengirim;
+      m.body = isi;
+      m.status = status;
+      m.clientCreatedAt = waktuMs;
+      m.serverVersion = 1;
+    });
+  });
+}
+
+describe('ChatScreen', () => {
+  let db: Database;
+
   beforeEach(() => {
     jest.clearAllMocks();
     resetMockSocketState();
-    // Bawaan: connect langsung resolve
-    mockSocketState.connectImpl = () => Promise.resolve();
-    mockSocketState.isConnected = false;
+    mockStatusJaringan = 'online';
+    mockBilahKoneksi.dipakai = 0;
+    mockInsets.mockReturnValue({ top: 0, bottom: 0, left: 0, right: 0 });
+    db = buatDatabase();
   });
 
+  function renderLayar(onBack = jest.fn()) {
+    return render(
+      <ChatScreen
+        database={db}
+        roomId="room-abc"
+        lawan="Customer"
+        onBack={onBack}
+      />,
+    );
+  }
+
   test('connect kedua setelah join pertama mengirim join_room lagi', async () => {
-    renderChatScreen();
+    renderLayar();
 
     // Tunggu sampai setupSocket selesai: connect() resolve dan join_room
     // pertama terkirim.
@@ -294,9 +315,6 @@ describe('ChatScreen: join_room saat connect berulang', () => {
     });
 
     // Simulasi socket disconnect lalu connect lagi.
-    // Pada kode lama, callback 'connect' hanya mengubah state isSocketConnected,
-    // join_room TIDAK dikirim ulang. Pada kode baru, callback 'connect' yang
-    // datang setelah join pertama akan mengirim ulang join_room.
     await act(async () => {
       mockSocketState.fireDisconnect('transport close');
     });
@@ -320,7 +338,7 @@ describe('ChatScreen: join_room saat connect berulang', () => {
         resolveConnect = resolve;
       });
 
-    const { unmount } = renderChatScreen();
+    const { unmount } = renderLayar();
 
     // Beri waktu supaya effect jalan dan tertahan di await chatSocket.connect().
     // connect masih belum resolve.
@@ -333,9 +351,6 @@ describe('ChatScreen: join_room saat connect berulang', () => {
     unmount();
 
     // Sekarang connect resolve dan setupSocket yang tertahan jalan lagi.
-    // Pada kode lama, dia akan lanjut emit join_room dan subscribe new_message
-    // walaupun layar sudah ditutup. Pada kode baru, ada penjaga unmount yang
-    // membuat langkah-langkah ini dilewati.
     await act(async () => {
       if (resolveConnect) resolveConnect();
       await Promise.resolve();
@@ -346,20 +361,13 @@ describe('ChatScreen: join_room saat connect berulang', () => {
     // join_room tidak boleh terkirim sama sekali.
     expect(mockSocketState.joinRoomCalls.length).toBe(0);
   });
-});
 
-describe('ChatScreen: banner koneksi', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    resetMockSocketState();
-  });
-
-  test('socket sudah tersambung saat layar dibuka: banner terputus tidak tampil', async () => {
+  test('socket sudah tersambung saat layar dibuka: bilah terputus tidak tampil', async () => {
     // Socket chat bisa sudah tersambung sebelum layar ini dibuka, jadi event
     // connect tidak datang lagi untuk layar ini.
     mockSocketState.isConnected = true;
 
-    const { queryByText } = renderChatScreen();
+    const { queryByText } = renderLayar();
 
     await waitFor(() => {
       expect(mockSocketState.joinRoomCalls.length).toBe(1);
@@ -368,10 +376,10 @@ describe('ChatScreen: banner koneksi', () => {
     expect(queryByText(/Koneksi real-time terputus/)).toBeNull();
   });
 
-  test('socket sudah tersambung lalu putus: banner tampil', async () => {
+  test('socket sudah tersambung lalu putus: bilah terputus tampil', async () => {
     mockSocketState.isConnected = true;
 
-    const { findByText } = renderChatScreen();
+    const { findByText } = renderLayar();
 
     await waitFor(() => {
       expect(mockSocketState.joinRoomCalls.length).toBe(1);
@@ -382,39 +390,24 @@ describe('ChatScreen: banner koneksi', () => {
       mockSocketState.fireDisconnect('transport close');
     });
 
-    expect(await findByText(/Koneksi real-time terputus/)).toBeTruthy();
-  });
-});
-
-// Label status pesan berubah tanpa layar ditutup
-describe('ChatScreen: label status pesan', () => {
-  let db: Database;
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-    resetMockSocketState();
-    mockSocketState.isConnected = false;
-    db = buatDatabase();
+    // Kabar menunggu dulu, jadi bilah baru muncul setelah tenggangnya.
+    const bilah = await findByText(
+      /Koneksi real-time terputus/,
+      {},
+      { timeout: 5000 },
+    );
+    expect(bilah).toBeTruthy();
   });
 
   test('status PENDING_SEND lalu SENT: label terkirim tampil tanpa unmount', async () => {
-    const { findByText } = render(<ChatScreen database={db} />);
+    const { findByLabelText } = renderLayar();
 
     // Pesan dibuat dengan status PENDING_SEND.
     await act(async () => {
-      await db.write(async () => {
-        await db.get<ChatMessageModel>('chat_messages').create((m) => {
-          m.roomId = 'room-abc';
-          m.senderId = 'user-driver-1';
-          m.body = 'halo';
-          m.status = 'PENDING_SEND';
-          m.clientCreatedAt = Date.now();
-          m.serverVersion = 0;
-        });
-      });
+      await simpanPesan(db, 'halo', 'user-driver-1', Date.now(), 'PENDING_SEND');
     });
 
-    expect(await findByText(/mengirim/)).toBeTruthy();
+    expect(await findByLabelText(/^Anda, \d\d\.\d\d, belum terkirim: halo$/)).toBeTruthy();
 
     // Status diubah ke SENT lewat database.write, layar tidak ditutup.
     const baris = await db.get<ChatMessageModel>('chat_messages').query().fetch();
@@ -426,11 +419,84 @@ describe('ChatScreen: label status pesan', () => {
       });
     });
 
-    expect(await findByText(/terkirim/)).toBeTruthy();
+    expect(await findByLabelText(/^Anda, \d\d\.\d\d, terkirim: halo$/)).toBeTruthy();
+  });
+
+  test('layar kosong diganti daftar begitu pesan pertama masuk', async () => {
+    const { getByTestId, queryByTestId, findByText } = renderLayar();
+
+    expect(await findByText('Belum ada pesan.')).toBeTruthy();
+    expect(getByTestId('chat-kosong')).toBeTruthy();
+
+    await act(async () => {
+      await simpanPesan(db, 'halo', 'user-driver-1', Date.now());
+    });
+
+    expect(await findByText('halo')).toBeTruthy();
+    expect(queryByTestId('chat-kosong')).toBeNull();
+  });
+
+  test('urutan baris: pesan terbaru di atas baris yang lebih lama', async () => {
+    const { getAllByText, findByText } = renderLayar();
+
+    await act(async () => {
+      await simpanPesan(db, 'halo', 'user-customer-9', Date.now() - 7200000);
+      await simpanPesan(db, 'dunia', 'user-driver-1', Date.now());
+    });
+
+    expect(await findByText('dunia')).toBeTruthy();
+
+    const urutan = getAllByText(/halo|dunia/).map((el) => String(el.props.children));
+    expect(urutan).toEqual(['dunia', 'halo']);
+  });
+
+  test('nomor order tampil di kepala layar', async () => {
+    const { getByText } = renderLayar();
+
+    expect(getByText('#ROOM-ABC')).toBeTruthy();
+  });
+
+  test('tombol kembali menutup layar', () => {
+    const onBack = jest.fn();
+    const { getByLabelText } = renderLayar(onBack);
+
+    fireEvent.press(getByLabelText('Kembali'));
+
+    expect(onBack).toHaveBeenCalled();
+  });
+
+  test('layar chat tidak memasang bilah koneksi', () => {
+    renderLayar();
+
+    expect(mockBilahKoneksi.dipakai).toBe(0);
+  });
+
+  test('jarak papan ketik memakai inset bawah', () => {
+    mockInsets.mockReturnValue({ top: 0, bottom: 24, left: 0, right: 0 });
+
+    const { getByTestId } = renderLayar();
+
+    expect(getByTestId('chat-layar').props.keyboardVerticalOffset).toBe(-24);
+  });
+
+  test('perilaku papan ketik di iOS memakai padding', () => {
+    const ganti = jest.replaceProperty(Platform, 'OS', 'ios');
+
+    const { getByTestId } = renderLayar();
+
+    expect(getByTestId('chat-layar').props.behavior).toBe('padding');
+
+    ganti.restore();
+  });
+
+  test('perilaku papan ketik di Android tidak memakai padding', () => {
+    const { getByTestId } = renderLayar();
+
+    expect(getByTestId('chat-layar').props.behavior).toBeUndefined();
   });
 });
 
-// Baris pesan tidak boleh dikirim ulang sinkron setelah terkirim
+// Penanda kirim di baris pesan
 describe('ChatScreen: penanda kirim di baris pesan', () => {
   let db: Database;
 
@@ -438,19 +504,30 @@ describe('ChatScreen: penanda kirim di baris pesan', () => {
     jest.clearAllMocks();
     resetMockSocketState();
     mockSocketState.isConnected = false;
+    mockStatusJaringan = 'online';
     db = buatDatabase();
   });
 
   async function kirimPesan(): Promise<void> {
-    const { getByPlaceholderText, getByText } = render(<ChatScreen database={db} />);
+    const { getByTestId } = render(
+      <ChatScreen
+        database={db}
+        roomId="room-abc"
+        lawan="Customer"
+        onBack={jest.fn()}
+      />,
+    );
     await waitFor(() => {
       expect(mockSocketState.joinRoomCalls.length).toBe(1);
     });
-    await act(async () => {
-      fireEvent.changeText(getByPlaceholderText('Ketik pesan...'), 'halo');
+    await waitFor(() => {
+      expect(getByTestId('chat-kosong')).toBeTruthy();
     });
     await act(async () => {
-      fireEvent.press(getByText('Kirim'));
+      fireEvent.changeText(getByTestId('chat-ketik'), 'halo');
+    });
+    await act(async () => {
+      fireEvent.press(getByTestId('chat-kirim'));
     });
   }
 
@@ -495,8 +572,7 @@ describe('ChatScreen: penanda kirim di baris pesan', () => {
     await waitFor(() => {
       expect(mockSendChatMessage).toHaveBeenCalledTimes(1);
     });
-    const payload = mockSendChatMessage.mock.calls[0][0] as { id: string };
-    const idPesan = payload.id;
+    const idPesan = String(mockSendChatMessage.mock.calls[0][0].id);
 
     await act(async () => {
       mockSocketState.fireNewMessage({

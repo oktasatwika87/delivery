@@ -22,10 +22,7 @@ import { CustomerHomeScreen } from './CustomerHomeScreen';
 import { OrderCreateScreen } from './OrderCreateScreen';
 import { OrderTrackingScreen } from './OrderTrackingScreen';
 import { ChatScreen } from '../screens/ChatScreen';
-import {
-  InitialWindowProvider,
-  withInitialWindow,
-} from '../components/motion/InitialWindow';
+import { InitialWindowProvider } from '../components/motion/InitialWindow';
 import { animasiLembar, animasiTumpukan } from '../components/motion/animasiTumpukan';
 import { TEMA_CUSTOMER, ThemeProvider } from '../theme/ThemeProvider';
 
@@ -37,9 +34,6 @@ export type CustomerStackParamList = {
 };
 
 const Stack = createNativeStackNavigator<CustomerStackParamList>();
-
-// Pembungkus layar dibuat sekali di tingkat modul.
-const ChatDenganJendela = withInitialWindow(ChatScreen);
 
 type PropsStatusOrder = NativeStackScreenProps<
   CustomerStackParamList,
@@ -132,6 +126,29 @@ function LayarBuatOrder({
   );
 }
 
+/**
+ * Layar chat customer.
+ *
+ * Layar ini memakai tema terang, jadi isinya perlu dibungkus sendiri.
+ * Kerangka layar mendapat jendela awal dari sini, sejak layar dibuka.
+ */
+function LayarChat({
+  navigation,
+  route,
+}: NativeStackScreenProps<CustomerStackParamList, 'Chat'>): React.JSX.Element {
+  return (
+    <ThemeProvider name={TEMA_CUSTOMER}>
+      <InitialWindowProvider>
+        <ChatScreen
+          roomId={route.params.roomId}
+          lawan="Driver"
+          onBack={() => navigation.goBack()}
+        />
+      </InitialWindowProvider>
+    </ThemeProvider>
+  );
+}
+
 interface CustomerStackProps {
   onLogout: () => void;
 }
@@ -158,7 +175,7 @@ export function CustomerStack({ onLogout }: CustomerStackProps): React.JSX.Eleme
         {({ navigation }) => <LayarBuatOrder navigation={navigation} />}
       </Stack.Screen>
       <Stack.Screen name="OrderTracking" component={LayarStatusOrder} />
-      <Stack.Screen name="Chat" component={ChatDenganJendela} />
+      <Stack.Screen name="Chat" component={LayarChat} />
     </Stack.Navigator>
   );
 }
