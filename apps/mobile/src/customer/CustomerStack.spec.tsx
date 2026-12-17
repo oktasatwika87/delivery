@@ -20,7 +20,15 @@ interface OpsiNavigator {
   animation?: string;
 }
 
+/** Opsi tiap route, supaya tes bisa memeriksa animasi tiap layar. */
+interface OpsiRute {
+  animation?: string;
+}
+
 const mockOpsiNavigator: OpsiNavigator = {};
+
+/** Opsi route yang tercatat, diisi waktu Navigator dirender. */
+const mockOpsiRoute: Record<string, OpsiRute> = {};
 
 /** Navigasi yang dipakai layar status order. */
 interface NavigasiStatusOrder {
@@ -118,11 +126,14 @@ jest.mock('@react-navigation/native-stack', () => ({
       name: routeName,
       component,
       children: renderChildren,
+      options,
     }: {
       name: string;
       component?: ComponentType<PropsLayarStatusOrder>;
       children?: (props: { navigation: unknown }) => ReactElement;
+      options?: OpsiRute;
     }): null => {
+      mockOpsiRoute[routeName] = options ?? {};
       if (component !== undefined) {
         mockScreenComponents[routeName] = component;
         if (routeName === 'OrderTracking') {
@@ -345,6 +356,9 @@ describe('CustomerStack', () => {
     }
     mockOpsiNavigator.headerShown = undefined;
     mockOpsiNavigator.animation = undefined;
+    for (const key of Object.keys(mockOpsiRoute)) {
+      delete mockOpsiRoute[key];
+    }
     mockKomponenStatusOrder = null;
     mockStatusOrder.props = null;
     mockStatusOrder.namaTema = null;
@@ -502,6 +516,23 @@ describe('CustomerStack', () => {
     const props = mockBeranda.props;
     if (props === null) throw new Error('beranda tidak dirender');
     expect(props.onLogout).toBe(onLogout);
+  });
+
+  it('rute buat order memakai animasi lembar dari bawah', () => {
+    render(<CustomerStack onLogout={jest.fn()} />);
+
+    expect(mockOpsiRoute.OrderCreate.animation).toBe('slide_from_bottom');
+    expect(mockOpsiRoute.CustomerHome.animation).toBeUndefined();
+    expect(mockOpsiRoute.OrderTracking.animation).toBeUndefined();
+  });
+
+  it('kurangi gerakan mematikan animasi lembar buat order', () => {
+    const spy = jest.spyOn(reanimated, 'useReducedMotion').mockReturnValue(true);
+
+    render(<CustomerStack onLogout={jest.fn()} />);
+
+    expect(mockOpsiRoute.OrderCreate.animation).toBe('none');
+    spy.mockRestore();
   });
 
   it('layar buat order dirender dengan tema customer di dalam jendela awal', () => {

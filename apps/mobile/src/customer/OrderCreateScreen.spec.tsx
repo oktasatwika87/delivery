@@ -7,7 +7,7 @@
  */
 
 import React from 'react';
-import { Alert, StyleSheet } from 'react-native';
+import { Alert, ScrollView, StyleSheet, TextInput } from 'react-native';
 import {
   act,
   fireEvent,
@@ -15,10 +15,13 @@ import {
   waitFor,
   type RenderResult,
 } from '@testing-library/react-native';
+import * as reanimated from 'react-native-reanimated';
 import type { CreateOrderInput, Order } from '@delivery/shared';
 
 import { OrderCreateScreen, type OrderCreateScreenProps } from './OrderCreateScreen';
-import { themes } from '../theme/tokens';
+import { staggerDelay } from '../components/motion/presets';
+import { JARAK_BILAH_BAWAH } from '../components/ScreenFrame';
+import { space, themes } from '../theme/tokens';
 import type { NetworkStatus } from '../map/networkMonitor';
 
 /** Panggilan createOrder yang tercatat. */
@@ -47,7 +50,25 @@ const mockLepas = jest.fn<void, []>();
 // Berapa kali kotak kolom bergetar karena pengiriman gagal.
 var mockJumlahGetar = 0;
 
-// Nama callable dari locationService dipakai hook titik antar.
+// Jeda masuk baris form yang tercatat. Deklarasinya pakai var supaya
+// nilainya belum ada waktu factory jest.mock dipanggil.
+var mockJedaMasuk: number[] = [];
+
+// Preset gerak ditiru supaya jeda masuk tiap baris bisa dicek.
+jest.mock('../components/motion/presets', () => {
+  const asli = jest.requireActual<typeof import('../components/motion/presets')>(
+    '../components/motion/presets',
+  );
+  return {
+    ...asli,
+    enterFromBelow: (jeda = 0) => {
+      mockJedaMasuk?.push(jeda);
+      return asli.enterFromBelow(jeda);
+    },
+  };
+});
+
+// Nama fungsi dari locationService dipakai hook titik antar.
 jest.mock('../map/location', () => ({
   locationService: {
     requestPermission: () => mockRequestPermission(),
@@ -167,6 +188,13 @@ async function tungguLokasi(): Promise<void> {
   }
 }
 
+/** Catat letak sebuah baris form, supaya layar tahu ke mana harus menggulir. */
+function catatLetak(pohon: RenderResult, baris: number, y: number): void {
+  fireEvent(pohon.getByTestId(`baris-form-${baris}`), 'layout', {
+    nativeEvent: { layout: { x: 0, y, width: 320, height: 80 } },
+  });
+}
+
 /** Warna tepi kotak sebuah kolom. */
 function warnaTepi(pohon: RenderResult, testID: string): unknown {
   const kotak = pohon.getByTestId(testID).parent?.parent;
@@ -183,6 +211,7 @@ describe('OrderCreateScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockJumlahGetar = 0;
+    mockJedaMasuk.length = 0;
     penuntas.length = 0;
     mockStatusJaringan.nilai = 'online';
     mockCreateOrder.mockReset();
@@ -199,6 +228,7 @@ describe('OrderCreateScreen', () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     jest.useRealTimers();
   });
 
@@ -674,6 +704,35 @@ describe('OrderCreateScreen', () => {
     });
   });
 
+  it('bilah bawah: pembungkus baris total punya jarak yang sama dengan jarak bilah', async () => {
+    const { pohon } = renderLayar();
+
+    // Pembungkus langsung berarti induk pertama yang tipenya string, bukan
+    // leluhur lain yang kebetulan punya gap.
+    let pembungkus = pohon.getByTestId('baris-total').parent;
+    while (pembungkus !== null && typeof pembungkus.type !== 'string') {
+      pembungkus = pembungkus.parent;
+    }
+    const gaya = StyleSheet.flatten(pembungkus?.props.style);
+
+    expect(gaya?.gap).toBe(JARAK_BILAH_BAWAH);
+
+    await tungguLokasi();
+  });
+
+  it('hanya kolom catatan yang punya contoh isi', async () => {
+    const { pohon } = renderLayar();
+
+    const adaContoh = pohon
+      .UNSAFE_getAllByType(TextInput)
+      .filter((kolom) => kolom.props.placeholder !== undefined);
+
+    expect(adaContoh).toHaveLength(1);
+    expect(adaContoh[0].props.placeholder).toBe('Contoh: titip di pos satpam');
+
+    await tungguLokasi();
+  });
+
   it('offline: tombol kirim mati dengan baris bantu dan order tidak dibuat', async () => {
     mockStatusJaringan.nilai = 'offline';
     const { pohon } = renderLayar();
@@ -753,5 +812,115 @@ describe('OrderCreateScreen', () => {
     // tidak ikut hilang di tes.
 
     await tungguLokasi();
+  });
+
+  it('baris form masuk berurutan: jeda baris pertama dan terakhir', async () => {
+    renderLayar();
+
+    expect(mockJedaMasuk).toContain(200);
+    expect(mockJedaMasuk).toContain(200 + staggerDelay(9));
+
+    await tungguLokasi();
+  });
+
+  it('kirim gagal: layar menggulir ke baris kode pos', async () => {
+    const spyGulir = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
+
+    isiForm(pohon);
+    fireEvent.changeText(pohon.getByTestId('order-kode-pos'), '');
+    catatLetak(pohon, 4, 520);
+
+    tekanKirim(pohon);
+
+    expect(spyGulir).toHaveBeenCalledWith({ y: 520 - space[4], animated: true });
+  });
+
+  it('kirim gagal: layar menggulir ke baris harga', async () => {
+    const spyGulir = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
+
+    isiForm(pohon);
+    fireEvent.changeText(pohon.getByTestId('order-harga'), '');
+    catatLetak(pohon, 8, 1200);
+
+    tekanKirim(pohon);
+
+    expect(spyGulir).toHaveBeenCalledWith({ y: 1200 - space[4], animated: true });
+  });
+
+  it('kirim gagal: layar menggulir ke baris titik antar', async () => {
+    const spyGulir = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    mockGetLastKnown.mockResolvedValue(null);
+
+    const { pohon } = renderLayar();
+
+    isiForm(pohon);
+    catatLetak(pohon, 5, 700);
+
+    tekanKirim(pohon);
+
+    expect(spyGulir).toHaveBeenCalledWith({ y: 700 - space[4], animated: true });
+
+    await tungguLokasi();
+  });
+
+  it('kirim gagal: layar menggulir ke baris paling atas dari beberapa galat', async () => {
+    const spyGulir = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
+
+    catatLetak(pohon, 1, 120);
+    catatLetak(pohon, 8, 1200);
+
+    tekanKirim(pohon);
+
+    expect(spyGulir).toHaveBeenCalledWith({ y: 120 - space[4], animated: true });
+  });
+
+  it('kirim gagal tanpa letak baris: layar tidak menggulir', async () => {
+    const spyGulir = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
+
+    isiForm(pohon);
+    fireEvent.changeText(pohon.getByTestId('order-kode-pos'), '');
+
+    tekanKirim(pohon);
+
+    expect(spyGulir).not.toHaveBeenCalled();
+  });
+
+  it('kurangi gerakan: layar menggulir tanpa animasi', async () => {
+    jest.spyOn(reanimated, 'useReducedMotion').mockReturnValue(true);
+    const spyGulir = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
+
+    isiForm(pohon);
+    fireEvent.changeText(pohon.getByTestId('order-kode-pos'), '');
+    catatLetak(pohon, 4, 520);
+
+    tekanKirim(pohon);
+
+    expect(spyGulir).toHaveBeenCalledWith({ y: 520 - space[4], animated: false });
+  });
+
+  it('kirim yang lolos pemeriksaan: layar tidak menggulir', async () => {
+    const spyGulir = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    const { pohon } = renderLayar();
+    await tungguPosisi(pohon);
+
+    isiForm(pohon);
+    catatLetak(pohon, 1, 120);
+
+    tekanKirim(pohon);
+
+    await waitFor(() => {
+      expect(mockCreateOrder).toHaveBeenCalledTimes(1);
+    });
+    expect(spyGulir).not.toHaveBeenCalled();
   });
 });

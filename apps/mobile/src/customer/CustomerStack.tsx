@@ -26,7 +26,7 @@ import {
   InitialWindowProvider,
   withInitialWindow,
 } from '../components/motion/InitialWindow';
-import { animasiTumpukan } from '../components/motion/animasiTumpukan';
+import { animasiLembar, animasiTumpukan } from '../components/motion/animasiTumpukan';
 import { TEMA_CUSTOMER, ThemeProvider } from '../theme/ThemeProvider';
 
 export type CustomerStackParamList = {
@@ -151,7 +151,10 @@ export function CustomerStack({ onLogout }: CustomerStackProps): React.JSX.Eleme
           <LayarBeranda navigation={navigation} onLogout={onLogout} />
         )}
       </Stack.Screen>
-      <Stack.Screen name="OrderCreate">
+      <Stack.Screen
+        name="OrderCreate"
+        options={{ animation: animasiLembar(kurangiGerak) }}
+      >
         {({ navigation }) => <LayarBuatOrder navigation={navigation} />}
       </Stack.Screen>
       <Stack.Screen name="OrderTracking" component={LayarStatusOrder} />
