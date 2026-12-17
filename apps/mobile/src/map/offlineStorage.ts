@@ -124,10 +124,38 @@ function packInfoFromStatus(pack: OfflinePack, status: OfflinePackStatus): PackI
     // metadata atau skip; UI bagian settings yang hold bounds.
     bounds: [[0, 0], [0, 0]],
     state: stateFromNumber(status.state),
-    percentage: status.percentage,
+    percentage: rapikanPersen(status.percentage),
     completedTileCount: status.completedTileCount,
     completedTileSize: status.completedTileSize,
     requiredResourceCount: status.requiredResourceCount,
+  };
+}
+
+/**
+ * Merapikan persen yang datang dari pustaka.
+ *
+ * Persen yang bukan angka berhingga jadi nol, karena di iOS unduhan yang baru
+ * mulai bisa melaporkan 0 dibagi 0. Selebihnya dijepit antara nol dan
+ * seratus, jadi layar tidak pernah menampilkan angka di luar rentang.
+ */
+function rapikanPersen(persen: number): number {
+  if (!Number.isFinite(persen)) return 0;
+  if (persen < 0) return 0;
+  if (persen > 100) return 100;
+  return persen;
+}
+
+/**
+ * Pengubah bentuk status native jadi info pack, lalu diteruskan ke pendengar.
+ *
+ * Dipakai bersama oleh unduhan, pemantauan, dan lanjutan, jadi bentuk info
+ * yang sampai ke layar selalu sama.
+ */
+function teruskan(
+  listener: ProgressListener,
+): (pack: OfflinePack, status: OfflinePackStatus) => void {
+  return (pack, status) => {
+    listener(packInfoFromStatus(pack, status));
   };
 }
 
@@ -135,6 +163,19 @@ function packInfoFromStatus(pack: OfflinePack, status: OfflinePackStatus): PackI
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Matikan penundaan kabar progres dari pustaka.
+ *
+ * Pustaka membuang kabar yang datang kurang dari 300 milidetik setelah kabar
+ * sebelumnya, termasuk kabar terakhir dari deretan yang berdekatan, jadi
+ * layar bisa tertinggal di persen lama padahal unduhan sudah maju. Bandingannya
+ * memakai tanda lebih besar, jadi nol masih membuang kabar di milidetik yang
+ * sama, makanya dikasih minus satu.
+ */
+function matikanPenundaanProgres(): void {
+  OfflineManager.setProgressEventThrottle(-1);
 }
 
 // Service
@@ -153,6 +194,28 @@ interface OfflineStorageService {
   deletePack(name: string): Promise<void>;
   /** List semua pack yang sudah ter-download. */
   listPacks(): Promise<PackInfo[]>;
+  /**
+   * Pantau unduhan yang sedang jalan.
+   *
+   * Dipakai supaya layar yang dibuka lagi menyambung ke progres yang sedang
+   * berjalan, bukan memulai unduhan baru.
+   */
+  pantau(
+    name: string,
+    onProgress: ProgressListener,
+    onError?: ErrorListener,
+  ): Promise<void>;
+  /**
+   * Lanjutkan unduhan yang terputus.
+   *
+   * Paket diambil dulu, jadi kalau paketnya sudah hilang unduhan tidak bisa
+   * dilanjutkan dan galatnya diteruskan ke pemanggil.
+   */
+  lanjutkan(
+    name: string,
+    onProgress: ProgressListener,
+    onError?: ErrorListener,
+  ): Promise<void>;
   /** Apakah total downloaded tile sudah melewati threshold warning. */
   isStorageLow(): Promise<boolean>;
   /** Total downloaded tile size (bytes). */
@@ -176,6 +239,7 @@ class OfflineStorageServiceImpl implements OfflineStorageService {
       try {
         // Style JSON served by tileserver-gl at /styles/bali/style.json.
         // HTTP URL required, maplibre-native's offline download system rejects file:// URLs.
+        matikanPenundaanProgres();
         await OfflineManager.createPack(
           {
             name: input.name,
@@ -184,18 +248,9 @@ class OfflineStorageServiceImpl implements OfflineStorageService {
             minZoom,
             maxZoom,
           },
-          (_pack, status) => {
-            console.log(`[offlineStorage] download progress: ${input.name}`, {
-              state: status.state,
-              percentage: status.percentage,
-              completedTileCount: status.completedTileCount,
-              completedTileSize: status.completedTileSize,
-              requiredResourceCount: status.requiredResourceCount,
-            });
-            onProgress(packInfoFromStatus(_pack, status));
-          },
+          teruskan(onProgress),
           (_pack, err) => {
-            console.error(`[offlineStorage] download error: ${input.name}`, err.message ?? err);
+            console.warn(`[offlineStorage] download error: ${input.name}`, err.message ?? err);
             onError({ message: err.message ?? String(err) });
           },
         );
@@ -218,6 +273,47 @@ class OfflineStorageServiceImpl implements OfflineStorageService {
 
   async deletePack(name: string): Promise<void> {
     await OfflineManager.deletePack(name);
+    OfflineManager.unsubscribe(name);
+  }
+
+  /**
+   * Pantau unduhan yang sedang jalan.
+   *
+   * Layar yang dibuka lagi menyambung ke progres yang sedang berjalan,
+   * bukan memulai unduhan baru.
+   */
+  async pantau(
+    name: string,
+    onProgress: ProgressListener,
+    onError?: ErrorListener,
+  ): Promise<void> {
+    matikanPenundaanProgres();
+    await OfflineManager.subscribe(
+      name,
+      teruskan(onProgress),
+      (_pack, err) => {
+        if (onError) onError({ message: err.message ?? String(err) });
+      },
+    );
+  }
+
+  /**
+   * Lanjutkan unduhan yang terputus.
+   *
+   * Paket diambil dulu. Kalau paketnya sudah hilang, unduhan tidak bisa
+   * dilanjutkan dan galatnya dilempar ke pemanggil.
+   */
+  async lanjutkan(
+    name: string,
+    onProgress: ProgressListener,
+    onError?: ErrorListener,
+  ): Promise<void> {
+    const pack = await OfflineManager.getPack(name);
+    if (!pack) {
+      throw new Error(`Paket peta ${name} tidak ada, unduhan tidak bisa dilanjutin`);
+    }
+    await this.pantau(name, onProgress, onError);
+    await pack.resume();
   }
 
   async listPacks(): Promise<PackInfo[]> {

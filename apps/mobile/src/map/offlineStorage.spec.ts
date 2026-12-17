@@ -6,10 +6,18 @@
  * - PackInfo transformation
  * - Retry logic
  * - listPacks, deletePack
+ * - Persen dari pustaka dirapikan
+ * - Pantau unduhan yang sedang jalan
+ * - Lanjutkan unduhan yang terputus
  */
 
 import { offlineStorage, stateFromNumber } from './offlineStorage';
-import { OfflineManager, OfflinePackDownloadState } from '@maplibre/maplibre-react-native';
+import {
+  OfflineManager,
+  OfflinePackDownloadState,
+  type OfflinePack,
+  type OfflinePackStatus,
+} from '@maplibre/maplibre-react-native';
 
 // Mock react-native-config
 jest.mock('react-native-config', () => ({
@@ -46,6 +54,34 @@ function mockPackWithStatus(name: string, state: number, percentage: number) {
       completedTileSize: percentage * 1024,
       requiredResourceCount: 100,
     }),
+  };
+}
+
+/**
+ * Paket tiruan untuk pemanggilan pendengar.
+ *
+ * Benda aslinya punya properti privat, jadi benda biasa tidak bisa
+ * menggantikannya. Object.create memberi benda tanpa tipe, jadi tiruan
+ * cukup dibuat dengan cara itu.
+ */
+function paketTiruan(nama: string): OfflinePack {
+  const paket = Object.create(null);
+  paket.name = nama;
+  paket.resume = jest.fn().mockResolvedValue(undefined);
+  return paket;
+}
+
+/** Status tiruan untuk pemanggilan pendengar progres. */
+function statusTiruan(percentage: number): OfflinePackStatus {
+  return {
+    name: 'denpasar',
+    state: 1,
+    percentage,
+    completedResourceCount: 0,
+    completedResourceSize: 0,
+    completedTileCount: 0,
+    completedTileSize: 0,
+    requiredResourceCount: 0,
   };
 }
 
@@ -483,13 +519,138 @@ describe('offlineStorage', () => {
     });
   });
 
+  describe('persen dari pustaka', () => {
+    async function persenDariStatus(percentage: number): Promise<number> {
+      const pack = paketTiruan('denpasar');
+      pack.status = jest.fn().mockResolvedValue(statusTiruan(percentage));
+      jest.mocked(OfflineManager.getPacks).mockResolvedValue([pack]);
+
+      const packs = await offlineStorage.listPacks();
+      return packs[0].percentage;
+    }
+
+    test('persen NaN jadi nol', async () => {
+      expect(await persenDariStatus(NaN)).toBe(0);
+    });
+
+    test('persen tak hingga jadi nol', async () => {
+      expect(await persenDariStatus(Infinity)).toBe(0);
+    });
+
+    test('persen negatif dijepit ke nol', async () => {
+      expect(await persenDariStatus(-5)).toBe(0);
+    });
+
+    test('persen di atas seratus dijepit ke seratus', async () => {
+      expect(await persenDariStatus(150)).toBe(100);
+    });
+  });
+
+  describe('pantau()', () => {
+    test('meneruskan progres ke pendengar', async () => {
+      const onProgress = jest.fn();
+      jest.mocked(OfflineManager.subscribe).mockImplementation(async (_nama, progres) => {
+        progres(paketTiruan('denpasar'), statusTiruan(40));
+      });
+
+      await offlineStorage.pantau('denpasar', onProgress);
+
+      expect(onProgress).toHaveBeenCalledWith(expect.objectContaining({ percentage: 40 }));
+    });
+
+    test('meneruskan galat ke pendengar', async () => {
+      const onError = jest.fn();
+      jest.mocked(OfflineManager.subscribe).mockImplementation(async (_nama, _progres, galat) => {
+        galat(paketTiruan('denpasar'), { name: 'denpasar', message: 'sinyal hilang' });
+      });
+
+      await offlineStorage.pantau('denpasar', jest.fn(), onError);
+
+      expect(onError).toHaveBeenCalledWith({ message: 'sinyal hilang' });
+    });
+  });
+
+  describe('lanjutkan()', () => {
+    test('paket diambil lalu dipantau lalu dilanjutkan', async () => {
+      const pack = paketTiruan('denpasar');
+      const urutan: string[] = [];
+      jest.mocked(OfflineManager.getPack).mockImplementation(async () => {
+        urutan.push('ambil');
+        return pack;
+      });
+      jest.mocked(OfflineManager.subscribe).mockImplementation(async () => {
+        urutan.push('pantau');
+      });
+      pack.resume = jest.fn().mockImplementation(async () => {
+        urutan.push('lanjut');
+      });
+
+      await offlineStorage.lanjutkan('denpasar', jest.fn());
+
+      expect(urutan).toEqual(['ambil', 'pantau', 'lanjut']);
+    });
+
+    test('paket yang tidak ada membuat galat', async () => {
+      jest.mocked(OfflineManager.getPack).mockResolvedValue(undefined);
+
+      await expect(offlineStorage.lanjutkan('denpasar', jest.fn())).rejects.toThrow();
+      expect(OfflineManager.subscribe).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('penundaan kabar progres', () => {
+    test('dimatikan dengan minus satu sebelum createPack', async () => {
+      (OfflineManager.createPack as jest.Mock).mockResolvedValue(undefined);
+
+      await offlineStorage.downloadRegion(
+        { name: 'denpasar', bounds: [[0, 0], [0, 0]] },
+        jest.fn(),
+      );
+
+      expect(OfflineManager.setProgressEventThrottle).toHaveBeenCalledWith(-1);
+      const urutanThrottle = jest.mocked(OfflineManager.setProgressEventThrottle).mock
+        .invocationCallOrder[0];
+      const urutanCreate = (OfflineManager.createPack as jest.Mock).mock.invocationCallOrder[0];
+      expect(urutanThrottle).toBeLessThan(urutanCreate);
+    });
+
+    test('dimatikan dengan minus satu sebelum subscribe', async () => {
+      jest.mocked(OfflineManager.subscribe).mockImplementation(async () => undefined);
+
+      await offlineStorage.pantau('denpasar', jest.fn());
+
+      expect(OfflineManager.setProgressEventThrottle).toHaveBeenCalledWith(-1);
+      const urutanThrottle = jest.mocked(OfflineManager.setProgressEventThrottle).mock
+        .invocationCallOrder[0];
+      const urutanSubscribe = jest.mocked(OfflineManager.subscribe).mock.invocationCallOrder[0];
+      expect(urutanThrottle).toBeLessThan(urutanSubscribe);
+    });
+  });
+
   describe('deletePack()', () => {
+    beforeEach(() => {
+      jest.mocked(OfflineManager.deletePack).mockResolvedValue(undefined);
+    });
+
     test('calls OfflineManager.deletePack with correct name', async () => {
       (OfflineManager.deletePack as jest.Mock).mockResolvedValue(undefined);
 
       await offlineStorage.deletePack('denpasar');
 
       expect(OfflineManager.deletePack).toHaveBeenCalledWith('denpasar');
+    });
+
+    test('melepas pendengar setelah paket dihapus', async () => {
+      await offlineStorage.deletePack('denpasar');
+
+      expect(OfflineManager.unsubscribe).toHaveBeenCalledWith('denpasar');
+    });
+
+    test('kalau hapus gagal pendengar tidak dilepas', async () => {
+      jest.mocked(OfflineManager.deletePack).mockRejectedValue(new Error('gagal hapus'));
+
+      await expect(offlineStorage.deletePack('denpasar')).rejects.toThrow('gagal hapus');
+      expect(OfflineManager.unsubscribe).not.toHaveBeenCalled();
     });
   });
 });

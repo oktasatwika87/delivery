@@ -9,6 +9,8 @@
  * Reset state via beforeEach di setiap test file.
  */
 
+import type { OfflinePack, OfflinePackStatus } from '@maplibre/maplibre-react-native';
+
 // OfflineManager
 
 const mockPacks = new Map<string, MockOfflinePack>();
@@ -23,6 +25,12 @@ export interface MockOfflinePack {
     requiredResourceCount: number;
   };
 }
+
+/** Pendengar progres unduhan, bentuknya sama dengan pustaka aslinya. */
+type PendengarProgres = (pack: OfflinePack, status: OfflinePackStatus) => void;
+
+/** Pendengar galat unduhan, bentuknya sama dengan pustaka aslinya. */
+type PendengarGalat = (pack: OfflinePack, err: { name: string; message: string }) => void;
 
 const OfflineManager = {
   createPack: jest.fn().mockImplementation((_options, onProgress, _onError) => {
@@ -48,11 +56,29 @@ const OfflineManager = {
     return Promise.resolve(Array.from(mockPacks.values()));
   }),
 
+  // Pantau unduhan yang sedang jalan, bawaannya selesai tanpa isi.
+  subscribe: jest
+    .fn<Promise<void>, [string, PendengarProgres, PendengarGalat]>()
+    .mockResolvedValue(undefined),
+
+  // Lepas pendengar, bawaannya tidak melakukan apa-apa.
+  unsubscribe: jest.fn<void, [string]>(),
+
+  // Ambil satu paket, bawaannya tidak ada.
+  getPack: jest.fn<Promise<OfflinePack | undefined>, [string]>().mockResolvedValue(undefined),
+
+  // Setel penundaan kabar progres, bawaannya mencatat nilai yang dipakai.
+  setProgressEventThrottle: jest.fn<void, [number]>(),
+
   _reset: () => {
     mockPacks.clear();
     (OfflineManager.createPack as jest.Mock).mockClear();
     (OfflineManager.deletePack as jest.Mock).mockClear();
     (OfflineManager.getPacks as jest.Mock).mockClear();
+    jest.mocked(OfflineManager.subscribe).mockClear();
+    jest.mocked(OfflineManager.unsubscribe).mockClear();
+    jest.mocked(OfflineManager.getPack).mockClear();
+    jest.mocked(OfflineManager.setProgressEventThrottle).mockClear();
   },
 };
 
@@ -165,7 +191,7 @@ const MapLibreGL = {
 
 // Type re-exports (for imports in source)
 
-export type { OfflinePack, OfflinePackStatus } from '@maplibre/maplibre-react-native';
+export type { OfflinePack, OfflinePackStatus };
 export type { Location } from '@maplibre/maplibre-react-native';
 
 // Root module export
