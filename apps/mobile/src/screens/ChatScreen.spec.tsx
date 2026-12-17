@@ -15,6 +15,7 @@ import { render, waitFor, act, fireEvent } from '@testing-library/react-native';
 import { Database, appSchema, tableSchema } from '@nozbe/watermelondb';
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as reanimated from 'react-native-reanimated';
 
 import { ChatMessageModel } from '../db/models/ChatMessageModel';
 
@@ -33,6 +34,33 @@ jest.mock('@nozbe/watermelondb/react', () => ({
 jest.mock('@nozbe/watermelondb', () => {
   const asli = jest.requireActual('@nozbe/watermelondb');
   return { __esModule: true, ...asli };
+});
+
+// --- Tiruan FlatList yang bisa digulir ---
+// Tiruan FlatList bersama tidak bisa diperiksa, jadi modul react-native
+// ditiru hanya di file ini: isi aslinya disebar, lalu FlatList diganti
+// pembungkus forwardRef. Isinya tetap digambar FlatList tiruan yang lama,
+// tapi ref-nya memberi scrollToOffset berupa jest.fn.
+// Animated.FlatList mengambil FlatList dari modul yang sama, jadi ikut
+// terganti.
+jest.mock('react-native', () => {
+  const RN = jest.requireActual<typeof import('react-native')>('react-native');
+  const ReactMod = jest.requireActual<typeof import('react')>('react');
+  const mockScrollToOffset = jest.fn();
+  const FlatList = ReactMod.forwardRef(
+    (props: PropsDaftar, ref: React.Ref<unknown>) => {
+      ReactMod.useImperativeHandle(ref, () => ({
+        scrollToOffset: mockScrollToOffset,
+      }));
+      return ReactMod.createElement(RN.FlatList, props);
+    },
+  );
+  FlatList.displayName = 'FlatList';
+  return {
+    ...RN,
+    FlatList,
+    mockScrollToOffset,
+  };
 });
 
 // --- Mock react-native-config ---
@@ -218,11 +246,28 @@ mockSocketState.fireNewMessage = (message: unknown): void => {
 };
 
 // --- Import setelah semua mock ---
-import { ChatScreen } from './ChatScreen';
+import {
+  ChatScreen,
+  GERAK_KELUAR_KOSONG,
+  GERAK_MASUK_HARI,
+  GERAK_MASUK_LAWAN,
+  GERAK_MASUK_SENDIRI,
+} from './ChatScreen';
 
-const mockInsets = useSafeAreaInsets as jest.MockedFunction<
-  typeof useSafeAreaInsets
+/** Props daftar pesan, dipakai pembungkus FlatList tiruan. */
+type PropsDaftar = React.ComponentProps<
+  typeof import('react-native').FlatList
 >;
+
+/** Catatan panggilan scrollToOffset waktu layar mengirim pesan. */
+const mockScrollToOffset = jest.requireMock<{
+  mockScrollToOffset: jest.Mock<
+    void,
+    [{ offset: number; animated?: boolean }]
+  >;
+}>('react-native').mockScrollToOffset;
+
+const mockInsets = jest.mocked(useSafeAreaInsets);
 
 // --- Database WatermelonDB sungguhan untuk tes status pesan ---
 // Tes label dan penanda kirim butuh observe yang benar-benar memancarkan
@@ -592,5 +637,140 @@ describe('ChatScreen: penanda kirim di baris pesan', () => {
       expect(baris[0]._raw._status).toBe('synced');
       expect(baris[0]._raw._changed).toBe('');
     });
+  });
+});
+
+// Gerak pesan yang baru masuk
+describe('ChatScreen: gerak pesan', () => {
+  let db: Database;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    resetMockSocketState();
+    mockStatusJaringan = 'online';
+    mockInsets.mockReturnValue({ top: 0, bottom: 0, left: 0, right: 0 });
+    db = buatDatabase();
+  });
+
+  function renderLayar() {
+    return render(
+      <ChatScreen
+        database={db}
+        roomId="room-abc"
+        lawan="Customer"
+        onBack={jest.fn()}
+      />,
+    );
+  }
+
+  test('pesan sendiri naik dari kolom ketik', async () => {
+    const { findByText, getAllByTestId } = renderLayar();
+
+    // Layar kosong dulu, jadi pesan ini benar-benar pesan baru.
+    expect(await findByText('Belum ada pesan.')).toBeTruthy();
+
+    await act(async () => {
+      await simpanPesan(db, 'halo', 'user-driver-1', Date.now());
+    });
+
+    expect(await findByText('halo')).toBeTruthy();
+
+    const baris = getAllByTestId('baris-masuk');
+    expect(baris[0].props.entering).toBe(GERAK_MASUK_SENDIRI);
+  });
+
+  test('pesan lawan masuk dari kiri', async () => {
+    const { findByText, getAllByTestId } = renderLayar();
+
+    expect(await findByText('Belum ada pesan.')).toBeTruthy();
+
+    await act(async () => {
+      await simpanPesan(db, 'halo', 'user-customer-9', Date.now());
+    });
+
+    expect(await findByText('halo')).toBeTruthy();
+
+    const baris = getAllByTestId('baris-masuk');
+    expect(baris[0].props.entering).toBe(GERAK_MASUK_LAWAN);
+  });
+
+  test('baris hari pudar masuk', async () => {
+    const { findByText, getAllByTestId } = renderLayar();
+
+    expect(await findByText('Belum ada pesan.')).toBeTruthy();
+
+    await act(async () => {
+      await simpanPesan(db, 'halo', 'user-driver-1', Date.now());
+    });
+
+    expect(await findByText('halo')).toBeTruthy();
+
+    const baris = getAllByTestId('baris-masuk');
+    expect(baris[1].props.entering).toBe(GERAK_MASUK_HARI);
+  });
+
+  test('isi data pertama tidak bergerak', async () => {
+    // Pesan sudah ada sebelum layar dibuka, jadi ini isi data pertama.
+    await simpanPesan(db, 'halo', 'user-driver-1', Date.now());
+
+    const { findByText, getAllByTestId } = renderLayar();
+
+    expect(await findByText('halo')).toBeTruthy();
+
+    const baris = getAllByTestId('baris-masuk');
+    expect(baris[0].props.entering).toBeUndefined();
+  });
+
+  test('layar kosong keluar dengan pudar', async () => {
+    const { findByTestId } = renderLayar();
+
+    const kosong = await findByTestId('chat-kosong');
+    expect(kosong.props.exiting).toBe(GERAK_KELUAR_KOSONG);
+  });
+
+  test('kirim menggulir daftar ke paling bawah', async () => {
+    const { findByText, getByTestId } = renderLayar();
+
+    expect(await findByText('Belum ada pesan.')).toBeTruthy();
+
+    await act(async () => {
+      await simpanPesan(db, 'halo', 'user-driver-1', Date.now());
+    });
+    expect(await findByText('halo')).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.changeText(getByTestId('chat-ketik'), 'dunia');
+    });
+    await act(async () => {
+      fireEvent.press(getByTestId('chat-kirim'));
+    });
+
+    expect(mockScrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: true });
+  });
+
+  test('kurangi gerakan mematikan animasi gulir', async () => {
+    const spy = jest
+      .spyOn(reanimated, 'useReducedMotion')
+      .mockReturnValue(true);
+
+    const { findByText, getByTestId } = renderLayar();
+
+    expect(await findByText('Belum ada pesan.')).toBeTruthy();
+
+    await act(async () => {
+      await simpanPesan(db, 'halo', 'user-driver-1', Date.now());
+    });
+    expect(await findByText('halo')).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.changeText(getByTestId('chat-ketik'), 'dunia');
+    });
+    await act(async () => {
+      fireEvent.press(getByTestId('chat-kirim'));
+    });
+
+    expect(mockScrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
+
+    spy.mockRestore();
   });
 });
