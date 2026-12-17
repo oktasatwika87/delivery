@@ -9,7 +9,6 @@
  *      styleURL (URL, bukan Style JSON), dan state sebagai number.
  *   3. Retry otomatis saat gagal download (3x dengan exponential backoff).
  *   4. Stop-able: pause saat screen unmount (cleanup listener).
- *   5. Warning storage tipis, aggregate pack.size, threshold 200MB.
  *
  * Pakai:
  *   import { offlineStorage, DownloadProgress } from '../map/offlineStorage';
@@ -98,8 +97,6 @@ export const DEFAULT_MAX_ZOOM = 16;
 /** Tile terlalu kecil di z17+ (block-by-block), storage membengkak 4x per zoom. */
 const MAX_RETRY_ATTEMPTS = 3;
 const RETRY_BASE_DELAY_MS = 1_500;
-/** Warning threshold, kalau total downloaded tile > 200MB. */
-const STORAGE_WARNING_BYTES = 200 * 1024 * 1024;
 
 // State mapping
 
@@ -216,12 +213,6 @@ interface OfflineStorageService {
     onProgress: ProgressListener,
     onError?: ErrorListener,
   ): Promise<void>;
-  /** Apakah total downloaded tile sudah melewati threshold warning. */
-  isStorageLow(): Promise<boolean>;
-  /** Total downloaded tile size (bytes). */
-  totalUsedBytes(): Promise<number>;
-  /** Warning sebelum download besar, return pesan kalau tipis, null kalau cukup. */
-  checkStorageBeforeDownload(estimatedTiles?: number): Promise<string | null>;
 }
 
 class OfflineStorageServiceImpl implements OfflineStorageService {
@@ -328,31 +319,6 @@ class OfflineStorageServiceImpl implements OfflineStorageService {
       }
     }
     return results;
-  }
-
-  async isStorageLow(): Promise<boolean> {
-    return (await this.totalUsedBytes()) > STORAGE_WARNING_BYTES;
-  }
-
-  async totalUsedBytes(): Promise<number> {
-    const packs = await this.listPacks();
-    return packs.reduce((sum, p) => sum + p.completedTileSize, 0);
-  }
-
-  /**
-   * Heuristic check sebelum download, kalau ada pack existing yang
-   * sudah besar, atau ukuran estimasi di-download akan melewati
-   * threshold.
-   */
-  async checkStorageBeforeDownload(estimatedTiles: number = 0): Promise<string | null> {
-    const used = await this.totalUsedBytes();
-    // Asumsi: average tile size ~8KB (compressed vector tiles).
-    const projected = used + estimatedTiles * 8 * 1024;
-    if (projected > STORAGE_WARNING_BYTES) {
-      const projectedMB = Math.round(projected / (1024 * 1024));
-      return `Storage warning: download akan menggunakan ~${projectedMB}MB. Pertimbangkan hapus region lama.`;
-    }
-    return null;
   }
 }
 

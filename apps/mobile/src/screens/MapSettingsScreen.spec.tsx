@@ -1,177 +1,395 @@
 /**
- * Unit tests untuk MapSettingsScreen.tsx
+ * Tes layar peta offline.
  *
- * Test focus:
- * - Baris preset yang sedang diunduh menampilkan persen dari listener progres
- * - Event complete memicu baca ulang daftar region
- * - Event error memicu baca ulang daftar region dan error tetap tampil
- * - Event complete kedua untuk pack yang sama tidak memicu baca ulang lagi
- * - Tidak ada pembaruan state setelah layar ditutup
+ * Yang diuji: keadaan kosong dan petunjuknya, tiga galat beserta aksinya,
+ * lembar konfirmasi hapus, dan aturan tombol waktu jaringan tidak ada.
  */
 
 import React from 'react';
-import { Alert } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import type { RenderResult } from '@testing-library/react-native';
 
 import { MapSettingsScreen } from './MapSettingsScreen';
+import { IlustrasiPeta } from '../components/IlustrasiPeta';
 import { offlineStorage } from '../map/offlineStorage';
-import type { DownloadProgress, PackInfo } from '../map/offlineStorage';
+import type { PackInfo } from '../map/offlineStorage';
+import type { NetworkStatus } from '../map/networkMonitor';
+import { space } from '../theme/tokens';
 
-// Mock database, MapSettingsScreen tidak memakai database
-jest.mock('@nozbe/watermelondb/react', () => ({
-  withDatabase: (Component: React.ComponentType<object>) => Component,
+/** Status jaringan yang dipakai layar. */
+const mockStatusJaringan: { nilai: NetworkStatus } = { nilai: 'online' };
+
+/** Keadaan jendela awal yang dipakai layar. */
+const mockJendela: { nilai: boolean } = { nilai: false };
+
+/**
+ * Pemicu selesai keluar lembar.
+ *
+ * Nilainya diisi tiruan lembar setiap kali layar merendernya, jadi tes bisa
+ * memanggilnya waktu lembar dianggap sudah turun.
+ */
+let mockSelesaiKeluar: (() => void) | undefined;
+
+jest.mock('../map/useNetworkStatus', () => ({
+  useNetworkStatus: () => mockStatusJaringan.nilai,
 }));
+
+jest.mock('../components/motion/InitialWindow', () => {
+  const asli = jest.requireActual<typeof import('../components/motion/InitialWindow')>(
+    '../components/motion/InitialWindow',
+  );
+
+  return {
+    __esModule: true,
+    ...asli,
+    // Jendela awal dikendalikan tes, jadi keadaan kosong yang muncul
+    // belakangan bisa dibedakan dari yang tampil sejak layar dibuka.
+    useInitialWindow: () => mockJendela.nilai,
+  };
+});
+
+jest.mock('../components/ConfirmSheet', () => {
+  const asli = jest.requireActual<typeof import('../components/ConfirmSheet')>(
+    '../components/ConfirmSheet',
+  );
+
+  return {
+    ConfirmSheet: (props: import('../components/ConfirmSheet').ConfirmSheetProps) => {
+      // Lembar sungguhan tidak diberi tahu waktu selesai keluar, jadi tes
+      // yang mengatur waktu lembar turun bisa memanggilnya sendiri.
+      mockSelesaiKeluar = props.onSelesaiKeluar;
+      return <asli.ConfirmSheet {...props} onSelesaiKeluar={undefined} />;
+    },
+  };
+});
 
 jest.mock('../map/offlineStorage', () => ({
   offlineStorage: {
-    listPacks: jest.fn<Promise<PackInfo[]>, []>(),
+    listPacks: jest.fn(),
     downloadRegion: jest.fn(),
-    checkStorageBeforeDownload: jest.fn<Promise<string | null>, []>(),
-    deletePack: jest.fn<Promise<void>, [string]>(),
+    pantau: jest.fn(),
+    lanjutkan: jest.fn(),
+    deletePack: jest.fn(),
   },
 }));
 
-// Test helpers
-
-function buatPackInfo(override: Partial<PackInfo> = {}): PackInfo {
+/** Bentuk paket untuk daftar. */
+function paket(
+  nama: string,
+  state: 'inactive' | 'active' | 'complete',
+  percentage = 0,
+  ukuran = 0,
+): PackInfo {
   return {
-    name: 'denpasar',
-    bounds: [[115.22, -8.63], [115.18, -8.67]],
-    state: 'complete',
-    percentage: 100,
-    completedTileCount: 100,
-    completedTileSize: 1024,
-    requiredResourceCount: 100,
-    ...override,
-  };
-}
-
-function buatProgres(override: Partial<DownloadProgress> = {}): DownloadProgress {
-  return {
-    name: 'denpasar',
-    bounds: [[115.22, -8.63], [115.18, -8.67]],
-    state: 'active',
-    percentage: 0,
+    name: nama,
+    bounds: [
+      [0, 0],
+      [0, 0],
+    ],
+    state,
+    percentage,
     completedTileCount: 0,
-    completedTileSize: 0,
-    requiredResourceCount: 100,
-    ...override,
+    completedTileSize: ukuran,
+    requiredResourceCount: 0,
   };
-}
-
-/** Listener progres dan error yang diterima offlineStorage.downloadRegion. */
-interface ListenerTertangkap {
-  progres: (progress: DownloadProgress) => void;
-  error: (error: { message: string }) => void;
-}
-
-let tertangkap: ListenerTertangkap | null = null;
-
-/** Tekan tombol Download preset pertama, listener progres akan tertangkap. */
-async function tekanDownload(): Promise<RenderResult> {
-  const layar = render(<MapSettingsScreen database={{ get: jest.fn() }} />);
-  const tombolDownload = await layar.findAllByText('Download');
-  await act(async () => {
-    fireEvent.press(tombolDownload[0]);
-  });
-  return layar;
-}
-
-function jumlahListPacks(): number {
-  return jest.mocked(offlineStorage.listPacks).mock.calls.length;
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
-  tertangkap = null;
-
+  mockStatusJaringan.nilai = 'online';
+  mockJendela.nilai = false;
   jest.mocked(offlineStorage.listPacks).mockResolvedValue([]);
-  jest.mocked(offlineStorage.checkStorageBeforeDownload).mockResolvedValue(null);
-  jest.mocked(offlineStorage.downloadRegion).mockImplementation(
-    (_input, onProgress, onError) => {
-      tertangkap = {
-        progres: onProgress,
-        error: onError ?? (() => {}),
-      };
-      return Promise.resolve({ name: 'denpasar', pack: null });
-    },
-  );
+  jest.mocked(offlineStorage.downloadRegion).mockResolvedValue({
+    name: 'denpasar',
+    pack: null,
+  });
+  jest.mocked(offlineStorage.pantau).mockResolvedValue(undefined);
+  jest.mocked(offlineStorage.lanjutkan).mockResolvedValue(undefined);
+  jest.mocked(offlineStorage.deletePack).mockResolvedValue(undefined);
 });
 
-describe('MapSettingsScreen', () => {
-  describe('progres unduhan', () => {
-    test('baris preset menampilkan persen dari listener progres', async () => {
-      const layar = await tekanDownload();
-      expect(tertangkap).not.toBeNull();
+describe('layar peta offline', () => {
+  it('sebelum daftar terbaca isi layarnya kosong', () => {
+    jest.mocked(offlineStorage.listPacks).mockReturnValue(new Promise<PackInfo[]>(() => {}));
 
-      await act(async () => {
-        tertangkap?.progres(buatProgres({ state: 'active', percentage: 42 }));
-      });
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
 
-      expect(layar.getByText(/42%/)).toBeTruthy();
+    expect(pohon.queryByText('Belum ada peta tersimpan')).toBeNull();
+    expect(pohon.queryByText('Belum diunduh')).toBeNull();
+    expect(pohon.getByText('Peta offline')).toBeTruthy();
+  });
+
+  it('ketiga wilayah yang belum diunduh menampilkan keadaan kosong', async () => {
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+
+    await waitFor(() => expect(pohon.getByText('Belum ada peta tersimpan')).toBeTruthy());
+
+    expect(
+      pohon.getByText('Unduh peta saat ada Wi-Fi supaya peta tetap tampil tanpa sinyal.'),
+    ).toBeTruthy();
+    expect(pohon.getByTestId('wadah-gambar')).toBeTruthy();
+  });
+
+  it('keadaan kosong sejak layar dibuka tidak bergerak', async () => {
+    mockJendela.nilai = true;
+
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+
+    await waitFor(() => expect(pohon.getByText('Belum ada peta tersimpan')).toBeTruthy());
+
+    expect(pohon.getByTestId('keadaan-kosong').props.entering).toBeUndefined();
+    expect(pohon.UNSAFE_getByType(IlustrasiPeta).props.jeda).toBeUndefined();
+  });
+
+  it('keadaan kosong yang muncul belakangan masuk dengan jeda', async () => {
+    jest.mocked(offlineStorage.listPacks).mockResolvedValue([paket('denpasar', 'complete')]);
+
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+    await waitFor(() => expect(pohon.getByLabelText('Hapus peta Denpasar')).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Hapus peta Denpasar'));
+    });
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Ya, Hapus'));
+    });
+    await act(async () => {
+      mockSelesaiKeluar?.();
+    });
+
+    await waitFor(() => expect(pohon.getByText('Belum ada peta tersimpan')).toBeTruthy());
+
+    expect(pohon.getByTestId('keadaan-kosong').props.entering).toBeTruthy();
+    expect(pohon.UNSAFE_getByType(IlustrasiPeta).props.jeda).toBe(300);
+  });
+
+  it('keadaan kosong diberi jarak bawah supaya teksnya tidak rapat ke kartu', async () => {
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+
+    await waitFor(() => expect(pohon.getByText('Belum ada peta tersimpan')).toBeTruthy());
+
+    const gaya = StyleSheet.flatten(pohon.getByTestId('keadaan-kosong').props.style);
+
+    expect(gaya.paddingBottom).toBe(space[4]);
+  });
+
+  it('wilayah yang sudah ada menampilkan petunjuk lengkap', async () => {
+    jest.mocked(offlineStorage.listPacks).mockResolvedValue([paket('denpasar', 'complete')]);
+
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+
+    await waitFor(() =>
+      expect(
+        pohon.getByText(
+          'Unduh peta saat ada Wi-Fi supaya peta tetap tampil tanpa sinyal. ' +
+            'Di luar wilayah yang diunduh, peta hanya menampilkan jalan besar.',
+        ),
+      ).toBeTruthy(),
+    );
+    expect(pohon.queryByText('Belum ada peta tersimpan')).toBeNull();
+  });
+
+  it('galat unduhan tampil dengan aksi coba lagi', async () => {
+    jest.mocked(offlineStorage.downloadRegion).mockRejectedValue(new Error('sinyal hilang'));
+
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+    await waitFor(() => expect(pohon.getByLabelText('Unduh peta Denpasar')).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Unduh peta Denpasar'));
+    });
+
+    await waitFor(() => expect(pohon.getByText('Peta Denpasar gagal diunduh')).toBeTruthy());
+    expect(pohon.getByText('Coba lagi')).toBeTruthy();
+  });
+
+  it('coba lagi mengulang unduhan yang gagal', async () => {
+    jest.mocked(offlineStorage.downloadRegion).mockRejectedValue(new Error('sinyal hilang'));
+
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+    await waitFor(() => expect(pohon.getByLabelText('Unduh peta Denpasar')).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Unduh peta Denpasar'));
+    });
+    await waitFor(() => expect(pohon.getByText('Coba lagi')).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.press(pohon.getByText('Coba lagi'));
+    });
+
+    expect(jest.mocked(offlineStorage.downloadRegion).mock.calls.length).toBe(2);
+  });
+
+  it('galat hapus tampil tanpa aksi', async () => {
+    jest.mocked(offlineStorage.listPacks).mockResolvedValue([paket('denpasar', 'complete')]);
+    jest.mocked(offlineStorage.deletePack).mockRejectedValue(new Error('kunci'));
+
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+    await waitFor(() => expect(pohon.getByLabelText('Hapus peta Denpasar')).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Hapus peta Denpasar'));
+    });
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Ya, Hapus'));
+    });
+    await act(async () => {
+      mockSelesaiKeluar?.();
+    });
+
+    await waitFor(() => expect(pohon.getByText('Peta Denpasar belum terhapus')).toBeTruthy());
+    expect(pohon.queryByText('Coba lagi')).toBeNull();
+  });
+
+  it('galat daftar tampil dengan aksi coba lagi', async () => {
+    jest.mocked(offlineStorage.listPacks).mockRejectedValue(new Error('pustaka mati'));
+
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+
+    await waitFor(() => expect(pohon.getByText('Daftar peta belum bisa dibaca')).toBeTruthy());
+    expect(pohon.getByText('Coba lagi')).toBeTruthy();
+
+    const sebelum = jest.mocked(offlineStorage.listPacks).mock.calls.length;
+    await act(async () => {
+      fireEvent.press(pohon.getByText('Coba lagi'));
+    });
+
+    expect(jest.mocked(offlineStorage.listPacks).mock.calls.length).toBeGreaterThan(sebelum);
+  });
+
+  it('lembar hapus menghapus wilayah yang dipilih', async () => {
+    jest.mocked(offlineStorage.listPacks).mockResolvedValue([paket('denpasar', 'complete')]);
+
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+    await waitFor(() => expect(pohon.getByLabelText('Hapus peta Denpasar')).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Hapus peta Denpasar'));
+    });
+
+    expect(pohon.getByText('Hapus peta Denpasar?')).toBeTruthy();
+    expect(
+      pohon.getByText(
+        'Peta wilayah ini tidak tampil lagi waktu tidak ada sinyal, sampai diunduh ulang.',
+      ),
+    ).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Ya, Hapus'));
+    });
+    await act(async () => {
+      mockSelesaiKeluar?.();
+    });
+
+    await waitFor(() =>
+      expect(jest.mocked(offlineStorage.deletePack)).toHaveBeenCalledWith('denpasar'),
+    );
+  });
+
+  it('hapus jalan setelah lembar selesai turun', async () => {
+    jest.mocked(offlineStorage.listPacks).mockResolvedValue([paket('denpasar', 'complete')]);
+
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+    await waitFor(() => expect(pohon.getByLabelText('Hapus peta Denpasar')).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Hapus peta Denpasar'));
+    });
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Ya, Hapus'));
+    });
+
+    expect(jest.mocked(offlineStorage.deletePack)).not.toHaveBeenCalled();
+
+    await act(async () => {
+      mockSelesaiKeluar?.();
+    });
+
+    expect(jest.mocked(offlineStorage.deletePack)).toHaveBeenCalledWith('denpasar');
+  });
+
+  it('batal tidak menghapus apa-apa walau lembar dibuka lagi', async () => {
+    jest.mocked(offlineStorage.listPacks).mockResolvedValue([paket('denpasar', 'complete')]);
+
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+    await waitFor(() => expect(pohon.getByLabelText('Hapus peta Denpasar')).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Hapus peta Denpasar'));
+    });
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Tidak'));
+    });
+    await act(async () => {
+      mockSelesaiKeluar?.();
+    });
+
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Hapus peta Denpasar'));
+    });
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Ya, Hapus'));
+    });
+
+    expect(jest.mocked(offlineStorage.deletePack)).not.toHaveBeenCalled();
+
+    await act(async () => {
+      mockSelesaiKeluar?.();
+    });
+
+    expect(jest.mocked(offlineStorage.deletePack)).toHaveBeenCalledWith('denpasar');
+  });
+
+  it('lembar hapus dibatalkan tanpa menghapus wilayah', async () => {
+    jest.mocked(offlineStorage.listPacks).mockResolvedValue([paket('denpasar', 'complete')]);
+
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+    await waitFor(() => expect(pohon.getByLabelText('Hapus peta Denpasar')).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Hapus peta Denpasar'));
+    });
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Tidak'));
+    });
+
+    expect(jest.mocked(offlineStorage.deletePack)).not.toHaveBeenCalled();
+  });
+
+  it('jaringan offline mematikan tombol unduh dan menampilkan baris bantu', async () => {
+    mockStatusJaringan.nilai = 'offline';
+
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+    await waitFor(() => expect(pohon.getByLabelText('Unduh peta Denpasar')).toBeTruthy());
+
+    expect(pohon.getByText('Butuh koneksi internet untuk mengunduh peta')).toBeTruthy();
+    expect(pohon.getByLabelText('Unduh peta Denpasar').props.accessibilityState).toMatchObject({
+      disabled: true,
     });
   });
 
-  describe('event complete', () => {
-    test('memicu baca ulang dan region muncul di daftar', async () => {
-      const layar = await tekanDownload();
-      jest.mocked(offlineStorage.listPacks).mockResolvedValue([buatPackInfo()]);
-      const sebelum = jumlahListPacks();
+  it('status jaringan belum diketahui mematikan tombol unduh tanpa baris bantu', async () => {
+    mockStatusJaringan.nilai = 'unknown';
 
-      await act(async () => {
-        tertangkap?.progres(buatProgres({ state: 'complete', percentage: 100 }));
-      });
+    const pohon = render(<MapSettingsScreen onBack={jest.fn()} />);
+    await waitFor(() => expect(pohon.getByLabelText('Unduh peta Denpasar')).toBeTruthy());
 
-      await waitFor(() => {
-        expect(jumlahListPacks()).toBeGreaterThan(sebelum);
-      });
-      expect(layar.getByText('denpasar')).toBeTruthy();
-    });
-
-    test('kedua untuk pack yang sama tidak memicu baca ulang lagi', async () => {
-      await tekanDownload();
-
-      await act(async () => {
-        tertangkap?.progres(buatProgres({ state: 'complete', percentage: 100 }));
-      });
-      const sesudah = jumlahListPacks();
-
-      await act(async () => {
-        tertangkap?.progres(buatProgres({ state: 'complete', percentage: 100 }));
-      });
-
-      expect(jumlahListPacks()).toBe(sesudah);
+    expect(pohon.queryByText('Butuh koneksi internet untuk mengunduh peta')).toBeNull();
+    expect(pohon.getByLabelText('Unduh peta Denpasar').props.accessibilityState).toMatchObject({
+      disabled: true,
     });
   });
 
-  describe('event error', () => {
-    test('memicu baca ulang dan error tetap tampil', async () => {
-      await tekanDownload();
-      const sebelum = jumlahListPacks();
+  it('tombol tutup mengembalikan ke layar sebelumnya', async () => {
+    const onBack = jest.fn();
 
-      await act(async () => {
-        tertangkap?.error({ message: 'Network timeout' });
-      });
+    const pohon = render(<MapSettingsScreen onBack={onBack} />);
 
-      await waitFor(() => {
-        expect(jumlahListPacks()).toBeGreaterThan(sebelum);
-      });
-      expect(Alert.alert).toHaveBeenCalledWith('Download error', 'Network timeout');
+    await act(async () => {
+      fireEvent.press(pohon.getByLabelText('Tutup'));
     });
-  });
 
-  describe('layar ditutup', () => {
-    test('tidak ada pembaruan state setelah layar ditutup', async () => {
-      const layar = await tekanDownload();
-      layar.unmount();
-      const sebelum = jumlahListPacks();
-
-      await act(async () => {
-        tertangkap?.progres(buatProgres({ state: 'complete', percentage: 100 }));
-      });
-
-      expect(jumlahListPacks()).toBe(sebelum);
-    });
+    expect(onBack).toHaveBeenCalled();
   });
 });

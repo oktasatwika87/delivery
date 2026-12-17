@@ -62,7 +62,7 @@ import {
   InitialWindowProvider,
   withInitialWindow,
 } from './src/components/motion/InitialWindow';
-import { animasiTumpukan } from './src/components/motion/animasiTumpukan';
+import { animasiLembar, animasiTumpukan } from './src/components/motion/animasiTumpukan';
 import { TEMA_DRIVER, ThemeProvider } from './src/theme/ThemeProvider';
 import { themes } from './src/theme/tokens';
 
@@ -116,7 +116,23 @@ const OrderDoneDenganTema = (): React.JSX.Element => (
   </ThemeProvider>
 );
 const MapDenganJendela = withInitialWindow(MapScreen);
-const MapSettingsDenganJendela = withInitialWindow(MapSettingsScreen);
+/**
+ * Layar peta offline.
+ *
+ * Layar ini naik dari bawah, jadi isinya memakai tema driver dan
+ * jendela awal, sama seperti layar chat.
+ */
+function LayarPetaOffline({
+  navigation,
+}: NativeStackScreenProps<RootStackParamList, 'MapSettings'>): React.JSX.Element {
+  return (
+    <ThemeProvider name={TEMA_DRIVER}>
+      <InitialWindowProvider>
+        <MapSettingsScreen onBack={() => navigation.goBack()} />
+      </InitialWindowProvider>
+    </ThemeProvider>
+  );
+}
 
 function App(): React.JSX.Element {
   const [ready, setReady] = useState(false);
@@ -481,7 +497,14 @@ function App(): React.JSX.Element {
                 options={{ contentStyle: styles.latarLayarDriver }}
               />
               <Stack.Screen name="Map" component={MapDenganJendela} />
-              <Stack.Screen name="MapSettings" component={MapSettingsDenganJendela} />
+              <Stack.Screen
+                name="MapSettings"
+                component={LayarPetaOffline}
+                options={{
+                  animation: animasiLembar(kurangiGerak),
+                  contentStyle: styles.latarLayarDriver,
+                }}
+              />
             </Stack.Navigator>
             <ThemeProvider name={TEMA_DRIVER}>
               <LembarKeluar {...lembarKeluar.lembar} />

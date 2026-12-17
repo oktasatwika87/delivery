@@ -1,318 +1,285 @@
 /**
- * MapSettingsScreen, manage offline regions.
+ * Layar peta offline.
  *
- * Fungsi:
- *   - Lihat daftar pack yang sudah ter-download (nama + ukuran + state).
- *   - Trigger download region baru (default beberapa kota kerja).
- *   - Hapus pack.
- *
- * Pola: functional component + withDatabase. Observe lewat offlineStorage.listPacks().
- * Tidak observe WatermelonDB table karena data offline region tidak di-cache
- * di sana, pack info langsung dari native layer (MapLibre OfflineManager).
+ * Layar ini menampilkan tiga wilayah peta: keadaan unduhannya, tombol
+ * aksinya, dan bantuan waktu jaringan tidak ada. Keadaan tiap wilayah
+ * disimpan hook, layar cuma membacanya dan meneruskan aksi pengguna.
  */
 
-import React, { useEffect, useState, useCallback, useRef } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { withDatabase } from '@nozbe/watermelondb/react';
-import type { Database } from '@nozbe/watermelondb';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { offlineStorage, type PackInfo, type Bounds } from '../map/offlineStorage';
+import { AppBar } from '../components/AppBar';
+import { Banner } from '../components/Banner';
+import type { BannerAction } from '../components/Banner';
+import { Card } from '../components/Card';
+import { ConfirmSheet } from '../components/ConfirmSheet';
+import { EmptyState } from '../components/EmptyState';
+import { HelpLine } from '../components/HelpLine';
+import { IlustrasiPeta } from '../components/IlustrasiPeta';
+import { ScreenFrame } from '../components/ScreenFrame';
+import { useInitialWindow } from '../components/motion/InitialWindow';
+import { collapseOut, fadeIn, shift } from '../components/motion/presets';
+import { Icon } from '../theme/Icon';
+import { useTheme } from '../theme/ThemeProvider';
+import { size, space, stroke, type } from '../theme/tokens';
+import { BarisWilayah } from '../map/BarisWilayah';
+import { useNetworkStatus } from '../map/useNetworkStatus';
+import { useWilayahPeta } from '../map/useWilayahPeta';
 
-interface PresetRegion {
-  name: string;
+/** Keadaan kosong keluar, tingginya menyusut ke nol. */
+const KELUAR = collapseOut();
+/** Petunjuk masuk, warnanya pudar muncul. */
+const MASUK = fadeIn();
+/** Keadaan kosong yang muncul belakangan, warnanya pudar muncul dengan jeda. */
+const MASUK_KOSONG = fadeIn(200);
+/** Jeda gambar peta mulai digambar, dalam milidetik. */
+const JEDA_GAMBAR = 300;
+/** Kartu wilayah bergeser mulus saat isinya berubah. */
+const GESER = shift();
+
+/** Isi banner galat beserta aksinya. */
+interface IsiBanner {
+  judul: string;
+  aksi?: readonly [BannerAction];
+}
+
+export interface MapSettingsScreenProps {
+  /** Kembali ke layar sebelumnya. */
+  onBack: () => void;
+}
+
+/** Wilayah yang lagi mau dihapus, disimpan supaya judul lembar tetap. */
+interface TargetHapus {
+  nama: string;
   label: string;
-  bounds: Bounds;
 }
 
-// Default presets, area delivery di Bali (tile server saat ini serve Bali bbox).
-// User bisa tambah preset baru dari UI advanced (TODO), atau override via
-// config / API nanti.
-// NOTE: bounds order is NE-first [[neLng, neLat], [swLng, swLat]] per
-// OfflineCreatePackOptions contract.
-const PRESETS: PresetRegion[] = [
-  {
-    name: 'denpasar',
-    label: 'Denpasar',
-    bounds: [
-      [115.22, -8.63], // NE corner (larger lng, larger lat)
-      [115.18, -8.67], // SW corner (smaller lng, smaller lat)
-    ],
-  },
-  {
-    name: 'kuta-badung',
-    label: 'Kuta / Badung',
-    bounds: [
-      [115.22, -8.69], // NE corner (larger lng, larger lat)
-      [115.12, -8.75], // SW corner (smaller lng, smaller lat)
-    ],
-  },
-  {
-    name: 'ubud',
-    label: 'Ubud',
-    bounds: [
-      [115.31, -8.46], // NE corner (larger lng, larger lat)
-      [115.21, -8.54], // SW corner (smaller lng, smaller lat)
-    ],
-  },
-];
-
-interface Props {
-  database: Database;
-}
-
-function MapSettingsBase(_props: Props): React.JSX.Element {
-  const [packs, setPacks] = useState<PackInfo[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [downloadingName, setDownloadingName] = useState<string | null>(null);
-  const [downloadProgress, setDownloadProgress] = useState<number>(0);
-  const [storageWarning, setStorageWarning] = useState<string | null>(null);
-
-  // Layar sudah ditutup, jangan sentuh state lagi.
-  const mountedRef = useRef(true);
-  // Pack yang sudah dibaca ulang setelah selesai, supaya event complete
-  // yang datang lebih dari sekali tidak memicu baca ulang berulang.
-  const selesaiRef = useRef<Set<string>>(new Set());
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  const refresh = useCallback(async () => {
-    try {
-      const list = await offlineStorage.listPacks();
-      if (!mountedRef.current) return;
-      setPacks(list);
-    } catch (err) {
-      console.warn('[MapSettings] listPacks failed:', err);
-    } finally {
-      if (mountedRef.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  const handleDownload = useCallback(
-    async (preset: PresetRegion) => {
-      setDownloadingName(preset.name);
-      setDownloadProgress(0);
-      // Unduhan ulang untuk pack yang sama boleh memicu baca ulang lagi.
-      selesaiRef.current.delete(preset.name);
-
-      const warning = await offlineStorage.checkStorageBeforeDownload();
-      if (warning) setStorageWarning(warning);
-
-      try {
-        await offlineStorage.downloadRegion(
-          {
-            name: preset.name,
-            bounds: preset.bounds,
-            minZoom: 10,
-            maxZoom: 16,
-          },
-          (progress) => {
-            if (!mountedRef.current) return;
-            setDownloadProgress(progress.percentage);
-            // Unduhan selesai, baru daftar region dibaca ulang.
-            if (progress.state !== 'complete') return;
-            if (selesaiRef.current.has(preset.name)) return;
-            selesaiRef.current.add(preset.name);
-            setDownloadingName(null);
-            void refresh();
-          },
-          (error) => {
-            if (!mountedRef.current) return;
-            Alert.alert('Download error', error.message);
-            setDownloadingName(null);
-            void refresh();
-          },
-        );
-        await refresh();
-      } catch (err) {
-        // Error sudah di-handle di onError.
-        console.warn('[MapSettings] download failed:', err);
-        if (mountedRef.current) setDownloadingName(null);
-      }
-    },
-    [refresh],
-  );
-
-  const handleDelete = useCallback(
-    async (name: string) => {
-      Alert.alert('Hapus region', `Hapus offline region "${name}"? Tile akan dihapus dari device.`, [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Hapus',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await offlineStorage.deletePack(name);
-              await refresh();
-            } catch (err) {
-              Alert.alert('Gagal hapus', err instanceof Error ? err.message : 'unknown');
-            }
-          },
-        },
-      ]);
-    },
-    [refresh],
-  );
-
-  if (loading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" />
-      </View>
-    );
-  }
+/**
+ * Keadaan kosong layar, dipakai saat belum ada peta tersimpan.
+ *
+ * Yang sudah tampil sejak layar dibuka tidak bergerak, karena ikut bagian
+ * gambar pertama layar. Yang muncul belakangan masuk dengan jeda, supaya
+ * tidak terlihat di belakang kartu yang masih bergeser.
+ */
+function KeadaanKosong(): React.JSX.Element {
+  const dalamJendela = useInitialWindow();
+  // Keadaan jendela awal waktu keadaan kosong ini dipasang.
+  const [jendelaAwal] = useState(dalamJendela);
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Offline Regions</Text>
-      <Text style={styles.subtitle}>
-        Download area kerja kurir supaya tetap bisa navigasi walau tanpa internet.
-      </Text>
-
-      {storageWarning && (
-        <View style={styles.warningBanner}>
-          <Text style={styles.warningText}>{storageWarning}</Text>
-        </View>
-      )}
-
-      <Text style={styles.sectionTitle}>Download Preset</Text>
-      <View style={styles.presetList}>
-        {PRESETS.map((preset) => {
-          const existing = packs.find((p) => p.name === preset.name);
-          const isDownloading = downloadingName === preset.name;
-          return (
-            <View key={preset.name} style={styles.presetRow}>
-              <View style={styles.presetInfo}>
-                <Text style={styles.presetLabel}>{preset.label}</Text>
-                {existing && !isDownloading && (
-                  <Text style={styles.presetMeta}>{formatBytes(existing.completedTileSize)} · {existing.state}</Text>
-                )}
-                {isDownloading && (
-                  <Text style={styles.presetMeta}>Mendownload… {Math.round(downloadProgress)}%</Text>
-                )}
-              </View>
-              <TouchableOpacity
-                style={styles.actionButton}
-                onPress={() => handleDownload(preset)}
-                disabled={isDownloading || existing?.state === 'active'}
-              >
-                <Text style={styles.actionButtonText}>
-                  {existing ? 'Update' : 'Download'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          );
-        })}
-      </View>
-
-      <Text style={styles.sectionTitle}>Region Terdownload</Text>
-      <FlatList
-        data={packs}
-        keyExtractor={(p) => p.name}
-        renderItem={({ item }) => (
-          <View style={styles.packRow}>
-            <View style={styles.packInfo}>
-              <Text style={styles.packName}>{item.name}</Text>
-              <Text style={styles.packMeta}>
-                {formatBytes(item.completedTileSize)} · {item.state} · {Math.round(item.percentage)}%
-              </Text>
-            </View>
-            <TouchableOpacity style={styles.deleteButton} onPress={() => handleDelete(item.name)}>
-              <Text style={styles.deleteButtonText}>Hapus</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text>Belum ada region terdownload.</Text>
-          </View>
-        }
+    <Animated.View
+      testID="keadaan-kosong"
+      exiting={dalamJendela ? undefined : KELUAR}
+      entering={jendelaAwal ? undefined : MASUK_KOSONG}
+      style={gaya.kosong}
+    >
+      <EmptyState
+        gambar={<IlustrasiPeta jeda={jendelaAwal ? undefined : JEDA_GAMBAR} />}
+        title="Belum ada peta tersimpan"
+        body="Unduh peta saat ada Wi-Fi supaya peta tetap tampil tanpa sinyal."
       />
-    </View>
+    </Animated.View>
   );
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+export function MapSettingsScreen({ onBack }: MapSettingsScreenProps): React.JSX.Element {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const dalamJendela = useInitialWindow();
+  const statusJaringan = useNetworkStatus();
+  const {
+    wilayah,
+    galat,
+    unduh,
+    batal,
+    lanjutkan,
+    hapus,
+    muatUlang,
+    tutupGalat,
+  } = useWilayahPeta();
+
+  // Wilayah yang mau dihapus, dan lembar konfirmasi yang sedang terbuka.
+  const [targetHapus, setTargetHapus] = useState<TargetHapus | null>(null);
+  const [lembarTerbuka, setLembarTerbuka] = useState(false);
+  // Tanda kalau wilayah yang dipilih sudah disetujui hapus. Hapusannya baru
+  // jalan setelah lembar selesai turun, supaya gerak barisnya kelihatan.
+  const akanDihapus = useRef(false);
+
+  /** Nama wilayah di layar, dipakai untuk judul galat. */
+  const labelWilayah = useCallback(
+    (nama?: string): string => {
+      if (!nama) return '';
+      const baris = wilayah?.find((satu) => satu.nama === nama);
+      return baris?.label ?? nama;
+    },
+    [wilayah],
+  );
+
+  /** Ulangi aksi yang gagal, sesuai keadaan barisnya. */
+  const ulangUnduh = useCallback(
+    (nama?: string) => {
+      if (!nama) return;
+      const baris = wilayah?.find((satu) => satu.nama === nama);
+      if (baris?.jenis === 'terputus') {
+        lanjutkan(nama);
+        return;
+      }
+      unduh(nama);
+    },
+    [wilayah, lanjutkan, unduh],
+  );
+
+  /** Isi banner galat, atau null kalau tidak ada galat. */
+  const bannerGalat = useMemo((): IsiBanner | null => {
+    if (!galat) return null;
+    if (galat.jenis === 'daftar') {
+      return {
+        judul: 'Daftar peta belum bisa dibaca',
+        aksi: [{ label: 'Coba lagi', onPress: () => muatUlang() }],
+      };
+    }
+    if (galat.jenis === 'hapus') {
+      return { judul: `Peta ${labelWilayah(galat.nama)} belum terhapus` };
+    }
+    return {
+      judul: `Peta ${labelWilayah(galat.nama)} gagal diunduh`,
+      aksi: [{ label: 'Coba lagi', onPress: () => ulangUnduh(galat.nama) }],
+    };
+  }, [galat, labelWilayah, muatUlang, ulangUnduh]);
+
+  /** Buka lembar konfirmasi hapus untuk satu wilayah. */
+  const bukaHapus = useCallback(
+    (nama: string) => {
+      setTargetHapus({ nama, label: labelWilayah(nama) });
+      setLembarTerbuka(true);
+    },
+    [labelWilayah],
+  );
+
+  /** Tandai wilayah yang dipilih akan dihapus, lalu tutup lembar. */
+  const konfirmasiHapus = useCallback(() => {
+    akanDihapus.current = true;
+    setLembarTerbuka(false);
+  }, []);
+
+  /** Tutup lembar tanpa menghapus apa pun. */
+  const tutupLembar = useCallback(() => {
+    setLembarTerbuka(false);
+  }, []);
+
+  /** Sesudah lembar selesai turun, hapus wilayah yang ditandai. */
+  const selesaiKeluar = useCallback(() => {
+    if (akanDihapus.current && targetHapus) {
+      hapus(targetHapus.nama);
+    }
+    akanDihapus.current = false;
+    setTargetHapus(null);
+  }, [hapus, targetHapus]);
+
+  const online = statusJaringan === 'online';
+  const tanpaSinyal = statusJaringan === 'offline';
+  const semuaBelum = wilayah?.every((satu) => satu.jenis === 'belum') ?? false;
+
+  return (
+    <ScreenFrame
+      header={<AppBar title="Peta offline" onBack={onBack} ikonKembali="close" />}
+    >
+      <ScrollView
+        style={gaya.gulir}
+        contentContainerStyle={[gaya.isi, { paddingBottom: space[6] + insets.bottom }]}
+      >
+        {wilayah ? (
+          <>
+            {semuaBelum ? (
+              <KeadaanKosong />
+            ) : (
+              <Animated.View entering={dalamJendela ? undefined : MASUK} style={gaya.petunjuk}>
+                <Icon name="info" size={size.iconMd} color={colors.info} />
+                <Text style={[gaya.teksPetunjuk, { color: colors.textMuted }]}>
+                  Unduh peta saat ada Wi-Fi supaya peta tetap tampil tanpa sinyal. Di luar wilayah
+                  yang diunduh, peta hanya menampilkan jalan besar.
+                </Text>
+              </Animated.View>
+            )}
+
+            {bannerGalat ? (
+              <Banner
+                tone="danger"
+                title={bannerGalat.judul}
+                onClose={tutupGalat}
+                actions={bannerGalat.aksi}
+              />
+            ) : null}
+
+            <Animated.View layout={dalamJendela ? undefined : GESER}>
+              <Card accessibilityLabel="Wilayah">
+                {wilayah.map((baris, indeks) => (
+                  <View key={baris.nama}>
+                    {indeks > 0 ? (
+                      <View style={[gaya.garis, { backgroundColor: colors.line }]} />
+                    ) : null}
+                    <BarisWilayah
+                      wilayah={baris}
+                      online={online}
+                      tanpaSinyal={tanpaSinyal}
+                      onUnduh={unduh}
+                      onBatal={batal}
+                      onLanjutkan={lanjutkan}
+                      onHapus={bukaHapus}
+                    />
+                  </View>
+                ))}
+              </Card>
+            </Animated.View>
+
+            {tanpaSinyal ? (
+              <HelpLine text="Butuh koneksi internet untuk mengunduh peta" />
+            ) : null}
+          </>
+        ) : null}
+      </ScrollView>
+
+      <ConfirmSheet
+        visible={lembarTerbuka}
+        title={`Hapus peta ${targetHapus?.label ?? ''}?`}
+        message="Peta wilayah ini tidak tampil lagi waktu tidak ada sinyal, sampai diunduh ulang."
+        confirmLabel="Ya, Hapus"
+        tone="danger"
+        peran="driver"
+        onConfirm={konfirmasiHapus}
+        onCancel={tutupLembar}
+        onSelesaiKeluar={selesaiKeluar}
+      />
+    </ScreenFrame>
+  );
 }
 
-const enhance = withDatabase(MapSettingsBase);
-
-export { enhance as MapSettingsScreen };
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff', padding: 16 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 22, fontWeight: '700', color: '#111827' },
-  subtitle: { fontSize: 13, color: '#6b7280', marginTop: 4, marginBottom: 16 },
-  warningBanner: {
-    backgroundColor: '#fef3c7',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 16,
+const gaya = StyleSheet.create({
+  gulir: {
+    flex: 1,
   },
-  warningText: { color: '#92400e', fontSize: 13 },
-  sectionTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#6b7280',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginTop: 12,
-    marginBottom: 8,
+  isi: {
+    paddingHorizontal: space[4],
+    paddingTop: space[2],
+    gap: space[3],
   },
-  presetList: { marginBottom: 16 },
-  presetRow: {
+  kosong: {
+    overflow: 'hidden',
+    paddingBottom: space[4],
+  },
+  petunjuk: {
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f3f4f6',
+    alignItems: 'flex-start',
+    gap: space[2],
   },
-  presetInfo: { flex: 1 },
-  presetLabel: { fontSize: 15, fontWeight: '600', color: '#111827' },
-  presetMeta: { fontSize: 12, color: '#6b7280', marginTop: 2 },
-  actionButton: {
-    backgroundColor: '#2563eb',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 6,
+  teksPetunjuk: {
+    ...type.bodySm,
+    flex: 1,
   },
-  actionButtonText: { color: '#fff', fontSize: 13, fontWeight: '600' },
-  packRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f3f4f6',
+  garis: {
+    height: stroke.hairline,
   },
-  packInfo: { flex: 1 },
-  packName: { fontSize: 15, fontWeight: '600', color: '#111827' },
-  packMeta: { fontSize: 12, color: '#6b7280', marginTop: 2 },
-  deleteButton: {
-    backgroundColor: '#fee2e2',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 6,
-  },
-  deleteButtonText: { color: '#991b1b', fontSize: 13, fontWeight: '500' },
-  empty: { padding: 24, alignItems: 'center' },
 });
