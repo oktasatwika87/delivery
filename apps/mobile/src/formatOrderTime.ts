@@ -40,6 +40,52 @@ function samaTanggal(a: Date, b: Date): boolean {
   );
 }
 
+/** Tanggal kemarin dari tanggal yang diberikan. */
+function kemarinDari(sekarang: Date): Date {
+  return new Date(
+    sekarang.getFullYear(),
+    sekarang.getMonth(),
+    sekarang.getDate() - 1,
+  );
+}
+
+/**
+ * Jam saja dari waktu yang diberikan.
+ *
+ * Dipakai buat jam di baris pesan chat, jadi jamnya berdiri sendiri tanpa
+ * tanggal.
+ */
+export function formatJam(ms: number): string {
+  return jamMenit(new Date(ms));
+}
+
+/**
+ * Tanggal saja dari waktu yang diberikan.
+ *
+ * Hari yang sama: "Hari ini"
+ * Kemarin: "Kemarin"
+ * Tanggal lain tahun yang sama: "24 Sep"
+ * Tahun berbeda: "24 Sep 2025"
+ */
+export function formatHari(ms: number, nowMs: number): string {
+  const waktu = new Date(ms);
+  const sekarang = new Date(nowMs);
+
+  if (samaTanggal(waktu, sekarang)) {
+    return 'Hari ini';
+  }
+
+  if (samaTanggal(waktu, kemarinDari(sekarang))) {
+    return 'Kemarin';
+  }
+
+  if (waktu.getFullYear() === sekarang.getFullYear()) {
+    return tanggalBulan(waktu);
+  }
+
+  return `${tanggalBulan(waktu)} ${waktu.getFullYear()}`;
+}
+
 /**
  * Ubah waktu order (ms) jadi teks pendek.
  *
@@ -56,11 +102,7 @@ export function formatOrderTime(ms: number, nowMs: number): string {
     return jamMenit(waktu);
   }
 
-  const kemarin = new Date(
-    sekarang.getFullYear(),
-    sekarang.getMonth(),
-    sekarang.getDate() - 1,
-  );
+  const kemarin = kemarinDari(sekarang);
   if (samaTanggal(waktu, kemarin)) {
     return `Kemarin ${jamMenit(waktu)}`;
   }
