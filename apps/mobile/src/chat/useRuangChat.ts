@@ -1,0 +1,356 @@
+/**
+ * Data chat untuk satu ruang.
+ *
+ * Hook ini mengurus semua sisi data chat: membaca pesan dari basis data
+ * lokal, menjaga sambungan socket, dan mengirim pesan. Layar cuma memakainya.
+ */
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Q } from '@nozbe/watermelondb';
+import type { Database } from '@nozbe/watermelondb';
+import reactNativeUUID from 'react-native-uuid';
+import type { ChatMessage } from '@delivery/shared';
+
+import { ChatMessageModel } from '../db/models/ChatMessageModel';
+import { getCurrentUserId } from '../sync/session';
+import { sendChatMessage } from '../sync/client';
+import { chatSocket } from '../sync/socket';
+import { keadaanPesan } from './barisChat';
+import type { KeadaanPesan, PesanChat } from './barisChat';
+
+/** Isi ruang chat yang dikembalikan hook. */
+export interface RuangChat {
+  /** Pesan urut lama ke baru, atau null kalau datanya belum ada. */
+  pesan: PesanChat[] | null;
+  /** True kalau socket sedang tersambung. */
+  tersambung: boolean;
+  /** Kirim pesan ke ruang ini. */
+  kirim: (isi: string) => Promise<void>;
+}
+
+/**
+ * Bentuk pesan yang disimpan di state.
+ *
+ * Disalin dari baris basis data, bukan memakai modelnya langsung. Model
+ * diubah di tempat, jadi daftar tidak tahu isinya berganti kalau yang
+ * disimpan modelnya.
+ */
+interface BarisPesan {
+  id: string;
+  isi: string;
+  senderId: string;
+  keadaan: KeadaanPesan;
+  waktuMs: number;
+}
+
+export function useRuangChat(database: Database, roomId: string): RuangChat {
+  const [baris, setBaris] = useState<BarisPesan[]>([]);
+  const [sudahAdaData, setSudahAdaData] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [tersambung, setTersambung] = useState(() => chatSocket.isConnected);
+
+  useEffect(() => {
+    getCurrentUserId().then(setUserId);
+  }, []);
+
+  // Bacanya pesan dari basis data lokal.
+  useEffect(() => {
+    let subscription: { unsubscribe: () => void } | null = null;
+
+    const subscribe = async () => {
+      try {
+        const collection = database.get<ChatMessageModel>('chat_messages');
+        // observeWithColumns status supaya perubahan status pesan (misal
+        // PENDING_SEND jadi SENT) langsung digambar ulang.
+        subscription = collection
+          .query(Q.where('room_id', roomId), Q.sortBy('client_created_at', Q.asc))
+          .observeWithColumns(['status'])
+          .subscribe({
+            next: (records) => {
+              setBaris(
+                records.map((record) => ({
+                  id: record.id,
+                  isi: record.body,
+                  senderId: record.senderId,
+                  keadaan: keadaanPesan(record.status),
+                  waktuMs: record.clientCreatedAt,
+                })),
+              );
+              setSudahAdaData(true);
+            },
+            error: (err) => {
+              console.error('[Chat] observe error:', err);
+              setSudahAdaData(true);
+            },
+          });
+      } catch (err) {
+        console.error('[Chat] setup error:', err);
+        setSudahAdaData(true);
+      }
+    };
+
+    subscribe();
+
+    return () => {
+      subscription?.unsubscribe();
+    };
+  }, [database, roomId]);
+
+  // Sambungan socket: dengar statusnya, masuk ke ruang, dan terima pesan baru.
+  useEffect(() => {
+    let unsubNewMessage: (() => void) | null = null;
+    let unsubConnect: (() => void) | null = null;
+    let unsubDisconnect: (() => void) | null = null;
+    let unsubConnectError: (() => void) | null = null;
+    let joined = false;
+    // Penjaga layar ditutup: kalau layar ditutup sebelum connect/join_room,
+    // semua langkah setelah titik itu dilewati supaya tidak emit join_room
+    // atau subscribe ke socket yang tidak lagi relevan.
+    let cancelled = false;
+
+    const setupSocket = async () => {
+      unsubConnect = chatSocket.on('connect', () => {
+        setTersambung(true);
+        // Kalau sudah join sebelumnya dan socket nyambung lagi (reconnect),
+        // kirim ulang join_room supaya server tahu kita masih di room ini.
+        if (joined) {
+          chatSocket.emitToServer('join_room', { roomId });
+        }
+      });
+
+      unsubDisconnect = chatSocket.on('disconnect', () => {
+        setTersambung(false);
+      });
+
+      unsubConnectError = chatSocket.on('connect_error', () => {
+        setTersambung(false);
+      });
+
+      // Socket bisa sudah tersambung sejak sesi dimulai, jadi event `connect`
+      // tidak datang lagi untuk layar ini. Keadaannya dibaca setelah semua
+      // pendengar terpasang, supaya perubahan sesudahnya tetap tertangkap.
+      setTersambung(chatSocket.isConnected);
+
+      if (!chatSocket.isConnected) {
+        try {
+          await chatSocket.connect();
+        } catch (err) {
+          console.warn('[Chat] socket connect failed:', err);
+          return;
+        }
+      }
+
+      // Layar sudah ditutup selagi menunggu connect, jadi emit dan subscribe
+      // setelah titik ini tidak dijalankan.
+      if (cancelled) return;
+
+      try {
+        const ack = await new Promise<{ success: boolean; error?: string }>((resolve) => {
+          chatSocket.emitToServer(
+            'join_room',
+            { roomId },
+            (response: { success: boolean; error?: string }) => {
+              resolve(response);
+            },
+          );
+        });
+        if (ack.success) {
+          joined = true;
+        } else {
+          console.warn('[Chat] join_room failed:', ack.error);
+        }
+      } catch (err) {
+        console.warn('[Chat] join_room error:', err);
+      }
+
+      unsubNewMessage = chatSocket.on<ChatMessage>('new_message', async (message) => {
+        // Pesan dari ruang lain tidak boleh masuk ke ruang ini.
+        if (message.roomId !== roomId) return;
+
+        try {
+          const collection = database.get<ChatMessageModel>('chat_messages');
+          const ada = await collection.find(message.id).catch(() => null);
+
+          if (ada) {
+            // Pesan sudah ada di lokal, jadi statusnya saja yang diupdate.
+            await database.write(async () => {
+              const op = ada.prepareUpdate((r) => {
+                r.status = 'SENT';
+                // Setter di atas menandai baris jadi kotor, jadi _status dan
+                // _changed ditulis paling akhir supaya sinkron tidak
+                // mengirim ulang pesan ini.
+                r._raw._status = 'synced';
+                r._raw._changed = '';
+              });
+              await database.batch(op);
+            });
+            return;
+          }
+
+          const waktu = new Date(message.clientCreatedAt).getTime();
+          await database.write(async () => {
+            const prepared = collection.prepareCreateFromDirtyRaw({
+              id: message.id,
+              _status: 'synced',
+              _changed: '',
+              room_id: message.roomId,
+              sender_id: message.senderId,
+              body: message.body,
+              attachment_json: null,
+              status: 'SENT',
+              client_created_at: waktu,
+              server_created_at: message.serverCreatedAt
+                ? new Date(message.serverCreatedAt).getTime()
+                : null,
+              server_version: message.version,
+              deleted_at: null,
+              failed_sync_attempts: 0,
+              created_at: waktu,
+              updated_at: waktu,
+            });
+            await database.batch(prepared);
+          });
+        } catch (err) {
+          console.error('[Chat] new_message error:', err);
+        }
+      });
+    };
+
+    setupSocket();
+
+    // Pembersihan: keluar dari room dan lepas semua pendengar.
+    return () => {
+      cancelled = true;
+      unsubNewMessage?.();
+      unsubConnect?.();
+      unsubDisconnect?.();
+      unsubConnectError?.();
+
+      if (joined) {
+        chatSocket.emitToServer('leave_room', { roomId });
+      }
+    };
+  }, [database, roomId]);
+
+  /** Tandai pesan sudah terkirim di server. */
+  const tandaiTerkirim = useCallback(
+    async (idPesan: string, versi: number): Promise<void> => {
+      try {
+        const collection = database.get<ChatMessageModel>('chat_messages');
+        const barisPesan = await collection.find(idPesan);
+        await database.write(async () => {
+          const op = barisPesan.prepareUpdate((r) => {
+            r.status = 'SENT';
+            r.serverVersion = versi;
+            // Setter di atas menandai baris jadi kotor, jadi _status dan
+            // _changed ditulis paling akhir supaya sinkron tidak
+            // mengirim ulang pesan ini.
+            r._raw._status = 'synced';
+            r._raw._changed = '';
+          });
+          await database.batch(op);
+        });
+      } catch (err) {
+        console.warn('[Chat] tandai terkirim gagal:', err);
+      }
+    },
+    [database],
+  );
+
+  /** Kirim pesan: simpan lokal dulu, lalu coba socket, lalu cadangan REST. */
+  const kirim = useCallback(
+    async (isi: string): Promise<void> => {
+      const teks = isi.trim();
+      if (!teks || userId === null) return;
+
+      const idPesan = reactNativeUUID.v4();
+      const clientCreatedAt = Date.now();
+
+      try {
+        await database.write(async () => {
+          const prepared = database
+            .get<ChatMessageModel>('chat_messages')
+            .prepareCreateFromDirtyRaw({
+              id: idPesan,
+              _status: 'created',
+              _changed: '',
+              room_id: roomId,
+              sender_id: userId,
+              body: teks,
+              attachment_json: null,
+              status: 'PENDING_SEND',
+              client_created_at: clientCreatedAt,
+              server_created_at: null,
+              server_version: 0,
+              deleted_at: null,
+              failed_sync_attempts: 0,
+              created_at: clientCreatedAt,
+              updated_at: clientCreatedAt,
+            });
+          await database.batch(prepared);
+        });
+      } catch (err) {
+        console.error('[Chat] simpan pesan gagal:', err);
+        return;
+      }
+
+      if (chatSocket.isConnected) {
+        try {
+          const ack = await new Promise<{
+            success: boolean;
+            message?: ChatMessage;
+            error?: string;
+          }>((resolve) => {
+            chatSocket.emitToServer(
+              'send_message',
+              { id: idPesan, roomId, body: teks },
+              (response: {
+                success: boolean;
+                message?: ChatMessage;
+                error?: string;
+              }) => {
+                resolve(response);
+              },
+            );
+          });
+
+          if (ack.success && ack.message) {
+            await tandaiTerkirim(idPesan, ack.message.version);
+            return;
+          }
+          console.warn('[Chat] ack kirim gagal:', ack.error);
+        } catch (err) {
+          console.warn('[Chat] kirim lewat socket gagal:', err);
+        }
+      } else {
+        console.warn('[Chat] socket tidak tersambung, kirim lewat cadangan');
+      }
+
+      try {
+        const response = await sendChatMessage({
+          id: idPesan,
+          roomId,
+          body: teks,
+          clientCreatedAt: new Date(clientCreatedAt).toISOString(),
+        });
+        await tandaiTerkirim(idPesan, response.version);
+      } catch (err) {
+        console.warn('[Chat] kirim lewat cadangan gagal:', err);
+      }
+    },
+    [database, roomId, tandaiTerkirim, userId],
+  );
+
+  const pesan = useMemo<PesanChat[] | null>(() => {
+    if (!sudahAdaData || userId === null) return null;
+    return baris.map((item) => ({
+      id: item.id,
+      isi: item.isi,
+      milikSendiri: item.senderId === userId,
+      keadaan: item.keadaan,
+      waktuMs: item.waktuMs,
+    }));
+  }, [baris, sudahAdaData, userId]);
+
+  return { pesan, tersambung, kirim };
+}
