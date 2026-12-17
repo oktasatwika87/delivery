@@ -55,6 +55,12 @@ interface MockSocketState {
   unsubscribes: jest.Mock<unknown[], []>[];
   connectImpl: () => Promise<void>;
   fireNewMessage: (message: unknown) => void;
+  fireConnect: () => void;
+  fireDisconnect: () => void;
+  /** False kalau server menolak join_room. */
+  joinRoomSuccess: boolean;
+  /** False kalau ack send_message tidak pernah datang. */
+  sendMessageAck: boolean;
 }
 
 const mockSocketState: MockSocketState = {
@@ -67,9 +73,19 @@ const mockSocketState: MockSocketState = {
   fireNewMessage: () => {
     /* diisi di bawah */
   },
+  fireConnect: () => {
+    /* diisi di bawah */
+  },
+  fireDisconnect: () => {
+    /* diisi di bawah */
+  },
+  joinRoomSuccess: true,
+  sendMessageAck: true,
 };
 
 const mockNewMessageListeners: Array<(...args: unknown[]) => void> = [];
+const mockConnectListeners: Array<(...args: unknown[]) => void> = [];
+const mockDisconnectListeners: Array<(...args: unknown[]) => void> = [];
 
 function resetMockSocketState(): void {
   mockSocketState.isConnected = false;
@@ -79,8 +95,12 @@ function resetMockSocketState(): void {
   mockSocketState.unsubscribes = [];
   mockSocketState.connectImpl = () => Promise.resolve();
   mockNewMessageListeners.length = 0;
+  mockConnectListeners.length = 0;
+  mockDisconnectListeners.length = 0;
   tundaUserId = null;
   userIdTersedia = 'user-driver-1';
+  mockSocketState.joinRoomSuccess = true;
+  mockSocketState.sendMessageAck = true;
 }
 
 jest.mock('../sync/socket', () => ({
@@ -93,6 +113,10 @@ jest.mock('../sync/socket', () => ({
       mockSocketState.onCalls.push({ event });
       if (event === 'new_message') {
         mockNewMessageListeners.push(cb);
+      } else if (event === 'connect') {
+        mockConnectListeners.push(cb);
+      } else if (event === 'disconnect') {
+        mockDisconnectListeners.push(cb);
       }
       const unsub = jest.fn();
       mockSocketState.unsubscribes.push(unsub);
@@ -105,7 +129,7 @@ jest.mock('../sync/socket', () => ({
     ): void => {
       if (event === 'join_room') {
         mockSocketState.joinRoomCalls.push({ roomId: payload.roomId });
-        if (ack) ack({ success: true });
+        if (ack) ack({ success: mockSocketState.joinRoomSuccess });
       } else if (event === 'send_message') {
         const id = payload.id ?? '';
         mockSocketState.sendMessageCalls.push({
@@ -113,7 +137,7 @@ jest.mock('../sync/socket', () => ({
           roomId: payload.roomId,
           body: payload.body ?? '',
         });
-        if (ack) {
+        if (ack && mockSocketState.sendMessageAck) {
           ack({
             success: true,
             message: {
@@ -135,6 +159,20 @@ jest.mock('../sync/socket', () => ({
 mockSocketState.fireNewMessage = (message: unknown): void => {
   mockNewMessageListeners.forEach((cb) => cb(message));
 };
+mockSocketState.fireConnect = (): void => {
+  mockConnectListeners.forEach((cb) => cb());
+};
+mockSocketState.fireDisconnect = (): void => {
+  mockDisconnectListeners.forEach((cb) => cb('transport close'));
+};
+
+// --- Mock sinkronisasi, buat menarik data setelah join_room berhasil ---
+const mockPullNow = jest.fn().mockResolvedValue(null);
+jest.mock('../sync', () => ({
+  syncCoordinator: {
+    pullNow: () => mockPullNow(),
+  },
+}));
 
 import { useRuangChat } from './useRuangChat';
 
@@ -405,5 +443,179 @@ describe('useRuangChat', () => {
     mockSocketState.unsubscribes.forEach((unsub) => {
       expect(unsub).toHaveBeenCalled();
     });
+  });
+});
+
+describe('useRuangChat: sambungan dan tarikan data', () => {
+  let db: Database;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    resetMockSocketState();
+    db = buatDatabase();
+  });
+
+  test('connect gagal lalu connect datang: join_room dikirim dan pesan tersimpan', async () => {
+    mockSocketState.connectImpl = () => Promise.reject(new Error('gagal sambung'));
+
+    renderHook(() => useRuangChat(db, 'room-abc'));
+
+    // Pendengar new_message harus aktif walau sambungan belum berhasil.
+    await waitFor(() => {
+      expect(mockSocketState.onCalls.some((call) => call.event === 'new_message')).toBe(true);
+    });
+
+    await act(async () => {
+      mockSocketState.fireNewMessage({
+        id: 'pesan-lawan',
+        roomId: 'room-abc',
+        senderId: 'user-customer-9',
+        body: 'hai',
+        version: 3,
+        clientCreatedAt: new Date().toISOString(),
+        serverCreatedAt: new Date().toISOString(),
+      });
+    });
+
+    await waitFor(async () => {
+      const baris = await db.get<ChatMessageModel>('chat_messages').query().fetch();
+      expect(baris).toHaveLength(1);
+    });
+
+    // Sambungan gagal, jadi belum ada join_room.
+    expect(mockSocketState.joinRoomCalls).toHaveLength(0);
+
+    await act(async () => {
+      mockSocketState.fireConnect();
+    });
+
+    await waitFor(() => {
+      expect(mockSocketState.joinRoomCalls).toHaveLength(1);
+    });
+  });
+
+  test('satu join_room per sambungan: connect untuk sambungan sama tidak mengulang', async () => {
+    mockSocketState.isConnected = true;
+
+    renderHook(() => useRuangChat(db, 'room-abc'));
+
+    await waitFor(() => {
+      expect(mockSocketState.joinRoomCalls).toHaveLength(1);
+    });
+
+    await act(async () => {
+      mockSocketState.fireConnect();
+    });
+
+    expect(mockSocketState.joinRoomCalls).toHaveLength(1);
+  });
+
+  test('data ditarik setelah join_room berhasil', async () => {
+    renderHook(() => useRuangChat(db, 'room-abc'));
+
+    await waitFor(() => {
+      expect(mockSocketState.joinRoomCalls).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(mockPullNow).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  test('data ditarik lagi setelah sambung ulang', async () => {
+    renderHook(() => useRuangChat(db, 'room-abc'));
+
+    await waitFor(() => {
+      expect(mockPullNow).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      mockSocketState.fireDisconnect();
+    });
+    await act(async () => {
+      mockSocketState.fireConnect();
+    });
+
+    await waitFor(() => {
+      expect(mockPullNow).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  test('data tidak ditarik kalau join_room ditolak', async () => {
+    mockSocketState.joinRoomSuccess = false;
+
+    renderHook(() => useRuangChat(db, 'room-abc'));
+
+    await waitFor(() => {
+      expect(mockSocketState.joinRoomCalls).toHaveLength(1);
+    });
+    expect(mockPullNow).not.toHaveBeenCalled();
+  });
+
+  test('layar ditutup: tidak ada join_room lagi dan tidak ada tarikan data', async () => {
+    const { unmount } = renderHook(() => useRuangChat(db, 'room-abc'));
+
+    await waitFor(() => {
+      expect(mockSocketState.joinRoomCalls).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(mockPullNow).toHaveBeenCalledTimes(1);
+    });
+
+    unmount();
+
+    await act(async () => {
+      mockSocketState.fireConnect();
+    });
+
+    expect(mockSocketState.joinRoomCalls).toHaveLength(1);
+    expect(mockPullNow).toHaveBeenCalledTimes(1);
+  });
+
+  test('ack yang tidak pernah datang: cadangan dipakai tepat di 8000 milidetik', async () => {
+    // Timer palsu dipakai supaya batas 8000 milidetik bisa diuji tepat.
+    jest.useFakeTimers({
+      doNotFake: ['Date', 'nextTick', 'queueMicrotask', 'setImmediate', 'performance'],
+    });
+
+    /** Biarkan promise yang sedang berjalan selesai. */
+    async function flushPromise(): Promise<void> {
+      for (let i = 0; i < 20; i += 1) {
+        await act(async () => {
+          jest.advanceTimersByTime(0);
+          await Promise.resolve();
+        });
+      }
+    }
+
+    try {
+      mockSocketState.isConnected = true;
+      mockSocketState.sendMessageAck = false;
+      mockSendChatMessage.mockResolvedValue({ id: 'pesan-cadangan', version: 7 });
+
+      const { result } = renderHook(() => useRuangChat(db, 'room-abc'));
+
+      await flushPromise();
+
+      void result.current.kirim('halo');
+      await flushPromise();
+
+      expect(mockSocketState.sendMessageCalls).toHaveLength(1);
+      expect(mockSendChatMessage).not.toHaveBeenCalled();
+
+      await act(async () => {
+        jest.advanceTimersByTime(7999);
+      });
+      expect(mockSendChatMessage).not.toHaveBeenCalled();
+
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(mockSendChatMessage).toHaveBeenCalledTimes(1);
+
+      const baris = await db.get<ChatMessageModel>('chat_messages').query().fetch();
+      expect(baris).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

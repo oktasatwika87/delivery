@@ -54,6 +54,14 @@ jest.mock('../sync/client', () => ({
   sendChatMessage: (...args: unknown[]) => mockSendChatMessage(...args),
 }));
 
+// --- Mock sinkronisasi, dipakai tarik data setelah join_room berhasil ---
+const mockPullNow = jest.fn().mockResolvedValue(null);
+jest.mock('../sync', () => ({
+  syncCoordinator: {
+    pullNow: () => mockPullNow(),
+  },
+}));
+
 // --- Mock koleksi pesan chat, diam saja, supaya observe tidak error ---
 const mockCollectionQuery = jest.fn().mockReturnValue({
   observe: jest.fn().mockReturnValue({
