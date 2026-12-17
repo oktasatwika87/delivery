@@ -85,6 +85,8 @@ function gaya(term: Instansi): ViewStyle {
 interface Opsi {
   bottomBar?: React.ReactNode;
   connection?: ConnectionBarProps;
+  /** Boleh tanpa bilah koneksi sama sekali. */
+  tanpaKoneksi?: boolean;
   jedaNaikBilahBawah?: number;
   latar?: 'bg' | 'surface';
 }
@@ -94,7 +96,7 @@ function renderKerangka(opsi: Opsi = {}) {
     <ThemeProvider name="gelap">
       <ScreenFrame
         header={<View testID="kepala-layar" />}
-        connection={opsi.connection ?? KONEKSI}
+        connection={opsi.tanpaKoneksi ? undefined : opsi.connection ?? KONEKSI}
         bottomBar={opsi.bottomBar}
         jedaNaikBilahBawah={opsi.jedaNaikBilahBawah}
         latar={opsi.latar}
@@ -285,6 +287,21 @@ describe('kerangka layar', () => {
     const isi = isiLayar(getByTestId('kepala-layar'));
 
     expect(isiBilahBawah(isi).props.entering).toBeUndefined();
+  });
+
+  test('tanpa nilai koneksi bilah koneksi tidak dipasang', () => {
+    const { UNSAFE_queryByType } = renderKerangka({ tanpaKoneksi: true });
+
+    expect(UNSAFE_queryByType(ConnectionBar)).toBeNull();
+  });
+
+  test('tanpa nilai koneksi jarak inset atas tetap ada', () => {
+    mockInsets.mockReturnValue({ top: 62, bottom: 0, left: 0, right: 0 });
+
+    const { getByTestId } = renderKerangka({ tanpaKoneksi: true });
+
+    const gayaPembungkus = gaya(getByTestId('pembungkus-bilah-koneksi'));
+    expect(gayaPembungkus.paddingTop).toBe(62);
   });
 
   test('latar bawaan pakai warna bg tema untuk layar dan bilah bawah', () => {

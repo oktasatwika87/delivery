@@ -480,10 +480,12 @@ export function exitDown(jarak: number): (values: ExitAnimationsValues) => Layou
  * supaya bilah itu kelihatan naik, bukan tiba-tiba muncul di tempat.
  *
  * Jedanya dipakai untuk menunda naik supaya bilah bisa muncul dulu sebelum
- * mulai bergerak.
+ * mulai bergerak. Durasinya bisa diganti pemanggil yang butuh geraknya
+ * lebih lama atau lebih cepat.
  */
 export function naikDariBawah(
   jeda = 0,
+  durasi: number = motion.duration.enter,
 ): (values: EntryAnimationsValues) => LayoutAnimation {
   return (values) => {
     'worklet';
@@ -497,7 +499,7 @@ export function naikDariBawah(
             translateY: withDelay(
               jeda,
               withTiming(0, {
-                duration: motion.duration.enter,
+                duration: durasi,
                 easing: standardEasing,
                 ...KONFIGURASI_GERAK,
               }),

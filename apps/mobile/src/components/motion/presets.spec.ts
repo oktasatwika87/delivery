@@ -297,6 +297,22 @@ describe('pola gerak', () => {
       delay.mockRestore();
     }
   });
+
+  it('naik dari bawah memakai durasi yang diberikan', () => {
+    const timing = jest.spyOn(reanimated, 'withTiming');
+
+    try {
+      naikDariBawah(200, 900)({ ...nilaiMasuk(), targetHeight: 76 });
+
+      expect(timing).toHaveBeenCalledWith(0, {
+        duration: 900,
+        easing: standardEasing,
+        ...KONFIGURASI_GERAK,
+      });
+    } finally {
+      timing.mockRestore();
+    }
+  });
 });
 
 describe('gerak ganti form', () => {

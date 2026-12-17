@@ -30,7 +30,13 @@ export const JARAK_BILAH_BAWAH = space[2];
 export interface ScreenFrameProps {
   /** Kepala layar, misalnya MainHeader atau AppBar. */
   header: React.ReactNode;
-  connection: ConnectionBarProps;
+  /**
+   * Isi bilah koneksi.
+   *
+   * Tanpa nilai, bilah koneksi tidak dipasang. Jarak inset atas tetap ada,
+   * jadi kepala layar tidak ketutup status bar.
+   */
+  connection?: ConnectionBarProps;
   children: React.ReactNode;
   /** Isi bilah bawah. Kalau tidak diisi, bilah tidak dipasang. */
   bottomBar?: React.ReactNode;
@@ -88,12 +94,14 @@ export function ScreenFrame({
               sesudahnya tetap masuk dengan geraknya. Penting untuk layar
               tanpa jendela awal, misalnya layar sukses. */}
           <LayoutAnimationConfig skipEntering>
-            <ConnectionBar
-              status={connection.status}
-              pendingCount={connection.pendingCount}
-              failedCount={connection.failedCount ?? 0}
-              peran={peran}
-            />
+            {connection ? (
+              <ConnectionBar
+                status={connection.status}
+                pendingCount={connection.pendingCount}
+                failedCount={connection.failedCount ?? 0}
+                peran={peran}
+              />
+            ) : null}
           </LayoutAnimationConfig>
         </ThemeProvider>
       </View>
