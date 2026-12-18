@@ -40,11 +40,8 @@ export interface RouteResult {
   /**
    * Kapan rute diambil, epoch ms. Rute live pakai waktu provider selesai,
    * rute dari simpanan pakai waktu simpanannya.
-   *
-   * Opsional supaya pemanggil yang belum butuh waktu ini tidak wajib
-   * mengisinya, tapi nilai ini selalu diisi oleh getRoute.
    */
-  fetchedAt?: number;
+  fetchedAt: number;
 }
 
 /** Error yang dilempar kalau tidak ada rute sama sekali. */

@@ -120,7 +120,7 @@ iOS nolak http ke alamat Tailscale, jadi backend sama tile server di PC saya buk
 `API_BASE_URL` diisi `https://<nama-pc>.<tailnet>.ts.net` dan `TILE_BASE_URL` alamat yang sama
 ditambah `:8443`.
 
-Akun dibuat dari layar daftar di app. Peta offline diunduh dari Settings di layar peta.
+Akun dibuat dari layar daftar di app. Peta offline diunduh dari tombol unduh di layar Rute.
 
 Tes: `pnpm --filter @delivery/backend test`, `pnpm --filter @delivery/mobile test`, dan
 `pnpm typecheck`. Tes e2e backend (`test:e2e`) pakai database dari `.env` yang sama, jadi jangan

@@ -1,79 +1,117 @@
 /**
- * MapScreen, render MapLibre dengan map style lokal, GPS kurir, dan
- * routing rute dari origin (GPS kurir) ke destination (alamat pengiriman).
+ * MapScreen, layar rute untuk driver.
  *
- * Offline-first: ketika area belum ter-download sebagai offline region,
- * tampilkan placeholder (jangan blank screen).
+ * Layar ini menampilkan peta, garis rute, posisi driver, dan pin tujuan.
+ * Isinya berupa kartu rute yang isinya berubah menurut keadaan: rute
+ * hidup, rute dari simpanan, rute yang gagal dihitung, atau posisi yang
+ * belum ketemu.
  *
- * Routing flow:
- *   1. Terima orderId dari navigation params
- *   2. Lookup order dari WatermelonDB
- *   3. Extract destination dari order.addressJson.coordinates
- *   4. Origin = GPS location kurir (currentLocation)
- *   5. Kalau keduanya tersedia, call routeService.getRoute()
- *   6. Render polyline di atas peta
- *   7. Tampilkan indikator cache/error/loading
- *
- * Pola: functional component + withDatabase HOC, sama dengan chat/Login screen.
+ * Peta selalu dipasang, walau wilayah offline belum diunduh, jadi driver
+ * tetap tahu posisi diri dan tujuannya.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Linking,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { useNavigation, useRoute } from '@react-navigation/native';
-import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import MapLibreGL from '@maplibre/maplibre-react-native';
 import { withDatabase } from '@nozbe/watermelondb/react';
 import type { Database } from '@nozbe/watermelondb';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { RootStackParamList } from '../../App';
+import { AppBar } from '../components/AppBar';
+import { Banner } from '../components/Banner';
+import { ScreenFrame } from '../components/ScreenFrame';
+import { formatOrderNumber } from '../formatOrderNumber';
+import { OrderModel } from '../db/models/OrderModel';
 import { buildTileStyle } from '../map/assets/style';
-import { offlineStorage } from '../map/offlineStorage';
+import { KartuRute } from '../map/KartuRute';
+import { kotakRute, tepiRute } from '../map/kameraRute';
 import { locationService } from '../map/location';
 import { networkMonitor, type NetworkStatus } from '../map/networkMonitor';
+import { offlineStorage } from '../map/offlineStorage';
+import { JANGKAR_PIN, PinTujuan } from '../map/PinTujuan';
 import { RouteService } from '../map/routeService';
-import { GraphHopperRoutingProvider } from '../map/routing';
 import { haversineDistance } from '../map/routeSnapshot';
-import { OrderModel } from '../db/models/OrderModel';
-
-type Props = NativeStackScreenProps<RootStackParamList, 'Map'> & {
-  database: Database;
-};
-
-type LngLat = { lng: number; lat: number };
+import { GraphHopperRoutingProvider } from '../map/routing';
+import { barisAlamat, baruDari, judulAngka } from '../map/teksRute';
+import { Icon } from '../theme/Icon';
+import { useTheme } from '../theme/ThemeProvider';
+import { elevation, radius, size, space, type } from '../theme/tokens';
+import { readAlamat, readTitik } from './orderRowRead';
+import type { AlamatBaris } from './orderRowRead';
 
 /** Jarak minimum GPS bergeser (meter) supaya getRoute dipanggil ulang. */
 export const ROUTE_RECALC_DISTANCE_METERS = 300;
 
-function MapScreenBase({ database }: Props): React.JSX.Element {
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const route = useRoute<NativeStackScreenProps<RootStackParamList, 'Map'>['route']>();
+/** Teks atribusi peta, dibuka waktu diketuk. */
+const ATRIBUSI = '\u00a9 OpenMapTiles \u00a9 OpenStreetMap contributors';
+
+/** Tautan halaman hak cipta peta. */
+const TAUTAN_HAK_CIPTA = 'https://www.openstreetmap.org/copyright';
+
+/** Titik asal dan tujuan rute. */
+interface LngLat {
+  lng: number;
+  lat: number;
+}
+
+/**
+ * Navigasi yang dipakai layar rute.
+ *
+ * Hanya sebagian yang dipakai layar ini, jadi tipenya sempit supaya layar
+ * tidak memakai navigasi layar lain.
+ */
+export interface NavigasiRute {
+  /** Kembali ke layar sebelumnya. */
+  goBack: () => void;
+  /** Buka layar peta offline. */
+  navigate: (nama: 'MapSettings') => void;
+  /** Dengarkan kejadian layar, dipakai saat layar kembali fokus. */
+  addListener: (acara: 'focus', pendengar: () => void) => () => void;
+}
+
+/** Parameter rute layar ini, yaitu order yang sedang diantar. */
+export interface RuteParams {
+  params: { orderId: string };
+}
+
+interface Props {
+  database: Database;
+  navigation: NavigasiRute;
+  route: RuteParams;
+}
+
+/** Isi kartu rute, judul dan keterangan. */
+interface IsiKartu {
+  judul: string;
+  keterangan?: string;
+}
+
+function MapScreenBase({
+  database,
+  navigation,
+  route,
+}: Props): React.JSX.Element {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const { orderId } = route.params;
 
-  // Refs
+  // Ref kamera, dipakai buat gerakkan kamera setelah peta terpasang.
   const cameraRef = useRef<MapLibreGL.CameraRef | null>(null);
 
   // Titik asal rute yang dipakai panggilan getRoute terakhir, supaya
-  // update GPS kecil tidak memicu hitung ulang rute.
+  // pembaruan GPS kecil tidak memicu hitung ulang rute.
   const lastRouteOriginRef = useRef<LngLat | null>(null);
 
   // Sudah pernah fitBounds untuk order ini, supaya kamera tidak di-zoom
-  // berulang tiap kali getRoute dipanggil ulang.
+  // berulang tiap kali rute dihitung ulang.
   const hasFitBoundsRef = useRef<boolean>(false);
 
-  // Sudah pernah setCamera ke GPS pertama, supaya GPS berikutnya tidak
-  // menarik kamera lagi. Tidak dibuat kalau rute sudah fitBounds duluan
-  // (lihat efek posisi awal kamera di bawah).
+  // Sudah pernah setCamera ke GPS pertama, jadi GPS berikutnya tidak
+  // menarik kamera lagi.
   const hasCenteredRef = useRef<boolean>(false);
 
   // Nilai isOnline sebelumnya, untuk deteksi transisi false jadi true supaya
-  // rute di-refetch sekali setelah koneksi pulih.
+  // rute dihitung ulang sekali setelah koneksi pulih.
   const prevOnlineRef = useRef<boolean>(false);
 
   // Nomor permintaan rute terakhir. Naik tiap getRoute benar-benar dipanggil,
@@ -90,48 +128,61 @@ function MapScreenBase({ database }: Props): React.JSX.Element {
     };
   }, []);
 
-  // Titik origin/destination yang dipakai untuk fitBounds, supaya konsisten
-  // dengan rute yang sedang dirender.
-  const [routeOrigin, setRouteOrigin] = useState<LngLat | null>(null);
-  const [routeDestination, setRouteDestination] = useState<LngLat | null>(null);
-
-  // Naik tiap koneksi pulih setelah offline; dipakai sebagai id sumber ubin.
-  const [tileGeneration, setTileGeneration] = useState<number>(0);
+  // Status jaringan, dipakai buat pil offline dan pergantian id sumber ubin.
+  const [networkStatus, setNetworkStatus] = useState<NetworkStatus>(
+    networkMonitor.getStatus(),
+  );
+  const isOnline = networkStatus === 'online';
 
   // Pernah offline sejak terakhir online? Status unknown tidak mengubahnya.
   const wasOfflineRef = useRef<boolean>(networkMonitor.getStatus() === 'offline');
 
-  // Memoize style object agar MapLibre tidak re-init tiap render.
+  // Naik tiap koneksi pulih setelah offline, dipakai sebagai id sumber ubin.
+  const [tileGeneration, setTileGeneration] = useState<number>(0);
+
+  // Ada wilayah offline yang siap dipakai? Banner bergantung ini.
+  const [adaWilayah, setAdaWilayah] = useState<boolean>(false);
+
+  // Banner ditutup driver, jadi tidak muncul lagi sampai layar ditutup.
+  const [bannerTutup, setBannerTutup] = useState<boolean>(false);
+
+  // Posisi driver dari GPS.
+  const [currentLocation, setCurrentLocation] = useState<LngLat | null>(null);
+
+  // Order: null berarti belum terbaca, false berarti tidak ditemukan.
+  const [orderAda, setOrderAda] = useState<boolean | null>(null);
+  const [orderTitik, setOrderTitik] = useState<LngLat | null>(null);
+  const [alamat, setAlamat] = useState<AlamatBaris | null>(null);
+
+  // Keadaan rute.
+  const [geometri, setGeometri] = useState<Array<[number, number]> | null>(null);
+  const [ruteAngka, setRuteAngka] = useState<{
+    jarak: number | undefined;
+    durasi: number | undefined;
+  }>({ jarak: undefined, durasi: undefined });
+  const [ruteInfo, setRuteInfo] = useState<{
+    dariSimpanan: boolean;
+    waktu: number;
+  } | null>(null);
+  const [ruteGagal, setRuteGagal] = useState<boolean>(false);
+  const [ruteSedangDihitung, setRuteSedangDihitung] = useState<boolean>(false);
+
+  // Tinggi kartu rute, dipakai buat menjauhkan garis rute dari kartu.
+  const [tinggiKartu, setTinggiKartu] = useState<number>(0);
+
+  // Jarak kartu rute dari bawah layar.
+  const jarakKartu = insets.bottom + space[3];
+
+  // Gaya ubin, dihitung ulang tiap id sumber ubin berubah.
   const mapStyle = useMemo(() => buildTileStyle(tileGeneration), [tileGeneration]);
 
-  // Memoize RouteService instance (sekali, jangan re-create tiap render)
+  // Layanan rute, dibuat sekali per database.
   const routeService = useMemo(() => {
     const provider = new GraphHopperRoutingProvider();
     return new RouteService({ routingProvider: provider, database });
   }, [database]);
 
-  // Network state
-  const [networkStatus, setNetworkStatus] = useState<NetworkStatus>(networkMonitor.getStatus());
-  const isOnline = networkStatus === 'online';
-
-  // Offline region state
-  const [hasOfflineRegion, setHasOfflineRegion] = useState<boolean>(false);
-
-  // GPS state
-  const [currentLocation, setCurrentLocation] = useState<LngLat | null>(null);
-
-  // Order state
-  const [orderDestination, setOrderDestination] = useState<LngLat | null>(null);
-  const [orderError, setOrderError] = useState<string | null>(null);
-
-  // Routing state
-  const [routeGeometry, setRouteGeometry] = useState<Array<[number, number]> | null>(null);
-  const [isRoutingLoading, setIsRoutingLoading] = useState<boolean>(false);
-  const [isFromCache, setIsFromCache] = useState<boolean>(false);
-  const [routeError, setRouteError] = useState<string | null>(null);
-
-  // Network monitor subscription
-
+  // Jaringan dan pergantian id sumber ubin.
   useEffect(() => {
     const unsubscribe = networkMonitor.subscribe((status) => {
       setNetworkStatus(status);
@@ -139,8 +190,7 @@ function MapScreenBase({ database }: Props): React.JSX.Element {
         wasOfflineRef.current = true;
       } else if (status === 'online' && wasOfflineRef.current) {
         // Ubin yang gagal tidak pernah diminta ulang MapLibre, jadi id sumber
-        // ubin diganti supaya server ditanya lagi setelah koneksi pulih
-        // (maplibre-native #4773).
+        // ubin diganti supaya server ditanya lagi setelah koneksi pulih.
         wasOfflineRef.current = false;
         setTileGeneration((gen) => gen + 1);
       }
@@ -149,29 +199,57 @@ function MapScreenBase({ database }: Props): React.JSX.Element {
     return unsubscribe;
   }, []);
 
-  // GPS subscription
+  // Wilayah offline, dibaca waktu layar dipasang dan tiap layar kembali
+  // fokus, jadi banner hilang setelah driver selesai mengunduh wilayah.
+  useEffect(() => {
+    let cancelled = false;
 
+    const bacaWilayah = (): void => {
+      offlineStorage
+        .listPacks()
+        .then((packs) => {
+          if (cancelled) return;
+          setAdaWilayah(packs.some((pack) => pack.state === 'complete'));
+        })
+        .catch((err) => {
+          // Gagal dibaca dianggap tidak ada wilayah, supaya banner muncul
+          // dan driver tahu wilayahnya belum siap.
+          console.warn('[MapScreen] listPacks gagal:', err);
+          if (!cancelled) setAdaWilayah(false);
+        });
+    };
+
+    bacaWilayah();
+    const lepas = navigation.addListener('focus', bacaWilayah);
+    return () => {
+      cancelled = true;
+      lepas();
+    };
+  }, [navigation]);
+
+  // Posisi driver dari GPS.
   useEffect(() => {
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
 
-    // Initial fix dari last-known cache, gak nunggu listener fire.
-    // Kalau null (no permission / no cache), no-op; listener live tetap jalan paralel.
+    // Posisi terakhir dari cache, biar kamera tidak nunggu pendengar.
     locationService.getLastKnown().then((loc) => {
       if (cancelled || !loc) return;
       setCurrentLocation({ lat: loc.coords.latitude, lng: loc.coords.longitude });
     });
 
-    locationService.subscribe((loc: { coords: { latitude: number; longitude: number } }) => {
-      setCurrentLocation({ lat: loc.coords.latitude, lng: loc.coords.longitude });
-    }).then((unsub) => {
-      // Kalau cleanup sudah jalan duluan (component unmount), langsung unsubscribe
-      if (cancelled) {
-        unsub();
-      } else {
-        unsubscribe = unsub;
-      }
-    });
+    locationService
+      .subscribe((loc) => {
+        setCurrentLocation({ lat: loc.coords.latitude, lng: loc.coords.longitude });
+      })
+      .then((unsub) => {
+        // Kalau pembersihan sudah jalan duluan, langsung lepas.
+        if (cancelled) {
+          unsub();
+        } else {
+          unsubscribe = unsub;
+        }
+      });
 
     return () => {
       cancelled = true;
@@ -179,76 +257,45 @@ function MapScreenBase({ database }: Props): React.JSX.Element {
     };
   }, []);
 
-  // Load offline regions
-
+  // Baca order dan titik tujuannya.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      try {
-        const packs = await offlineStorage.listPacks();
-        if (!cancelled) {
-          const usable = packs.filter((p: { state: string }) => p.state === 'complete');
-          setHasOfflineRegion(usable.length > 0);
-        }
-      } catch (err) {
-        console.warn('[MapScreen] listPacks failed:', err);
-        if (!cancelled) setHasOfflineRegion(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
+
+    const bacaOrder = (): void => {
+      database
+        .get<OrderModel>('orders')
+        .find(orderId)
+        .then((order) => {
+          if (cancelled) return;
+          setAlamat(readAlamat(order));
+          setOrderTitik(readTitik(order));
+          setOrderAda(true);
+        })
+        .catch((err) => {
+          console.warn('[MapScreen] order tidak bisa dibaca:', err);
+          if (!cancelled) setOrderAda(false);
+        });
     };
-  }, []);
 
-  // Lookup order & extract destination
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const collection = database.get<OrderModel>('orders');
-        const order = await collection.find(orderId);
-
-        if (cancelled) return;
-
-        // addressJson adalah JSON dengan format DeliveryAddress:
-        // { recipientName, phone, street, city, postalCode, coordinates?: [lng, lat] }
-        // Koordinat di DeliveryAddress mengikuti GeoJSON convention: [lng, lat]
-        const addressJson = order.addressJson as { coordinates?: [number, number] } | null;
-
-        if (addressJson?.coordinates && addressJson.coordinates.length === 2) {
-          // Konversi dari [lng, lat] array ke { lng, lat } object
-          const [lng, lat] = addressJson.coordinates;
-          setOrderDestination({ lng, lat });
-        } else {
-          setOrderError('Alamat pengiriman tidak memiliki koordinat yang valid.');
-        }
-      } catch (err) {
-        if (!cancelled) {
-          console.error('[MapScreen] gagal lookup order:', err);
-          setOrderError('Order tidak ditemukan.');
-        }
-      }
-    })();
+    bacaOrder();
     return () => {
       cancelled = true;
     };
   }, [database, orderId]);
 
-  // Trigger route fetch saat origin & destination tersedia
-
+  // Hitung rute asal dan tujuan.
   useEffect(() => {
-    if (!currentLocation || !orderDestination) {
-      // Belum punya keduanya, biarkan state rute apa adanya. GPS null sebentar
-      // tidak menghapus rute yang sudah tampil.
+    if (!currentLocation || !orderTitik) {
+      // Belum punya keduanya, biarkan state rute apa adanya. Posisi GPS
+      // yang kosong sebentar tidak menghapus rute yang sudah tampil.
       return;
     }
 
     const origin: LngLat = { lng: currentLocation.lng, lat: currentLocation.lat };
-    const destination: LngLat = orderDestination;
+    const destination: LngLat = orderTitik;
 
-    // Throttle: kalau kurir belum bergeser > ROUTE_RECALC_DISTANCE_METERS
-    // dari titik asal rute terakhir, tidak perlu hitung ulang.
+    // Pembatas: kalau driver belum bergeser lebih dari ambang dari titik
+    // asal rute terakhir, tidak perlu hitung ulang.
     if (lastRouteOriginRef.current) {
       const distance = haversineDistance(lastRouteOriginRef.current, origin);
       if (distance <= ROUTE_RECALC_DISTANCE_METERS) {
@@ -256,8 +303,8 @@ function MapScreenBase({ database }: Props): React.JSX.Element {
       }
     }
 
-    // Catat origin sebelum fetch supaya tick GPS berikutnya dalam radius yang
-    // sama tidak menggandakan panggilan walaupun server gagal.
+    // Catat asal sebelum ambil rute, supaya pembacaan GPS berikutnya dalam
+    // radius yang sama tidak menggandakan panggilan walaupun server gagal.
     lastRouteOriginRef.current = origin;
 
     // Permintaan ini tidak dibatalkan walau posisi GPS terus berubah.
@@ -265,39 +312,45 @@ function MapScreenBase({ database }: Props): React.JSX.Element {
     const requestId = ++requestIdRef.current;
 
     (async () => {
-      setIsRoutingLoading(true);
-      setRouteError(null);
+      setRuteSedangDihitung(true);
+      setRuteGagal(false);
 
       try {
         const result = await routeService.getRoute({ origin, destination });
 
-        // Abaikan kalau sudah ada permintaan lebih baru atau layar sudah ditutup.
+        // Abaikan kalau sudah ada permintaan lebih baru atau layar ditutup.
         if (requestIdRef.current === requestId && mountedRef.current) {
-          setRouteGeometry(result.route.geometry);
-          setIsFromCache(result.isFromCache);
-          setRouteError(null);
-          setRouteOrigin(origin);
-          setRouteDestination(destination);
+          setGeometri(result.route.geometry);
+          setRuteAngka({
+            jarak: result.route.distanceMeters,
+            durasi: result.route.durationSeconds,
+          });
+          setRuteInfo({
+            dariSimpanan: result.isFromCache,
+            waktu: result.fetchedAt,
+          });
+          setRuteGagal(false);
         }
       } catch (err) {
+        // Pesan teknis hanya ke log, kartu cukup memakai kalimat biasa.
+        console.warn('[MapScreen] rute gagal dihitung:', err);
         if (requestIdRef.current === requestId && mountedRef.current) {
-          const message = err instanceof Error ? err.message : 'Gagal memuat rute.';
-          setRouteError(message);
-          setRouteGeometry(null);
-          setIsFromCache(false);
+          setGeometri(null);
+          setRuteAngka({ jarak: undefined, durasi: undefined });
+          setRuteInfo(null);
+          setRuteGagal(true);
         }
       } finally {
         if (requestIdRef.current === requestId && mountedRef.current) {
-          setIsRoutingLoading(false);
+          setRuteSedangDihitung(false);
         }
       }
     })();
-  }, [currentLocation, orderDestination, routeService]);
+  }, [currentLocation, orderTitik, routeService]);
 
-  // Pemulihan online
-  // Saat transisi false jadi true, kosongkan lastRouteOriginRef supaya rute di-
-  // refetch pada tick GPS pertama berikutnya. Setelah itu throttling 300 m
-  // berlaku lagi sehingga tidak ada loop pemanggilan.
+  // Pemulihan online: kosongkan titik asal rute terakhir supaya rute di
+  // hitung ulang pada pembacaan GPS pertama berikutnya. Setelah itu pembatas
+  // berlaku lagi sehingga tidak ada loop panggilan.
   useEffect(() => {
     if (isOnline && !prevOnlineRef.current) {
       lastRouteOriginRef.current = null;
@@ -305,46 +358,39 @@ function MapScreenBase({ database }: Props): React.JSX.Element {
     prevOnlineRef.current = isOnline;
   }, [isOnline]);
 
-  // fitBounds ke rute yang baru di-render
-  // Efek ini dipasang SEBELUM efek posisi awal kamera di bawah. Kalau MapView
-  // ter-mount belakangan dan keduanya sudah siap, fitBounds jalan duluan lalu
-  // setEffect posisi awal skip karena hasFitBoundsRef sudah true.
+  // Kamera mengikuti seluruh garis rute, dijauhkan dari kartu dan pil.
+  // Efek ini dipasang sebelum efek posisi awal kamera di bawah, jadi kalau
+  // keduanya siap bersamaan, fitBounds yang menang.
   useEffect(() => {
     if (
       hasFitBoundsRef.current ||
-      !routeGeometry ||
-      routeGeometry.length === 0 ||
-      !routeOrigin ||
-      !routeDestination ||
+      !geometri ||
+      geometri.length < 2 ||
+      tinggiKartu <= 0 ||
       !cameraRef.current
     ) {
       return;
     }
+    const kotak = kotakRute(geometri);
+    if (!kotak) return;
     cameraRef.current.fitBounds(
-      [routeOrigin.lng, routeOrigin.lat],
-      [routeDestination.lng, routeDestination.lat],
-      50, // padding pixels
-      1000, // durasi animasi (ms), bukan zoom
+      kotak.ne,
+      kotak.sw,
+      tepiRute({ tinggiKartu, jarakKartu }),
+      1000,
     );
     hasFitBoundsRef.current = true;
-  }, [routeGeometry, routeOrigin, routeDestination, hasOfflineRegion]);
+  }, [geometri, tinggiKartu, jarakKartu]);
 
-  // Posisi awal kamera: GPS pertama atau fallback Denpasar
-  // Hanya dipanggil sekali, dan hanya kalau:
-  //   - belum pernah fitBounds (kalau sudah, rute yang menang)
-  //   - tidak ada tujuan order (kalau ada, fitBounds yang akan menang dan
-  //     setCamera tidak perlu dijalankan)
-  //
-  // Kalau orderDestination null tapi GPS tiba, kamera di-snap ke GPS supaya
-  // kurir tetap melihat posisinya walau order tidak punya koordinat tujuan.
+  // Posisi awal kamera ke GPS, dipakai kalau order tidak punya titik tujuan.
+  // Kalau order punya titik, fitBounds yang mengatur tampilan.
   useEffect(() => {
     if (
       hasCenteredRef.current ||
       hasFitBoundsRef.current ||
-      orderDestination ||
+      orderTitik ||
       !currentLocation ||
-      !cameraRef.current ||
-      !hasOfflineRegion
+      !cameraRef.current
     ) {
       return;
     }
@@ -354,183 +400,242 @@ function MapScreenBase({ database }: Props): React.JSX.Element {
       animationMode: 'moveTo',
     });
     hasCenteredRef.current = true;
-  }, [currentLocation, hasOfflineRegion, orderDestination]);
+  }, [currentLocation, orderTitik]);
 
-  // Render
+  // Isi kartu rute, dicek dari atas, yang pertama cocok dipakai.
+  const isiKartu = useMemo<IsiKartu | null>(() => {
+    // Order belum terbaca, jadi belum ada yang bisa ditampilkan.
+    if (orderAda === null) return null;
+
+    if (!orderAda) {
+      return { judul: 'Order tidak ditemukan' };
+    }
+
+    const baris = alamat ? barisAlamat(alamat) : null;
+
+    if (!orderTitik) {
+      return {
+        judul: 'Alamat ini belum punya titik di peta',
+        ...(baris ? { keterangan: baris } : {}),
+      };
+    }
+
+    if (geometri && geometri.length >= 2) {
+      const angka = judulAngka(ruteAngka.jarak, ruteAngka.durasi);
+      const judul =
+        angka ??
+        (ruteInfo?.dariSimpanan ? 'Rute tersimpan' : 'Rute ke tujuan');
+      const keterangan = ruteInfo?.dariSimpanan
+        ? baruDari(ruteInfo.waktu, Date.now())
+        : baris;
+      return {
+        judul,
+        ...(keterangan ? { keterangan } : {}),
+      };
+    }
+
+    if (ruteGagal) {
+      return {
+        judul: 'Rute belum bisa dihitung',
+        ...(baris ? { keterangan: baris } : {}),
+      };
+    }
+
+    if (ruteSedangDihitung) {
+      return {
+        judul: 'Menghitung rute',
+        ...(baris ? { keterangan: baris } : {}),
+      };
+    }
+
+    return {
+      judul: 'Mencari posisi GPS',
+      ...(baris ? { keterangan: baris } : {}),
+    };
+  }, [orderAda, alamat, orderTitik, geometri, ruteAngka, ruteInfo, ruteGagal, ruteSedangDihitung]);
+
+  const tampilBanner = networkStatus === 'offline' && !adaWilayah && !bannerTutup;
 
   return (
-    <View style={styles.container}>
-      {/* MapView, hanya render kalau ada offline region */}
-      {hasOfflineRegion && (
+    <ScreenFrame
+      header={
+        <AppBar
+          title="Rute"
+          subtitle={formatOrderNumber(orderId)}
+          onBack={() => navigation.goBack()}
+          right={
+            <Pressable
+              onPress={() => navigation.navigate('MapSettings')}
+              accessibilityRole="button"
+              accessibilityLabel="Peta offline"
+              style={styles.tombolUnduh}
+            >
+              <Icon name="download" size={size.icon} color={colors.text} />
+            </Pressable>
+          }
+        />
+      }
+    >
+      <View style={styles.isi}>
         <MapLibreGL.MapView
-          style={styles.map}
+          style={styles.peta}
           mapStyle={mapStyle}
           logoEnabled={false}
           attributionEnabled={false}
         >
           <MapLibreGL.Camera
             ref={cameraRef}
-            // defaultSettings diterapkan sekali oleh native camera (lihat
-            // Camera.tsx di maplibre-react-native: useState -> defaultStop).
-            // Tidak pakai centerCoordinate/zoomLevel live supaya update GPS
-            // tidak menarik kamera kembali.
+            // Setelan bawaan diterapkan sekali oleh kamera aslinya, jadi
+            // pembaruan GPS tidak menarik kamera kembali.
             defaultSettings={{
               centerCoordinate: [115.2167, -8.65],
               zoomLevel: 13,
             }}
           />
 
-          {/* Route polyline */}
-          {routeGeometry && routeGeometry.length >= 2 && (
+          {geometri && geometri.length >= 2 ? (
             <MapLibreGL.ShapeSource
-              id="route"
+              id="rute"
               shape={{
                 type: 'Feature',
                 geometry: {
                   type: 'LineString',
-                  coordinates: routeGeometry,
+                  coordinates: geometri,
                 },
                 properties: null,
               }}
             >
               <MapLibreGL.LineLayer
+                id="route-casing"
+                style={{
+                  lineColor: colors.mapCasing,
+                  lineWidth: 9,
+                  lineCap: 'round',
+                  lineJoin: 'round',
+                }}
+                belowLayerID="posisi-halo"
+              />
+              <MapLibreGL.LineLayer
                 id="route-line"
                 style={{
-                  lineColor: '#2563eb',
-                  lineWidth: 4,
-                  lineOpacity: 0.8,
+                  lineColor: colors.mapRoute,
+                  lineWidth: 5,
+                  lineCap: 'round',
+                  lineJoin: 'round',
+                }}
+                belowLayerID="posisi-halo"
+              />
+            </MapLibreGL.ShapeSource>
+          ) : null}
+
+          {currentLocation ? (
+            <MapLibreGL.ShapeSource
+              id="posisi"
+              shape={{
+                type: 'Feature',
+                geometry: {
+                  type: 'Point',
+                  coordinates: [currentLocation.lng, currentLocation.lat],
+                },
+                properties: null,
+              }}
+            >
+              <MapLibreGL.CircleLayer
+                id="posisi-halo"
+                style={{
+                  circleRadius: 18,
+                  circleColor: colors.mapDriverHalo,
+                  circlePitchAlignment: 'map',
+                }}
+              />
+              <MapLibreGL.CircleLayer
+                id="posisi-titik"
+                style={{
+                  circleRadius: 6.5,
+                  circleColor: colors.mapDriver,
+                  circleStrokeWidth: 3,
+                  circleStrokeColor: colors.mapCasing,
+                  circlePitchAlignment: 'map',
                 }}
               />
             </MapLibreGL.ShapeSource>
-          )}
+          ) : null}
 
-          {/* Origin marker (kurir) */}
-          {currentLocation && (
-            <MapLibreGL.MarkerView coordinate={[currentLocation.lng, currentLocation.lat]}>
-              <View style={styles.originMarker}>
-                <Text style={styles.originMarkerText}>📍</Text>
-              </View>
+          {orderTitik ? (
+            <MapLibreGL.MarkerView
+              coordinate={[orderTitik.lng, orderTitik.lat]}
+              anchor={JANGKAR_PIN}
+            >
+              <PinTujuan />
             </MapLibreGL.MarkerView>
-          )}
-
-          {/* Destination marker (alamat pengiriman) */}
-          {orderDestination && (
-            <MapLibreGL.MarkerView coordinate={[orderDestination.lng, orderDestination.lat]}>
-              <View style={styles.destMarker}>
-                <Text style={styles.destMarkerText}>🏁</Text>
-              </View>
-            </MapLibreGL.MarkerView>
-          )}
+          ) : null}
         </MapLibreGL.MapView>
-      )}
 
-      {/* Atribusi OSM, hanya saat MapView tampil (di dalam cabang hasOfflineRegion yang sama). */}
-      {hasOfflineRegion && (
-        <TouchableOpacity
-          style={styles.attribution}
-          accessibilityLabel="Buka halaman hak cipta OpenStreetMap"
-          onPress={() => Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => {})}
-        >
-          <Text style={styles.attributionText}>© OpenMapTiles © OpenStreetMap contributors</Text>
-        </TouchableOpacity>
-      )}
-
-      {/* Status indikator online/offline */}
-      <View style={styles.statusBar}>
-        <View
-          style={[
-            styles.statusDot,
-            {
-              backgroundColor:
-                networkStatus === 'online'
-                  ? '#10b981'
-                  : networkStatus === 'offline'
-                  ? '#f59e0b'
-                  : '#9ca3af',
-            },
-          ]}
-        />
-        <Text style={styles.statusText}>
-          {networkStatus === 'online'
-            ? 'Online'
-            : networkStatus === 'offline'
-            ? 'Offline'
-            : 'Memeriksa koneksi'}
-        </Text>
-      </View>
-
-      {/* GPS indicator */}
-      <View style={styles.gpsBar}>
-        <View
-          style={[
-            styles.statusDot,
-            { backgroundColor: currentLocation ? '#2563eb' : '#9ca3af' },
-          ]}
-        />
-        <Text style={styles.statusText}>{currentLocation ? 'GPS aktif' : 'GPS mencari'}</Text>
-      </View>
-
-      {/* Routing loading indicator */}
-      {isRoutingLoading && (
-        <View style={styles.routingBar}>
-          <ActivityIndicator size="small" color="#2563eb" />
-          <Text style={styles.routingText}>Memuat rute...</Text>
-        </View>
-      )}
-
-      {/* Cache indicator */}
-      {isFromCache && !isRoutingLoading && !routeError && (
-        <View style={styles.cacheBar}>
-          <Text style={styles.cacheText}>📦 Rute dari cache (data mungkin tidak terbaru)</Text>
-        </View>
-      )}
-
-      {/* Route error */}
-      {routeError && !isRoutingLoading && (
-        <View style={styles.errorBar}>
-          <Text style={styles.errorText}>{routeError}</Text>
-        </View>
-      )}
-
-      {/* Order error */}
-      {orderError && (
-        <View style={styles.errorBar}>
-          <Text style={styles.errorText}>{orderError}</Text>
-        </View>
-      )}
-
-      {/* Settings button */}
-      <TouchableOpacity
-        style={styles.settingsButton}
-        onPress={() => navigation.navigate('MapSettings')}
-      >
-        <Text style={styles.settingsButtonText}>⚙</Text>
-      </TouchableOpacity>
-
-      {/* Empty state overlay */}
-      {!hasOfflineRegion && (
-        <View style={styles.emptyOverlay}>
-          <Text style={styles.emptyTitle}>Peta offline belum tersedia</Text>
-          <Text style={styles.emptySubtitle}>
-            Download region area kerja Anda dari Settings supaya tetap bisa navigasi walau tanpa internet.
-          </Text>
-          <TouchableOpacity
-            style={styles.openSettingsButton}
-            onPress={() => navigation.navigate('MapSettings')}
+        {networkStatus === 'offline' ? (
+          <View
+            style={[
+              styles.pil,
+              { backgroundColor: colors.surface, elevation: elevation.raised },
+            ]}
           >
-            <Text style={styles.openSettingsButtonText}>Buka Settings</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.openSettingsTextButton}
+            <Icon name="cloud_off" size={size.iconSm} color={colors.text} />
+            <Text style={[type.labelSm, { color: colors.text }]}>Offline</Text>
+          </View>
+        ) : null}
+
+        {tampilBanner ? (
+          <View
+            testID="pembungkus-banner"
+            style={[
+              styles.banner,
+              { backgroundColor: colors.surface, elevation: elevation.raised },
+            ]}
+          >
+            <Banner
+              tone="info"
+              icon="download"
+              title="Peta belum tersimpan di HP"
+              onClose={() => setBannerTutup(true)}
+              actions={[
+                {
+                  label: 'Peta offline',
+                  onPress: () => navigation.navigate('MapSettings'),
+                },
+              ]}
+            />
+          </View>
+        ) : null}
+
+        {isiKartu ? (
+          <View style={[styles.kartu, { bottom: jarakKartu }]}>
+            <KartuRute
+              judul={isiKartu.judul}
+              keterangan={isiKartu.keterangan}
+              onTinggi={setTinggiKartu}
+            />
+          </View>
+        ) : null}
+
+        {tinggiKartu > 0 ? (
+          <Pressable
             onPress={() => {
-              Linking.openSettings().catch(() => {});
+              Linking.openURL(TAUTAN_HAK_CIPTA).catch(() => {});
             }}
+            accessibilityRole="button"
+            accessibilityLabel="Buka halaman hak cipta OpenStreetMap"
+            style={[
+              styles.atribusi,
+              {
+                bottom: jarakKartu + tinggiKartu + space[2],
+                backgroundColor: colors.mapCasing,
+              },
+            ]}
           >
-            <Text style={styles.openSettingsTextButtonText}>Buka Pengaturan Lokasi</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-    </View>
+            <Text style={[type.caption, { color: colors.mapPinLine }]}>{ATRIBUSI}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </ScreenFrame>
   );
 }
 
@@ -538,166 +643,48 @@ const enhance = withDatabase(MapScreenBase);
 
 export { enhance as MapScreen };
 
-// Styles
-
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
-  map: { flex: 1 },
-  statusBar: {
-    position: 'absolute',
-    top: 16,
-    left: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    elevation: 3,
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
+  isi: {
+    flex: 1,
   },
-  gpsBar: {
-    position: 'absolute',
-    top: 56,
-    right: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    elevation: 3,
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
+  peta: {
+    flex: 1,
   },
-  routingBar: {
-    position: 'absolute',
-    top: 16,
-    left: '50%',
-    transform: [{ translateX: -50 }],
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  routingText: { fontSize: 13, fontWeight: '600', color: '#374151', marginLeft: 8 },
-  cacheBar: {
-    position: 'absolute',
-    top: 16,
-    left: '50%',
-    transform: [{ translateX: -50 }],
-    backgroundColor: 'rgba(254, 243, 199, 0.95)',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  cacheText: { fontSize: 12, fontWeight: '500', color: '#92400e' },
-  errorBar: {
-    position: 'absolute',
-    top: 16,
-    left: '50%',
-    transform: [{ translateX: -50 }],
-    backgroundColor: 'rgba(254, 226, 226, 0.95)',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    maxWidth: '80%',
-  },
-  errorText: { fontSize: 12, fontWeight: '500', color: '#991b1b', textAlign: 'center' },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginRight: 6,
-  },
-  statusText: { fontSize: 12, fontWeight: '600', color: '#374151' },
-  originMarker: {
+  tombolUnduh: {
+    width: size.touch,
+    height: size.touch,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  originMarkerText: { fontSize: 24 },
-  destMarker: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  destMarkerText: { fontSize: 24 },
-  emptyOverlay: {
+  pil: {
     position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: 'rgba(255,255,255,0.97)',
-    padding: 24,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: -3 },
-  },
-  emptyTitle: { fontSize: 16, fontWeight: '700', color: '#111827', marginBottom: 6 },
-  emptySubtitle: { fontSize: 13, color: '#6b7280', marginBottom: 16, lineHeight: 18 },
-  openSettingsButton: {
-    backgroundColor: '#2563eb',
-    paddingVertical: 12,
-    borderRadius: 8,
+    left: space[3],
+    top: space[3],
+    height: size.status,
+    paddingHorizontal: 10,
+    borderRadius: radius.sm,
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 8,
+    gap: 6,
   },
-  openSettingsButtonText: { color: '#fff', fontWeight: '600', fontSize: 14 },
-  openSettingsTextButton: { paddingVertical: 8, alignItems: 'center' },
-  openSettingsTextButtonText: { color: '#2563eb', fontSize: 13, fontWeight: '500' },
-  settingsButton: {
+  banner: {
     position: 'absolute',
-    bottom: 24,
-    right: 16,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
+    left: space[3],
+    right: space[3],
+    top: space[3] + size.status + space[2],
+    borderRadius: radius.xl,
+    overflow: 'hidden',
   },
-  settingsButtonText: { fontSize: 22 },
-  attribution: {
+  kartu: {
     position: 'absolute',
-    bottom: 24,
-    left: 16,
+    left: space[3],
+    right: space[3],
+  },
+  atribusi: {
+    position: 'absolute',
+    left: space[3],
     paddingHorizontal: 6,
     paddingVertical: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.7)',
-    borderRadius: 3,
-  },
-  attributionText: {
-    fontSize: 10,
-    color: '#000',
+    borderRadius: radius.sm,
   },
 });

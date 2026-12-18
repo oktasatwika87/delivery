@@ -16,7 +16,7 @@
  * dijalankan lagi dari perubahan status aplikasi ada di AppStateControl.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -55,6 +55,7 @@ import { OrderDetailScreen } from './src/screens/OrderDetailScreen';
 import { OrderDoneScreen } from './src/screens/OrderDoneScreen';
 import { ChatScreen } from './src/screens/ChatScreen';
 import { MapScreen } from './src/screens/MapScreen';
+import type { NavigasiRute } from './src/screens/MapScreen';
 import { MapSettingsScreen } from './src/screens/MapSettingsScreen';
 import { routeSnapshotService } from './src/map/routeSnapshot';
 import { networkMonitor, type NetworkStatus } from './src/map/networkMonitor';
@@ -115,7 +116,34 @@ const OrderDoneDenganTema = (): React.JSX.Element => (
     <OrderDoneScreen />
   </ThemeProvider>
 );
-const MapDenganJendela = withInitialWindow(MapScreen);
+/**
+ * Layar rute driver.
+ *
+ * Layar ini memakai tema driver, jadi isinya perlu dibungkus sendiri.
+ * Kerangka layar mendapat jendela awal dari sini, sejak layar dibuka.
+ */
+function LayarRute({
+  navigation,
+  route,
+}: NativeStackScreenProps<RootStackParamList, 'Map'>): React.JSX.Element {
+  // Navigasi dibungkus memo, supaya pendengar fokus tidak dipasang ulang
+  // tiap layar digambar.
+  const navigasiRute: NavigasiRute = useMemo(
+    () => ({
+      goBack: () => navigation.goBack(),
+      navigate: (nama) => navigation.navigate(nama),
+      addListener: (_acara, pendengar) => navigation.addListener('focus', pendengar),
+    }),
+    [navigation],
+  );
+  return (
+    <ThemeProvider name={TEMA_DRIVER}>
+      <InitialWindowProvider>
+        <MapScreen navigation={navigasiRute} route={route} />
+      </InitialWindowProvider>
+    </ThemeProvider>
+  );
+}
 /**
  * Layar peta offline.
  *
@@ -496,7 +524,11 @@ function App(): React.JSX.Element {
                 component={LayarChatDriver}
                 options={{ contentStyle: styles.latarLayarDriver }}
               />
-              <Stack.Screen name="Map" component={MapDenganJendela} />
+              <Stack.Screen
+                name="Map"
+                component={LayarRute}
+                options={{ contentStyle: styles.latarLayarDriver }}
+              />
               <Stack.Screen
                 name="MapSettings"
                 component={LayarPetaOffline}

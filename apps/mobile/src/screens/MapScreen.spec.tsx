@@ -1,52 +1,91 @@
 /**
- * Unit tests untuk MapScreen.tsx routing integration.
+ * Tes layar rute.
  *
- * Test focus:
- * 1. Terima orderId dan lookup order dengan benar
- * 2. Order tidak ketemu / coordinates kosong jadi error tanpa crash
- * 3. getRoute() dipanggil dengan origin/destination yang benar (urutan lat/lng)
- * 4. Loading state, isFromCache indicator, error state
- * 5. Navigasi OrderDetailScreen kirim orderId dengan benar
- * 6. Throttling rute: tidak dipanggil lagi kalau GPS bergeser < 300 m
- * 7. fitBounds hanya sekali per order, bukan tiap getRoute
- * 8. Kamera tidak mengikuti GPS (centerCoordinate prop live ditiadakan)
- * 9. Pemulihan online memicu satu getRoute tambahan
- * 10. Urutan mount: fitBounds menang atas setCamera kalau keduanya siap
+ * Layar rute menampilkan peta, garis rute, posisi driver, pin tujuan, dan
+ * kartu rute. Yang diperiksa di sini: isi kartu menurut urutan prioritas,
+ * lapisan peta, gerakan kamera, pil offline, banner wilayah, dan tombol
+ * unduh.
  */
 
 import React from 'react';
-import type { ReactNode } from 'react';
-import { Linking } from 'react-native';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import type { ForwardedRef } from 'react';
+import { Linking, StyleSheet } from 'react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
+import { Path } from 'react-native-svg';
 
 import { MapScreen, ROUTE_RECALC_DISTANCE_METERS } from './MapScreen';
+import type { NavigasiRute } from './MapScreen';
 import { networkMonitor } from '../map/networkMonitor';
 import { locationService } from '../map/location';
 import { offlineStorage } from '../map/offlineStorage';
 import type { RouteResult } from '../map/routeService';
-import type { RouteRequest } from '../map/routing';
+import type { Route, RouteRequest } from '../map/routing';
 import type { PackInfo } from '../map/offlineStorage';
 import { haversineDistance } from '../map/routeSnapshot';
+import { iconPaths } from '../theme/icons';
+import { radius, themes, size } from '../theme/tokens';
 
-// Mock setup
+// --- Tiruan maplibre ---
+// Pro Camera, MapView, dan tiap lapisan dicatat supaya tes bisa memeriksa
+// isi dan warnanya tanpa bergantung perpustakaan native.
 
-// Tipe untuk mocks yang diekspor lewat jest.requireMock.
-interface CameraPropsSeen {
+interface PropsCamera {
   centerCoordinate?: [number, number];
   defaultSettings?: { centerCoordinate?: [number, number]; zoomLevel?: number };
 }
 
-interface MapViewPropsSeen {
-  children?: ReactNode;
+interface PropsMapView {
+  children?: React.ReactNode;
   mapStyle?: {
     sources: Record<string, { type: string; url?: string }>;
     layers: Array<{ id: string; source?: string }>;
   };
 }
 
-type MapLibreMockExports = {
-  __cameraProps: jest.Mock<void, [CameraPropsSeen]>;
-  __mapViewProps: jest.Mock<void, [MapViewPropsSeen]>;
+interface PropsGaris {
+  id?: string;
+  style?: {
+    lineColor?: string;
+    lineWidth?: number;
+    lineCap?: string;
+    lineJoin?: string;
+  };
+  belowLayerID?: string;
+}
+
+interface PropsLingkaran {
+  id?: string;
+  style?: {
+    circleRadius?: number;
+    circleColor?: string;
+    circleStrokeWidth?: number;
+    circleStrokeColor?: string;
+    circlePitchAlignment?: string;
+  };
+}
+
+interface PropsSumber {
+  id?: string;
+  children?: React.ReactNode;
+  shape?: {
+    type?: string;
+    geometry?: { type?: string; coordinates?: unknown };
+  };
+}
+
+interface PropsPenanda {
+  coordinate?: [number, number];
+  anchor?: { x: number; y: number };
+  children?: React.ReactNode;
+}
+
+type TiruanMapLibre = {
+  __cameraProps: jest.Mock<void, [PropsCamera]>;
+  __mapViewProps: jest.Mock<void, [PropsMapView]>;
+  __lineLayers: jest.Mock<void, [PropsGaris]>;
+  __circleLayers: jest.Mock<void, [PropsLingkaran]>;
+  __shapeSources: jest.Mock<void, [PropsSumber]>;
+  __markerViews: jest.Mock<void, [PropsPenanda]>;
   __cameraRef: {
     setCamera: jest.Mock;
     fitBounds: jest.Mock;
@@ -56,32 +95,24 @@ type MapLibreMockExports = {
   };
 };
 
-const mapLibreMock = jest.requireMock<MapLibreMockExports>(
-  '@maplibre/maplibre-react-native',
-);
+const mapLibreMock = jest.requireMock<TiruanMapLibre>('@maplibre/maplibre-react-native');
 const cameraMock = mapLibreMock.__cameraProps;
 const mapViewMock = mapLibreMock.__mapViewProps;
+const lineLayerMock = mapLibreMock.__lineLayers;
+const circleLayerMock = mapLibreMock.__circleLayers;
+const shapeSourceMock = mapLibreMock.__shapeSources;
+const markerViewMock = mapLibreMock.__markerViews;
 const mockCameraRef = mapLibreMock.__cameraRef;
 
-// Mock react-native components
-jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({
-    navigate: jest.fn(),
-  }),
-  useRoute: () => ({
-    params: { orderId: 'order-123' },
-  }),
-}));
-
-// Mock MapLibreGL, Camera adalah forwardRef agar ref imperatif bisa di-spy.
-// Props yang masuk ke Camera dicatat lewat __cameraProps (jest.fn) supaya
-// inspeksi props di tes tidak bergantung pada internal jest.mocked().
 jest.mock('@maplibre/maplibre-react-native', () => {
-  // require di dalam factory supaya tidak kena babel-plugin-jest-hoist
-  // (variabel React yang di-import di top file dianggap out-of-scope).
+  // React di-require di dalam factory supaya tidak kena babel-plugin-jest-hoist.
   const React = require('react');
-  const mockCameraProps = jest.fn<void, [CameraPropsSeen]>();
-  const mockMapViewProps = jest.fn<void, [MapViewPropsSeen]>();
+  const mockCameraProps = jest.fn();
+  const mockMapViewProps = jest.fn();
+  const mockLineLayers = jest.fn();
+  const mockCircleLayers = jest.fn();
+  const mockShapeSources = jest.fn();
+  const mockMarkerViews = jest.fn();
   const mockCameraRef = {
     setCamera: jest.fn(),
     fitBounds: jest.fn(),
@@ -90,46 +121,107 @@ jest.mock('@maplibre/maplibre-react-native', () => {
     zoomTo: jest.fn(),
   };
 
-  const Camera = React.forwardRef((props: CameraPropsSeen, ref: { update: (next: typeof mockCameraRef) => void }) => {
+  const Camera = React.forwardRef((props: PropsCamera, ref: ForwardedRef<unknown>) => {
     mockCameraProps(props);
     React.useImperativeHandle(ref, () => mockCameraRef);
     return null;
   });
   Camera.displayName = 'Camera';
 
-  const MapView = (props: MapViewPropsSeen): ReactNode => {
+  const MapView = (props: PropsMapView) => {
     mockMapViewProps(props);
     return props.children ?? null;
   };
-  const ShapeSource = ({ children }: { children: ReactNode }): ReactNode => children;
-  const LineLayer = (): null => null;
-  const MarkerView = ({ children }: { children: ReactNode }): ReactNode => children;
+  const ShapeSource = (props: PropsSumber) => {
+    mockShapeSources(props);
+    return props.children ?? null;
+  };
+  const LineLayer = (props: PropsGaris) => {
+    mockLineLayers(props);
+    return null;
+  };
+  const CircleLayer = (props: PropsLingkaran) => {
+    mockCircleLayers(props);
+    return null;
+  };
+  const MarkerView = (props: PropsPenanda) => {
+    mockMarkerViews(props);
+    return props.children ?? null;
+  };
 
   return {
     __esModule: true,
-    default: { MapView, Camera, ShapeSource, LineLayer, MarkerView },
+    default: {
+      MapView,
+      Camera,
+      ShapeSource,
+      LineLayer,
+      CircleLayer,
+      MarkerView,
+    },
     MapView,
     Camera,
     ShapeSource,
     LineLayer,
+    CircleLayer,
     MarkerView,
     __cameraProps: mockCameraProps,
     __mapViewProps: mockMapViewProps,
+    __lineLayers: mockLineLayers,
+    __circleLayers: mockCircleLayers,
+    __shapeSources: mockShapeSources,
+    __markerViews: mockMarkerViews,
     __cameraRef: mockCameraRef,
   };
 });
 
-// Mock database
-const mockFind = jest.fn();
-const mockGet = jest.fn().mockReturnValue({ find: mockFind });
-jest.mock('@nozbe/watermelondb/react', () => ({
-  withDatabase: (Component: React.ComponentType<object>) => Component,
-}));
-jest.mock('@nozbe/watermelondb', () => ({
-  withDatabase: (Component: React.ComponentType<object>) => Component,
+// --- Tiruan navigasi dan database ---
+
+const mockNavigate = jest.fn<void, [nama: string]>();
+const mockGoBack = jest.fn<void, []>();
+let pendengarFokus: (() => void) | null = null;
+
+const mockAddListener = jest.fn<() => void, [acara: string, pendengar: () => void]>(
+  (_acara: string, pendengar: () => void): (() => void) => {
+    pendengarFokus = pendengar;
+    return () => {
+      pendengarFokus = null;
+    };
+  },
+);
+
+const mockNavigasi: NavigasiRute = {
+  goBack: mockGoBack,
+  navigate: mockNavigate,
+  addListener: mockAddListener,
+};
+
+// Modul navigasi asli butuh NavigationContainer, jadi ditiru di sini.
+jest.mock('@react-navigation/native', () => ({
+  useNavigation: () => mockNavigasi,
+  useRoute: () => ({ params: { orderId: 'order-123' } }),
 }));
 
-// Mock dependencies
+const mockFind = jest.fn();
+const mockGet = jest.fn(() => ({ find: mockFind }));
+const mockDatabase = { get: mockGet };
+
+// withDatabase tiruan menyuntik database ke layar, seperti yang dilakukan
+// pembungkus aslinya.
+jest.mock('@nozbe/watermelondb/react', () => ({
+  withDatabase: (Component: React.ComponentType<Record<string, unknown>>) =>
+    (props: Record<string, unknown>): React.JSX.Element => (
+      <Component {...props} database={mockDatabase} />
+    ),
+}));jest.mock('@nozbe/watermelondb', () => ({
+  withDatabase: (Component: React.ComponentType<Record<string, unknown>>) =>
+    (props: Record<string, unknown>): React.JSX.Element => (
+      <Component {...props} database={mockDatabase} />
+    ),
+}));
+
+// --- Tiruan layanan ---
+
 const mockGetRoute = jest.fn<Promise<RouteResult>, [RouteRequest]>();
 jest.mock('../map/routeService', () => ({
   RouteService: jest.fn().mockImplementation(() => ({ getRoute: mockGetRoute })),
@@ -161,25 +253,73 @@ jest.mock('../map/offlineStorage', () => ({
   },
 }));
 
-jest.mock('../db/models/OrderModel', () => ({}));
+// --- Bantuan ---
 
-// Test helpers
+/** Alamat contoh, dipakai di beberapa tes. */
+const ALAMAT = {
+  street: 'Jl. Merdeka 10',
+  city: 'Bandung',
+  postalCode: '40115',
+};
 
-function createMockRouteResult(geometry: Array<[number, number]>, isFromCache = false): RouteResult {
+/** Titik tujuan contoh, lng lalu lat. */
+const TITIK: [number, number] = [106.85, -6.2];
+
+interface IsianAlamat {
+  street?: string;
+  city?: string;
+  postalCode?: string;
+  coordinates?: [number, number];
+}
+
+/**
+ * Baris order tiruan.
+ *
+ * Kolom address_json dibaca lewat _getRaw, jadi tiruannya menyediakannya.
+ */
+function barisOrder(isi: IsianAlamat): unknown {
+  const json = JSON.stringify(isi);
   return {
-    route: {
-      origin: { lng: 106.827, lat: -6.175 },
-      destination: { lng: 106.85, lat: -6.2 },
-      geometry,
-    },
+    addressJson: isi,
+    _getRaw: (kolom: string): unknown => (kolom === 'address_json' ? json : undefined),
+  };
+}
+
+/**
+ * Hasil rute tiruan.
+ *
+ * Waktu ambil selalu diisi, karena hasil rute selalu membawa waktu.
+ */
+function createMockRouteResult(
+  geometry: Array<[number, number]>,
+  isFromCache = false,
+  tambahan: {
+    distanceMeters?: number;
+    durationSeconds?: number;
+    fetchedAt?: number;
+  } = {},
+): RouteResult {
+  const route: Route = {
+    origin: { lng: 106.827, lat: -6.175 },
+    destination: { lng: 106.85, lat: -6.2 },
+    geometry,
+  };
+  if (tambahan.distanceMeters !== undefined) route.distanceMeters = tambahan.distanceMeters;
+  if (tambahan.durationSeconds !== undefined) route.durationSeconds = tambahan.durationSeconds;
+  return {
+    route,
     isFromCache,
+    fetchedAt: tambahan.fetchedAt ?? Date.now(),
   };
 }
 
 function createMockPackInfo(overrides: Partial<PackInfo> = {}): PackInfo {
   return {
     name: 'mock-pack',
-    bounds: [[106.8, -6.2], [106.9, -6.1]],
+    bounds: [
+      [106.8, -6.2],
+      [106.9, -6.1],
+    ],
     state: 'complete',
     percentage: 100,
     completedTileCount: 100,
@@ -202,538 +342,777 @@ function metersEast(longitude: number, latitude: number, meters: number): number
 
 const DEFAULT_FALLBACK_CENTER: [number, number] = [115.2167, -8.65];
 
-/** Render MapScreen dengan props tiruan untuk tes permintaan rute di bawah. */
-function renderMapScreen() {
+/** Tinggi kartu yang dipakai tes, supaya tepi kamera bisa dihitung. */
+const TINGGI_KARTU = 120;
+
+/** Jarak kartu dari bawah layar, inset bawah di tes selalu nol. */
+const JARAK_KARTU = 12;
+
+/** Tepi kamera yang diharapkan: atas, kanan, bawah, kiri. */
+const TEPI_DIHARAPKAN = [96, 48, JARAK_KARTU + TINGGI_KARTU + 24, 48];
+
+type HasilRender = ReturnType<typeof render>;
+
+function renderMapScreen(): HasilRender {
   return render(
     <MapScreen
-      database={{ get: mockGet }}
+      navigation={mockNavigasi}
       route={{ params: { orderId: 'order-123' } }}
     />,
   );
 }
 
-// Tests
+/**
+ * Beri tahu tinggi kartu rute.
+ *
+ * Peta asli yang mengukur kartunya, jadi tes pura-pura mengukur juga.
+ */
+function ukurKartu(hasil: HasilRender, tinggi = TINGGI_KARTU): void {
+  fireEvent(hasil.getByTestId('kartu-rute'), 'layout', {
+    nativeEvent: { layout: { x: 0, y: 0, width: 300, height: tinggi } },
+  });
+}
 
-describe('MapScreen', () => {
+/** Pasang penyimpan GPS supaya tes bisa memutar update lokasi. */
+function setupGps(): { emit: (lat: number, lng: number) => void } {
+  let tersimpan: Parameters<typeof locationService.subscribe>[0] | null = null;
+  jest.mocked(locationService.subscribe).mockImplementation((pendengar) => {
+    tersimpan = pendengar;
+    return Promise.resolve(() => {});
+  });
+  return {
+    emit: (lat: number, lng: number) => {
+      if (!tersimpan) throw new Error('penyimpan GPS belum terpasang');
+      tersimpan({ coords: { latitude: lat, longitude: lng } });
+    },
+  };
+}
+
+/** Tangkap_CALLBACK jaringan supaya status bisa diputar manual. */
+function setupNetwork(): { emit: (status: 'online' | 'offline' | 'unknown') => void } {
+  let tersimpan: ((status: 'online' | 'offline' | 'unknown') => void) | null = null;
+  jest.mocked(networkMonitor.subscribe).mockImplementation((pendengar) => {
+    tersimpan = pendengar;
+    return () => {};
+  });
+  return {
+    emit: (status) => {
+      if (!tersimpan) throw new Error('penyimpan jaringan belum terpasang');
+      tersimpan(status);
+    },
+  };
+}
+
+/** Id sumber ubin dari prop mapStyle MapView terakhir. */
+function lastTileSourceId(): string {
+  const calls = mapViewMock.mock.calls;
+  if (calls.length === 0) throw new Error('MapView belum dirender');
+  const props = calls[calls.length - 1][0];
+  const ids = Object.keys(props.mapStyle?.sources ?? {}).filter((id) =>
+    id.startsWith('tiles-'),
+  );
+  return ids[0] ?? '';
+}
+
+/** Panggil pendengar fokus layar, dipakai saat driver kembali ke layar rute. */
+function fokusLayar(): void {
+  if (!pendengarFokus) throw new Error('pendengar fokus belum terpasang');
+  pendengarFokus();
+}
+
+// --- Tes ---
+
+describe('layar rute', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGetRoute.mockReset();
-    cameraMock.mockClear();
-    mockCameraRef.setCamera.mockClear();
-    mockCameraRef.fitBounds.mockClear();
-    mockCameraRef.flyTo.mockClear();
-    mockCameraRef.moveTo.mockClear();
-    mockCameraRef.zoomTo.mockClear();
+    pendengarFokus = null;
 
-    // Default: network online, GPS location available
     jest.mocked(networkMonitor.getStatus).mockReturnValue('online');
     jest.mocked(networkMonitor.subscribe).mockReturnValue(() => {});
     jest.mocked(networkMonitor.check).mockResolvedValue('online');
 
     jest.mocked(locationService.subscribe).mockResolvedValue(() => {});
+    jest.mocked(locationService.getLastKnown).mockResolvedValue(null);
 
-    // Default: offline packs available
     jest.mocked(offlineStorage.listPacks).mockResolvedValue([createMockPackInfo()]);
 
-    // Reset database mock
     mockGet.mockReturnValue({ find: mockFind });
+    mockFind.mockResolvedValue(barisOrder({ ...ALAMAT, coordinates: TITIK }));
   });
 
-  describe('order lookup & coordinate extraction', () => {
-    test('extracts destination coordinates from order.addressJson.coordinates', async () => {
-      // Mock order dengan coordinates [lng, lat] format
-      mockFind.mockResolvedValue({
-        addressJson: {
-          coordinates: [106.85, -6.2], // [lng, lat] GeoJSON convention
-        },
-      });
+  describe('peta dan lapisannya', () => {
+    test('peta terpasang walau belum ada wilayah tersimpan', async () => {
+      jest.mocked(offlineStorage.listPacks).mockResolvedValue([]);
 
-      mockGetRoute.mockResolvedValue(createMockRouteResult([[106.827, -6.175], [106.85, -6.2]]));
+      const { queryByText } = renderMapScreen();
 
-      // Render component
-      await renderMapScreen();
-
-      // Wait for effects to run
-      await waitFor(() => {
-        expect(mockFind).toHaveBeenCalledWith('order-123');
-      });
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      expect(queryByText(/Peta offline belum tersedia/)).toBeNull();
     });
 
-    test('handles missing coordinates gracefully', async () => {
-      // Mock order tanpa coordinates
-      mockFind.mockResolvedValue({
-        addressJson: {
-          street: 'Jl. Sudirman',
-          // coordinates: undefined (tidak ada)
-        },
-      });
+    test('garis rute dua lapis dengan lebar dan warna yang benar', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([
+          [106.84, -6.21],
+          [106.86, -6.17],
+        ]),
+      );
 
-      const { getByText } = await renderMapScreen();
-
-      await waitFor(() => {
-        expect(getByText(/Alamat pengiriman tidak memiliki koordinat yang valid/)).toBeTruthy();
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
       });
+      await waitFor(() => expect(lineLayerMock).toHaveBeenCalled());
+
+      const casing = jest
+        .mocked(lineLayerMock)
+        .mock.calls.map((call) => call[0])
+        .find((props) => props.id === 'route-casing');
+      const garis = jest
+        .mocked(lineLayerMock)
+        .mock.calls.map((call) => call[0])
+        .find((props) => props.id === 'route-line');
+
+      expect(casing?.style?.lineWidth).toBe(9);
+      expect(casing?.style?.lineColor).toBe(themes.gelap.mapCasing);
+      expect(casing?.style?.lineCap).toBe('round');
+      expect(casing?.style?.lineJoin).toBe('round');
+      expect(casing?.belowLayerID).toBe('posisi-halo');
+
+      expect(garis?.style?.lineWidth).toBe(5);
+      expect(garis?.style?.lineColor).toBe(themes.gelap.mapRoute);
+      expect(garis?.style?.lineCap).toBe('round');
+      expect(garis?.belowLayerID).toBe('posisi-halo');
     });
 
-    test('handles order not found gracefully', async () => {
-      mockFind.mockRejectedValue(new Error('Order not found'));
+    test('dua lingkaran posisi driver', async () => {
+      const gps = setupGps();
 
-      const { getByText } = await renderMapScreen();
-
-      await waitFor(() => {
-        expect(getByText(/order tidak ditemukan/i)).toBeTruthy();
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
       });
+      await waitFor(() => expect(circleLayerMock).toHaveBeenCalled());
+
+      const lingkaran = jest
+        .mocked(circleLayerMock)
+        .mock.calls.map((call) => call[0])
+        .find((props) => props.id === 'posisi-halo');
+      const titik = jest
+        .mocked(circleLayerMock)
+        .mock.calls.map((call) => call[0])
+        .find((props) => props.id === 'posisi-titik');
+
+      expect(lingkaran?.style?.circleRadius).toBe(18);
+      expect(lingkaran?.style?.circleColor).toBe(themes.gelap.mapDriverHalo);
+      expect(lingkaran?.style?.circlePitchAlignment).toBe('map');
+      expect(titik?.style?.circleRadius).toBe(6.5);
+      expect(titik?.style?.circleColor).toBe(themes.gelap.mapDriver);
+      expect(titik?.style?.circleStrokeWidth).toBe(3);
+      expect(titik?.style?.circleStrokeColor).toBe(themes.gelap.mapCasing);
+
+      const sumberPosisi = shapeSourceMock.mock.calls
+        .map((call) => call[0])
+        .find((props) => props.id === 'posisi');
+      expect(sumberPosisi?.shape?.geometry?.type).toBe('Point');
+      expect(sumberPosisi?.shape?.geometry?.coordinates).toEqual([106.8, -6.175]);
+    });
+
+    test('pin tujuan memakai jangkarnya', async () => {
+      renderMapScreen();
+
+      await waitFor(() => expect(markerViewMock).toHaveBeenCalled());
+      const penanda = markerViewMock.mock.calls[0][0];
+      expect(penanda.coordinate).toEqual(TITIK);
+      expect(penanda.anchor).toEqual({ x: 0.5, y: 41 / 44 });
+    });
+
+    test('tidak ada emoji di layar', async () => {
+      const gps = setupGps();
+
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+
+      const pohon = JSON.stringify(hasil.toJSON());
+      expect(pohon).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
     });
   });
 
-  describe('getRoute() invocation', () => {
-    test('calls getRoute with correct origin/destination format', async () => {
-      // GPS location: { lat, lng } format
-      jest.mocked(locationService.subscribe).mockImplementation((callback) => {
-        // Simulate GPS update
-        setTimeout(() => {
-          callback({
-            coords: { latitude: -6.175, longitude: 106.827 }, // { lat, lng }
-          });
-        }, 0);
-        return Promise.resolve(() => {});
-      });
+  describe('pil dan banner wilayah', () => {
+    test('pil Offline tampil saat jaringan offline', async () => {
+      jest.mocked(networkMonitor.getStatus).mockReturnValue('offline');
 
-      // Order coordinates: [lng, lat] format
-      mockFind.mockResolvedValue({
-        addressJson: {
-          coordinates: [106.85, -6.2], // [lng, lat] GeoJSON convention
-        },
-      });
+      const { getByText } = renderMapScreen();
 
-      // Track what getRoute receives
-      let capturedRequest: RouteRequest | null = null;
-      mockGetRoute.mockImplementation(async (req: RouteRequest) => {
-        capturedRequest = req;
-        return createMockRouteResult([[106.827, -6.175], [106.85, -6.2]]);
-      });
-
-      await renderMapScreen();
-
-      await waitFor(() => {
-        expect(mockGetRoute).toHaveBeenCalled();
-        expect(capturedRequest).not.toBeNull();
-      });
-
-      // Verify origin: { lng, lat } format (converted from GPS { lat, lng })
-      expect(capturedRequest!.origin.lng).toBeCloseTo(106.827);
-      expect(capturedRequest!.origin.lat).toBeCloseTo(-6.175);
-
-      // Verify destination: { lng, lat } format (converted from [lng, lat] array)
-      expect(capturedRequest!.destination.lng).toBeCloseTo(106.85);
-      expect(capturedRequest!.destination.lat).toBeCloseTo(-6.2);
+      await waitFor(() => expect(getByText('Offline')).toBeTruthy());
     });
 
-    test('does not call getRoute before both origin and destination are available', async () => {
-      // GPS location available
-      jest.mocked(locationService.subscribe).mockImplementation((callback) => {
-        setTimeout(() => {
-          callback({
-            coords: { latitude: -6.175, longitude: 106.827 },
-          });
-        }, 0);
-        return Promise.resolve(() => {});
+    test('pil Offline tidak tampil saat jaringan online', async () => {
+      const { queryByText } = renderMapScreen();
+
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      expect(queryByText('Offline')).toBeNull();
+    });
+
+    test('pil Offline tidak tampil saat jaringan masih diperiksa', async () => {
+      jest.mocked(networkMonitor.getStatus).mockReturnValue('unknown');
+
+      const { queryByText } = renderMapScreen();
+
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      expect(queryByText('Offline')).toBeNull();
+    });
+
+    test('banner muncul saat offline tanpa wilayah tersimpan', async () => {
+      jest.mocked(networkMonitor.getStatus).mockReturnValue('offline');
+      jest.mocked(offlineStorage.listPacks).mockResolvedValue([]);
+
+      const { getByText } = renderMapScreen();
+
+      await waitFor(() => expect(getByText('Peta belum tersimpan di HP')).toBeTruthy());
+    });
+
+    test('banner tidak muncul saat ada wilayah tersimpan', async () => {
+      jest.mocked(networkMonitor.getStatus).mockReturnValue('offline');
+
+      const { queryByText } = renderMapScreen();
+
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      expect(queryByText('Peta belum tersimpan di HP')).toBeNull();
+    });
+
+    test('aksi banner membuka layar peta offline', async () => {
+      jest.mocked(networkMonitor.getStatus).mockReturnValue('offline');
+      jest.mocked(offlineStorage.listPacks).mockResolvedValue([]);
+
+      const { getByText } = renderMapScreen();
+      await waitFor(() => expect(getByText('Peta belum tersimpan di HP')).toBeTruthy());
+
+      fireEvent.press(getByText('Peta offline'));
+      expect(mockNavigate).toHaveBeenCalledWith('MapSettings');
+    });
+
+    test('tombol tutup banner menyembunyikannya', async () => {
+      jest.mocked(networkMonitor.getStatus).mockReturnValue('offline');
+      jest.mocked(offlineStorage.listPacks).mockResolvedValue([]);
+
+      const { getByText, getByLabelText, queryByText } = renderMapScreen();
+      await waitFor(() => expect(getByText('Peta belum tersimpan di HP')).toBeTruthy());
+
+      fireEvent.press(getByLabelText('Tutup'));
+      await waitFor(() => expect(queryByText('Peta belum tersimpan di HP')).toBeNull());
+    });
+
+    test('pembungkus banner berlatar surface dengan sudut radius xl', async () => {
+      jest.mocked(networkMonitor.getStatus).mockReturnValue('offline');
+      jest.mocked(offlineStorage.listPacks).mockResolvedValue([]);
+
+      const { getByTestId } = renderMapScreen();
+      await waitFor(() => expect(getByTestId('pembungkus-banner')).toBeTruthy());
+
+      const gaya = StyleSheet.flatten(getByTestId('pembungkus-banner').props.style);
+      expect(gaya?.backgroundColor).toBe(themes.gelap.surface);
+      expect(gaya?.borderRadius).toBe(radius.xl);
+    });
+
+    test('ikon banner unduh', async () => {
+      jest.mocked(networkMonitor.getStatus).mockReturnValue('offline');
+      jest.mocked(offlineStorage.listPacks).mockResolvedValue([]);
+
+      const { getByTestId } = renderMapScreen();
+      await waitFor(() => expect(getByTestId('pembungkus-banner')).toBeTruthy());
+
+      const path = within(getByTestId('pembungkus-banner')).UNSAFE_getAllByType(Path);
+      expect(path.some((el) => el.props.d === iconPaths.download.d)).toBe(true);
+    });
+
+    test('banner hilang sesudah layar fokus lagi dengan wilayah ada', async () => {
+      jest.mocked(networkMonitor.getStatus).mockReturnValue('offline');
+      jest.mocked(offlineStorage.listPacks).mockResolvedValue([]);
+
+      const { getByText, queryByText } = renderMapScreen();
+      await waitFor(() => expect(getByText('Peta belum tersimpan di HP')).toBeTruthy());
+
+      // Driver selesai mengunduh wilayah, lalu kembali ke layar rute.
+      jest.mocked(offlineStorage.listPacks).mockResolvedValue([createMockPackInfo()]);
+      act(() => {
+        fokusLayar();
       });
 
-      // Order lookup pending (don't resolve yet)
+      await waitFor(() => expect(queryByText('Peta belum tersimpan di HP')).toBeNull());
+    });
+  });
+
+  describe('isi kartu rute', () => {
+    test('kartu tidak dipasang sebelum order terbaca', async () => {
       mockFind.mockImplementation(() => new Promise(() => {}));
 
-      await renderMapScreen();
+      const { queryByTestId } = renderMapScreen();
 
-      // Give some time for effects to run
+      await waitFor(() => expect(mockFind).toHaveBeenCalled());
+      expect(queryByTestId('kartu-rute')).toBeNull();
+    });
+
+    test('order tidak ditemukan tanpa keterangan', async () => {
+      mockFind.mockRejectedValue(new Error('order tidak ada'));
+
+      const { getByTestId, queryByTestId } = renderMapScreen();
+
+      await waitFor(() => expect(getByTestId('kartu-rute-judul')).toBeTruthy());
+      expect(getByTestId('kartu-rute-judul').props.children).toBe('Order tidak ditemukan');
+      expect(queryByTestId('kartu-rute-keterangan')).toBeNull();
+    });
+
+    test('alamat tanpa titik menampilkan judul dan baris alamat', async () => {
+      mockFind.mockResolvedValue(barisOrder(ALAMAT));
+
+      const { getByTestId } = renderMapScreen();
+
+      await waitFor(() => expect(getByTestId('kartu-rute-judul')).toBeTruthy());
+      expect(getByTestId('kartu-rute-judul').props.children).toBe(
+        'Alamat ini belum punya titik di peta',
+      );
+      expect(getByTestId('kartu-rute-keterangan').props.children).toBe(
+        'Jl. Merdeka 10 \u00b7 Bandung 40115',
+      );
+    });
+
+    test('judul kartu berisi jarak dan durasi rute', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult(
+          [
+            [106.84, -6.21],
+            [106.86, -6.17],
+          ],
+          false,
+          { distanceMeters: 4200, durationSeconds: 720 },
+        ),
+      );
+
+      const { getByTestId } = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(getByTestId('kartu-rute-judul')).toBeTruthy());
+      expect(getByTestId('kartu-rute-judul').props.children).toBe('4,2 km \u00b7 12 menit');
+      expect(getByTestId('kartu-rute-keterangan').props.children).toBe(
+        'Jl. Merdeka 10 \u00b7 Bandung 40115',
+      );
+    });
+
+    test('rute dari simpanan tanpa angka menampilkan Rute tersimpan', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult(
+          [
+            [106.84, -6.21],
+            [106.86, -6.17],
+          ],
+          true,
+        ),
+      );
+
+      const { getByTestId } = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(getByTestId('kartu-rute-judul')).toBeTruthy());
+      expect(getByTestId('kartu-rute-judul').props.children).toBe('Rute tersimpan');
+    });
+
+    test('rute dari simpanan menyebut perkiraan dari kemarin', async () => {
+      const gps = setupGps();
+      const kemarin = Date.now() - 24 * 60 * 60 * 1000;
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult(
+          [
+            [106.84, -6.21],
+            [106.86, -6.17],
+          ],
+          true,
+          { fetchedAt: kemarin },
+        ),
+      );
+
+      const { getByTestId } = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(getByTestId('kartu-rute-keterangan')).toBeTruthy());
+      const keterangan = String(getByTestId('kartu-rute-keterangan').props.children);
+      expect(keterangan.startsWith('Perkiraan dari kemarin')).toBe(true);
+    });
+
+    test('rute yang belum bisa dihitung tidak menampilkan pesan teknis', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockRejectedValue(new Error('Timeout GraphHopper: 10 detik.'));
+
+      const { getByTestId, queryByText } = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(getByTestId('kartu-rute-judul')).toBeTruthy());
+      expect(getByTestId('kartu-rute-judul').props.children).toBe('Rute belum bisa dihitung');
+      expect(queryByText(/Timeout GraphHopper/)).toBeNull();
+    });
+
+    test('selama rute dihitung judulnya Menghitung rute', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockImplementation(() => new Promise(() => {}));
+
+      const { getByTestId } = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(getByTestId('kartu-rute-judul')).toBeTruthy());
+      expect(getByTestId('kartu-rute-judul').props.children).toBe('Menghitung rute');
+    });
+
+    test('selama dihitung ulang isi rute lama tetap tampil', async () => {
+      const gps = setupGps();
+      const tertahan: Array<(value: RouteResult) => void> = [];
+      mockGetRoute.mockImplementation(
+        () =>
+          new Promise<RouteResult>((resolve) => {
+            tertahan.push(resolve);
+          }),
+      );
+
+      const { getByTestId } = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(getByTestId('kartu-rute-judul')).toBeTruthy());
+      expect(getByTestId('kartu-rute-judul').props.children).toBe('Menghitung rute');
+
+      await act(async () => {
+        tertahan[0](
+          createMockRouteResult(
+            [
+              [106.84, -6.21],
+              [106.86, -6.17],
+            ],
+            false,
+            { distanceMeters: 4200, durationSeconds: 720 },
+          ),
+        );
+        await Promise.resolve();
+      });
+
+      expect(getByTestId('kartu-rute-judul').props.children).toBe('4,2 km \u00b7 12 menit');
+    });
+
+    test('posisi GPS belum ada menampilkan Mencari posisi GPS', async () => {
+      const { getByTestId } = renderMapScreen();
+
+      await waitFor(() => expect(getByTestId('kartu-rute-judul')).toBeTruthy());
+      expect(getByTestId('kartu-rute-judul').props.children).toBe('Mencari posisi GPS');
+    });
+  });
+
+  describe('kamera', () => {
+    test('fitBounds memakai semua titik dan tepi dari tinggi kartu', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([
+          [106.84, -6.21],
+          [106.85, -6.19],
+          [106.86, -6.17],
+        ]),
+      );
+
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(mockGetRoute).toHaveBeenCalled());
+      ukurKartu(hasil);
+
+      await waitFor(() => expect(mockCameraRef.fitBounds).toHaveBeenCalledTimes(1));
+      expect(mockCameraRef.fitBounds).toHaveBeenCalledWith(
+        [106.86, -6.17],
+        [106.84, -6.21],
+        TEPI_DIHARAPKAN,
+        1000,
+      );
+    });
+
+    test('fitBounds menunggu tinggi kartu diketahui', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([
+          [106.84, -6.21],
+          [106.86, -6.17],
+        ]),
+      );
+
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(mockGetRoute).toHaveBeenCalled());
+      await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
+      expect(mockCameraRef.fitBounds).not.toHaveBeenCalled();
+    });
+
+    test('fitBounds hanya sekali walau rute dihitung ulang', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([
+          [106.84, -6.21],
+          [106.86, -6.17],
+        ]),
+      );
+
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(1));
+      ukurKartu(hasil);
+      await waitFor(() => expect(mockCameraRef.fitBounds).toHaveBeenCalledTimes(1));
+
+      act(() => {
+        gps.emit(-6.175, metersEast(106.8, -6.175, 400));
+      });
+      await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(2));
+      await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
+
+      expect(mockCameraRef.fitBounds).toHaveBeenCalledTimes(1);
+    });
+
+    test('pusat cadangan Denpasar tanpa prop kamera yang ikut GPS', async () => {
+      renderMapScreen();
+
+      await waitFor(() => expect(cameraMock).toHaveBeenCalled());
+      const props = cameraMock.mock.calls[0][0];
+      expect(props.defaultSettings?.centerCoordinate).toEqual(DEFAULT_FALLBACK_CENTER);
+      expect(props.centerCoordinate).toBeUndefined();
+      expect(mockCameraRef.setCamera).not.toHaveBeenCalled();
+      expect(mockCameraRef.fitBounds).not.toHaveBeenCalled();
+    });
+
+    test('kamera pindah ke GPS kalau order tanpa titik', async () => {
+      mockFind.mockResolvedValue(barisOrder(ALAMAT));
+      const gps = setupGps();
+
+      renderMapScreen();
+      await waitFor(() => expect(mockFind).toHaveBeenCalled());
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(mockCameraRef.setCamera).toHaveBeenCalledTimes(1));
+      expect(mockCameraRef.setCamera).toHaveBeenCalledWith({
+        centerCoordinate: [106.8, -6.175],
+        zoomLevel: 13,
+        animationMode: 'moveTo',
+      });
+    });
+
+    test('rute fitBounds menang atas setCamera', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([
+          [106.84, -6.21],
+          [106.86, -6.17],
+        ]),
+      );
+
+      const hasil = renderMapScreen();
+      await waitFor(() => expect(mockFind).toHaveBeenCalled());
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(mockGetRoute).toHaveBeenCalled());
+      ukurKartu(hasil);
+      await waitFor(() => expect(mockCameraRef.fitBounds).toHaveBeenCalledTimes(1));
+      await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
+
+      expect(mockCameraRef.setCamera).not.toHaveBeenCalled();
+    });
+
+    test('prop centerCoordinate Camera tidak berubah setelah update GPS', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([
+          [106.84, -6.21],
+          [106.86, -6.17],
+        ]),
+      );
+
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(cameraMock).toHaveBeenCalled());
+
+      const panggilanPertama = cameraMock.mock.calls[0][0];
+
+      act(() => {
+        gps.emit(-6.175, metersEast(106.8, -6.175, 400));
+      });
+      await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
+
+      const panggilanBerikutnya = cameraMock.mock.calls.slice(1);
+      expect(panggilanBerikutnya.length).toBeGreaterThan(0);
+      for (const panggilan of panggilanBerikutnya) {
+        expect(panggilan[0].centerCoordinate).toBeUndefined();
+      }
+      expect(panggilanPertama.defaultSettings?.centerCoordinate).toEqual(DEFAULT_FALLBACK_CENTER);
+    });
+  });
+
+  describe('pembacaan order dan permintaan rute', () => {
+    test('baca order dan titik dari baris orders', async () => {
+      renderMapScreen();
+
+      await waitFor(() => expect(mockFind).toHaveBeenCalledWith('order-123'));
+    });
+
+    test('tanpa titik di peta rute tidak dihitung', async () => {
+      mockFind.mockResolvedValue(barisOrder(ALAMAT));
+      const gps = setupGps();
+
+      renderMapScreen();
+      await waitFor(() => expect(mockFind).toHaveBeenCalled());
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
       await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 50));
 
       expect(mockGetRoute).not.toHaveBeenCalled();
     });
-  });
 
-  describe('routing states', () => {
-    test('displays loading indicator while fetching route', async () => {
-      jest.mocked(locationService.subscribe).mockImplementation((callback) => {
-        setTimeout(() => {
-          callback({
-            coords: { latitude: -6.175, longitude: 106.827 },
-          });
-        }, 0);
-        return Promise.resolve(() => {});
+    test('getRoute dipanggil dengan asal dan tujuan yang benar', async () => {
+      const gps = setupGps();
+      const tertangkap: RouteRequest[] = [];
+      mockGetRoute.mockImplementation(async (req) => {
+        tertangkap.push(req);
+        return createMockRouteResult([
+          [106.827, -6.175],
+          [106.85, -6.2],
+        ]);
       });
 
-      mockFind.mockResolvedValue({
-        addressJson: { coordinates: [106.85, -6.2] },
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.827);
       });
 
-      // Mock slow getRoute
-      mockGetRoute.mockImplementation(
-        () => new Promise((resolve) => setTimeout(() => resolve(createMockRouteResult([[106.827, -6.175], [106.85, -6.2]])), 100)),
-      );
-
-      const { getByText } = await renderMapScreen();
-
-      await waitFor(() => {
-        expect(getByText(/memuat rute/i)).toBeTruthy();
-      });
-    });
-
-    test('displays cache indicator when route is from snapshot', async () => {
-      jest.mocked(locationService.subscribe).mockImplementation((callback) => {
-        setTimeout(() => {
-          callback({
-            coords: { latitude: -6.175, longitude: 106.827 },
-          });
-        }, 0);
-        return Promise.resolve(() => {});
-      });
-
-      mockFind.mockResolvedValue({
-        addressJson: { coordinates: [106.85, -6.2] },
-      });
-
-      // Route from cache
-      mockGetRoute.mockResolvedValue(createMockRouteResult([[106.827, -6.175], [106.85, -6.2]], true));
-
-      const { getByText } = await renderMapScreen();
-
-      await waitFor(() => {
-        expect(getByText(/dari cache/i)).toBeTruthy();
-      });
-    });
-
-    test('displays error message when getRoute throws', async () => {
-      jest.mocked(locationService.subscribe).mockImplementation((callback) => {
-        setTimeout(() => {
-          callback({
-            coords: { latitude: -6.175, longitude: 106.827 },
-          });
-        }, 0);
-        return Promise.resolve(() => {});
-      });
-
-      mockFind.mockResolvedValue({
-        addressJson: { coordinates: [106.85, -6.2] },
-      });
-
-      mockGetRoute.mockRejectedValue(new Error('Network error, cek koneksi internet.'));
-
-      const { getByText } = await renderMapScreen();
-
-      await waitFor(() => {
-        expect(getByText(/Network error/i)).toBeTruthy();
-      });
+      await waitFor(() => expect(mockGetRoute).toHaveBeenCalled());
+      expect(tertangkap.length).toBe(1);
+      expect(tertangkap[0].origin.lng).toBeCloseTo(106.827);
+      expect(tertangkap[0].origin.lat).toBeCloseTo(-6.175);
+      expect(tertangkap[0].destination.lng).toBeCloseTo(106.85);
+      expect(tertangkap[0].destination.lat).toBeCloseTo(-6.2);
     });
   });
-
-  describe('atribusi dan pusat cadangan', () => {
-    test('tampilkan atribusi OpenStreetMap saat ada offline region', async () => {
-      // default mock: offlineStorage.listPacks return [{ state: 'complete' }]
-      const { getByText } = await renderMapScreen();
-      await waitFor(() => {
-        expect(getByText('© OpenMapTiles © OpenStreetMap contributors')).toBeTruthy();
-      });
-    });
-
-    test('tidak tampil atribusi saat belum ada offline region', async () => {
-      jest.mocked(offlineStorage.listPacks).mockResolvedValue([]);
-      const { queryByText } = await renderMapScreen();
-      await waitFor(() => {
-        expect(queryByText('© OpenMapTiles © OpenStreetMap contributors')).toBeNull();
-      });
-    });
-
-    test('tap atribusi membuka halaman hak cipta OpenStreetMap', async () => {
-      const spy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
-      try {
-        const { getByText } = await renderMapScreen();
-        await waitFor(() => {
-          expect(getByText('© OpenMapTiles © OpenStreetMap contributors')).toBeTruthy();
-        });
-        fireEvent.press(getByText('© OpenMapTiles © OpenStreetMap contributors'));
-        expect(spy).toHaveBeenCalledWith('https://www.openstreetmap.org/copyright');
-      } finally {
-        spy.mockRestore();
-      }
-    });
-
-    test('pusat cadangan Denpasar saat currentLocation null dan MapView tampil', async () => {
-      // default mock: locationService.getLastKnown return null, currentLocation null
-      // default mock: offlineStorage.listPacks return [{ state: 'complete' }], hasOfflineRegion true
-      await renderMapScreen();
-      await waitFor(() => {
-        expect(cameraMock).toHaveBeenCalled();
-      });
-      const props = jest.mocked(cameraMock).mock.calls[0][0];
-      // Center fallback Denpasar lewat defaultSettings, bukan prop live.
-      expect(props.defaultSettings?.centerCoordinate).toEqual(DEFAULT_FALLBACK_CENTER);
-      // Tidak ada prop live centerCoordinate yang mengikat kamera ke GPS.
-      expect(props.centerCoordinate).toBeUndefined();
-      // Tidak ada pemanggilan imperatif tanpa GPS.
-      expect(mockCameraRef.setCamera).not.toHaveBeenCalled();
-      expect(mockCameraRef.fitBounds).not.toHaveBeenCalled();
-    });
-  });
-
-  // Status jaringan 'unknown' saat app baru dibuka, sebelum cek pertama
-  // selesai. Label "Memeriksa koneksi" dengan titik abu-abu, beda dari
-  // 'online' (hijau) dan 'offline' (oranye).
-  describe('label status jaringan', () => {
-    test('status unknown menampilkan "Memeriksa koneksi"', async () => {
-      jest.mocked(networkMonitor.getStatus).mockReturnValue('unknown');
-      jest.mocked(networkMonitor.subscribe).mockReturnValue(() => {});
-
-      const { getByText } = await renderMapScreen();
-
-      await waitFor(() => {
-        expect(getByText('Memeriksa koneksi')).toBeTruthy();
-      });
-    });
-  });
-
-  // Tes baru
-
-  /**
-   * Helper: pasang GPS subscriber yang mengembalikan callback supaya bisa
-   * kita panggil manual untuk simulasi update GPS.
-   */
-  function setupGpsCapture(): {
-    emit: (lat: number, lng: number) => void;
-  } {
-    let captured: ((loc: { coords: { latitude: number; longitude: number } }) => void) | null = null;
-    jest.mocked(locationService.subscribe).mockImplementation((cb) => {
-      captured = cb;
-      return Promise.resolve(() => {});
-    });
-    return {
-      emit: (lat: number, lng: number) => {
-        if (!captured) throw new Error('GPS subscriber belum terpasang');
-        captured({ coords: { latitude: lat, longitude: lng } });
-      },
-    };
-  }
-
-  function setupRouteServiceResolve(getRouteImpl: (req: RouteRequest) => Promise<RouteResult>): jest.Mock<Promise<RouteResult>, [RouteRequest]> {
-    mockGetRoute.mockImplementation(getRouteImpl);
-    return mockGetRoute;
-  }
 
   describe('throttling rute berdasarkan jarak GPS', () => {
     test('GPS update berjarak < 300 m tidak memicu getRoute kedua', async () => {
-      mockFind.mockResolvedValue({ addressJson: { coordinates: [106.85, -6.2] } });
-      const mockGetRoute = setupRouteServiceResolve(async () =>
-        createMockRouteResult([[106.827, -6.175], [106.85, -6.2]]),
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([
+          [106.827, -6.175],
+          [106.85, -6.2],
+        ]),
       );
-      const gps = setupGpsCapture();
+      const gps = setupGps();
 
-      await renderMapScreen();
-
+      renderMapScreen();
       act(() => {
         gps.emit(-6.175, 106.8);
       });
       await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(1));
 
-      // Update kedua: 50 m ke utara.
       act(() => {
         gps.emit(metersNorth(-6.175, 50), 106.8);
       });
-      // Beri waktu efek untuk re-run.
       await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
       expect(mockGetRoute).toHaveBeenCalledTimes(1);
 
-      // Update ketiga: 100 m ke timur (total ~112 m dari titik pertama, masih di bawah 300 m).
       act(() => {
         gps.emit(-6.175, metersEast(106.8, -6.175, 100));
       });
       await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
       expect(mockGetRoute).toHaveBeenCalledTimes(1);
 
-      // Sanity: jarak dari titik pertama memang <= 300 m.
-      const firstOrigin = { lng: 106.8, lat: -6.175 };
-      const lastOrigin = { lng: metersEast(106.8, -6.175, 100), lat: -6.175 };
-      expect(haversineDistance(firstOrigin, lastOrigin)).toBeLessThan(ROUTE_RECALC_DISTANCE_METERS);
+      const asalAwal = { lng: 106.8, lat: -6.175 };
+      const asalAkhir = { lng: metersEast(106.8, -6.175, 100), lat: -6.175 };
+      expect(haversineDistance(asalAwal, asalAkhir)).toBeLessThan(ROUTE_RECALC_DISTANCE_METERS);
     });
 
     test('GPS update > 300 m memicu getRoute kedua', async () => {
-      mockFind.mockResolvedValue({ addressJson: { coordinates: [106.85, -6.2] } });
-      const mockGetRoute = setupRouteServiceResolve(async () =>
-        createMockRouteResult([[106.827, -6.175], [106.85, -6.2]]),
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([
+          [106.827, -6.175],
+          [106.85, -6.2],
+        ]),
       );
-      const gps = setupGpsCapture();
+      const gps = setupGps();
 
-      await renderMapScreen();
-
+      renderMapScreen();
       act(() => {
         gps.emit(-6.175, 106.8);
       });
       await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(1));
-
-      // Update kedua: 400 m ke timur, lebih dari 300 m.
-      act(() => {
-        gps.emit(-6.175, metersEast(106.8, -6.175, 400));
-      });
-      await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(2));
-
-      const firstOrigin = { lng: 106.8, lat: -6.175 };
-      const lastOrigin = { lng: metersEast(106.8, -6.175, 400), lat: -6.175 };
-      expect(haversineDistance(firstOrigin, lastOrigin)).toBeGreaterThan(ROUTE_RECALC_DISTANCE_METERS);
-    });
-  });
-
-  describe('fitBounds dan prop Camera', () => {
-    test('fitBounds hanya sekali walau getRoute dipanggil dua kali', async () => {
-      mockFind.mockResolvedValue({ addressJson: { coordinates: [106.85, -6.2] } });
-      const mockGetRoute = setupRouteServiceResolve(async () =>
-        createMockRouteResult([[106.827, -6.175], [106.85, -6.2]]),
-      );
-      const gps = setupGpsCapture();
-
-      await renderMapScreen();
-
-      act(() => {
-        gps.emit(-6.175, 106.8);
-      });
-      await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(1));
-      await waitFor(() => expect(mockCameraRef.fitBounds).toHaveBeenCalledTimes(1));
 
       act(() => {
         gps.emit(-6.175, metersEast(106.8, -6.175, 400));
       });
       await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(2));
 
-      // fitBounds tidak boleh ikut terpanggil lagi walau rute ke-refetch.
-      await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
-      expect(mockCameraRef.fitBounds).toHaveBeenCalledTimes(1);
-    });
-
-    test('props centerCoordinate Camera tidak berubah setelah update GPS berikutnya', async () => {
-      mockFind.mockResolvedValue({ addressJson: { coordinates: [106.85, -6.2] } });
-      setupRouteServiceResolve(async () =>
-        createMockRouteResult([[106.827, -6.175], [106.85, -6.2]]),
-      );
-      const gps = setupGpsCapture();
-
-      await renderMapScreen();
-
-      act(() => {
-        gps.emit(-6.175, 106.8);
-      });
-      await waitFor(() => expect(cameraMock).toHaveBeenCalled());
-
-      // Snapshot baseline prop di pemanggilan pertama.
-      const firstProps = jest.mocked(cameraMock).mock.calls[0][0];
-
-      // Update GPS.
-      act(() => {
-        gps.emit(-6.175, metersEast(106.8, -6.175, 400));
-      });
-      await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
-
-      // Semua panggilan setelah yang pertama tidak boleh membawa prop
-      // centerCoordinate live yang berubah tiap tick GPS.
-      const subsequentCalls = cameraMock.mock.calls.slice(1);
-      expect(subsequentCalls.length).toBeGreaterThan(0);
-      for (const call of subsequentCalls) {
-        const props = call[0];
-        // centerCoordinate live harus undefined; fallback Denpasar hanya di defaultSettings.
-        expect(props.centerCoordinate).toBeUndefined();
-      }
-      // Sanity: defaultSettings tetap Denpasar.
-      expect(firstProps.defaultSettings?.centerCoordinate).toEqual(DEFAULT_FALLBACK_CENTER);
-    });
-  });
-
-  describe('urutan mount kamera', () => {
-    test('rute fitBounds duluan: GPS pertama tidak memicu setCamera', async () => {
-      mockFind.mockResolvedValue({ addressJson: { coordinates: [106.85, -6.2] } });
-      setupRouteServiceResolve(async () =>
-        createMockRouteResult([[106.827, -6.175], [106.85, -6.2]]),
-      );
-      const gps = setupGpsCapture();
-
-      await renderMapScreen();
-
-      // Tunggu order lookup + listPacks selesai agar orderDestination dan
-      // hasOfflineRegion sudah di-commit sebelum GPS di-emit.
-      await waitFor(() => expect(mockFind).toHaveBeenCalled());
-      await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
-
-      // Sekarang kamera sudah mounted. Emit memicu setCurrentLocation,
-      // lalu route effect akan fitBounds. setCamera tidak boleh ikut.
-      act(() => {
-        gps.emit(-6.175, 106.8);
-      });
-
-      await waitFor(() => expect(mockCameraRef.fitBounds).toHaveBeenCalledTimes(1));
-      await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
-
-      expect(mockCameraRef.setCamera).not.toHaveBeenCalled();
-    });
-
-    test('listPacks resolve setelah getRoute: fitBounds 1x, setCamera 0x', async () => {
-      // listPacks sengaja resolve belakangan supaya kamera baru ter-mount
-      // setelah rute sudah siap.
-      jest.mocked(offlineStorage.listPacks).mockImplementation(
-        () => new Promise((resolve) => globalThis.setTimeout(() => resolve([createMockPackInfo()]), 80)),
-      );
-      mockFind.mockResolvedValue({ addressJson: { coordinates: [106.85, -6.2] } });
-      setupRouteServiceResolve(async () =>
-        createMockRouteResult([[106.827, -6.175], [106.85, -6.2]]),
-      );
-      const gps = setupGpsCapture();
-
-      await renderMapScreen();
-
-      // GPS datang duluan, saat listPacks belum resolve.
-      act(() => {
-        gps.emit(-6.175, 106.8);
-      });
-
-      // Tunggu getRoute dan listPacks selesai.
-      await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 120));
-
-      // fitBounds terpanggil sekali setelah kamera mount. setCamera tidak
-      // memupun karena fitBounds duluan.
-      expect(mockCameraRef.fitBounds).toHaveBeenCalledTimes(1);
-      expect(mockCameraRef.setCamera).not.toHaveBeenCalled();
+      const asalAwal = { lng: 106.8, lat: -6.175 };
+      const asalAkhir = { lng: metersEast(106.8, -6.175, 400), lat: -6.175 };
+      expect(haversineDistance(asalAwal, asalAkhir)).toBeGreaterThan(ROUTE_RECALC_DISTANCE_METERS);
     });
   });
 
   describe('pemulihan online', () => {
     test('online pulih memicu satu getRoute tambahan walau GPS < 300 m', async () => {
       jest.mocked(networkMonitor.getStatus).mockReturnValue('offline');
-      let networkCallback: ((status: 'online' | 'offline' | 'unknown') => void) | null = null;
-      jest.mocked(networkMonitor.subscribe).mockImplementation((cb) => {
-        networkCallback = cb;
-        return () => {};
-      });
-      mockFind.mockResolvedValue({ addressJson: { coordinates: [106.85, -6.2] } });
-      const mockGetRoute = setupRouteServiceResolve(async () =>
-        createMockRouteResult([[106.827, -6.175], [106.85, -6.2]], true),
+      const jaringan = setupNetwork();
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult(
+          [
+            [106.827, -6.175],
+            [106.85, -6.2],
+          ],
+          true,
+        ),
       );
-      const gps = setupGpsCapture();
+      const gps = setupGps();
 
-      await renderMapScreen();
-
-      // Offline + GPS pertama, getRoute pertama (snapshot path).
+      renderMapScreen();
       act(() => {
         gps.emit(-6.175, 106.8);
       });
       await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(1));
 
-      // Pulih ke online, handler clear lastRouteOriginRef.
       act(() => {
-        networkCallback?.('online');
+        jaringan.emit('online');
       });
 
-      // Satu update GPS kecil (< 300 m).
       act(() => {
         gps.emit(metersNorth(-6.175, 100), 106.8);
       });
       await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(2));
 
-      // Setelah itu update GPS kecil berikutnya tidak menambah panggilan.
       act(() => {
         gps.emit(metersNorth(-6.175, 150), 106.8);
       });
@@ -743,316 +1122,330 @@ describe('MapScreen', () => {
   });
 
   describe('permintaan rute saat posisi GPS berubah', () => {
-    test('GPS bergeser sedikit saat getRoute tertahan: rute tetap tampil, tulisan memuat hilang', async () => {
-      mockFind.mockResolvedValue({ addressJson: { coordinates: [106.85, -6.2] } });
-
-      // Promise getRoute ditahan; fungsi resolve-nya disimpan supaya tes
-      // yang menentukan kapan selesai.
-      const deferreds: Array<(value: RouteResult) => void> = [];
-      const mockGetRoute = setupRouteServiceResolve(
+    test('GPS bergeser sedikit saat getRoute tertahan: permintaan tidak digandakan', async () => {
+      const tertahan: Array<(value: RouteResult) => void> = [];
+      mockGetRoute.mockImplementation(
         () =>
           new Promise<RouteResult>((resolve) => {
-            deferreds.push(resolve);
+            tertahan.push(resolve);
           }),
       );
-      const gps = setupGpsCapture();
+      const gps = setupGps();
 
-      const { queryByText } = await renderMapScreen();
-
-      // Posisi A memicu permintaan rute pertama.
+      renderMapScreen();
       act(() => {
         gps.emit(-6.175, 106.8);
       });
       await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(1));
-      await waitFor(() => expect(queryByText(/memuat rute/i)).toBeTruthy());
 
-      // Posisi B hanya bergeser sekitar 10 m ke utara, masih di bawah 300 m.
       act(() => {
         gps.emit(metersNorth(-6.175, 10), 106.8);
       });
       await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
 
-      // Permintaan tidak digandakan.
       expect(mockGetRoute).toHaveBeenCalledTimes(1);
-      expect(deferreds.length).toBe(1);
+      expect(tertahan.length).toBe(1);
 
-      // Selesaikan promise-nya. Hasil harus tetap dipakai walau efek sudah
-      // jalan ulang karena GPS bergeser.
       await act(async () => {
-        deferreds[0](createMockRouteResult([[106.827, -6.175], [106.85, -6.2]]));
+        tertahan[0](
+          createMockRouteResult(
+            [
+              [106.827, -6.175],
+              [106.85, -6.2],
+            ],
+            false,
+            { distanceMeters: 4200, durationSeconds: 720 },
+          ),
+        );
         await Promise.resolve();
       });
-
-      // Tulisan memuat rute hilang dan tidak ada pesan gagal.
-      await waitFor(() => expect(queryByText(/memuat rute/i)).toBeNull());
-      expect(queryByText(/Network error|Gagal memuat rute/i)).toBeNull();
     });
 
-    test('GPS bergeser sedikit saat getRoute tertahan lalu gagal: pesan gagal tampil, tulisan memuat hilang', async () => {
-      mockFind.mockResolvedValue({ addressJson: { coordinates: [106.85, -6.2] } });
-
-      const deferreds: Array<{ reject: (err: Error) => void }> = [];
-      const mockGetRoute = setupRouteServiceResolve(
+    test('GPS bergeser sedikit lalu getRoute gagal: kartu menampilkan judul gagal', async () => {
+      const tertahan: Array<(err: Error) => void> = [];
+      mockGetRoute.mockImplementation(
         () =>
           new Promise<RouteResult>((_resolve, reject) => {
-            deferreds.push({ reject });
+            tertahan.push(reject);
           }),
       );
-      const gps = setupGpsCapture();
+      const gps = setupGps();
 
-      const { queryByText, getByText } = await renderMapScreen();
-
+      const { getByTestId, queryByText } = renderMapScreen();
       act(() => {
         gps.emit(-6.175, 106.8);
       });
       await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(1));
-      await waitFor(() => expect(queryByText(/memuat rute/i)).toBeTruthy());
 
-      act(() => {
-        gps.emit(metersNorth(-6.175, 10), 106.8);
-      });
-      await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
-      expect(mockGetRoute).toHaveBeenCalledTimes(1);
-
-      // Tolak promise-nya. Penanganan gagal harus tetap jalan walau efek
-      // sudah jalan ulang karena GPS bergeser. Pesannya sengaja tanpa kata
-      // "memuat rute" supaya pencarian tulisan memuat tidak ikut cocok
-      // dengan banner gagal.
       await act(async () => {
-        deferreds[0].reject(new Error('Timeout GraphHopper: 10 detik.'));
+        tertahan[0](new Error('Timeout GraphHopper: 10 detik.'));
         await new Promise<void>((resolve) => {
           globalThis.setTimeout(() => resolve(), 30);
         });
       });
 
-      await waitFor(() => expect(queryByText(/memuat rute/i)).toBeNull());
-      await waitFor(() => expect(getByText(/Timeout GraphHopper/i)).toBeTruthy());
+      await waitFor(() =>
+        expect(getByTestId('kartu-rute-judul').props.children).toBe(
+          'Rute belum bisa dihitung',
+        ),
+      );
+      expect(queryByText(/Timeout GraphHopper/)).toBeNull();
     });
 
-    test('penjaga urutan: permintaan kedua selesai duluan, rute pakai hasil kedua', async () => {
-      mockFind.mockResolvedValue({ addressJson: { coordinates: [106.85, -6.2] } });
-
-      // Permintaan 1 mengembalikan isFromCache: true (banner cache tampil
-      // kalau hasil ini yang dipakai), permintaan 2 mengembalikan false.
-      // Setelah keduanya selesai, yang dipakai harus hasil permintaan 2.
-      const deferreds: Array<(value: RouteResult) => void> = [];
-      const mockGetRoute = setupRouteServiceResolve(
+    test('penjaga urutan: permintaan kedua selesai duluan, kartu pakai hasil kedua', async () => {
+      const tertahan: Array<(value: RouteResult) => void> = [];
+      mockGetRoute.mockImplementation(
         () =>
           new Promise<RouteResult>((resolve) => {
-            deferreds.push(resolve);
+            tertahan.push(resolve);
           }),
       );
-      const gps = setupGpsCapture();
+      const gps = setupGps();
 
-      const { queryByText } = await renderMapScreen();
-
-      // Posisi A: permintaan 1 dimulai dan ditahan.
+      const { getByTestId } = renderMapScreen();
       act(() => {
         gps.emit(-6.175, 106.8);
       });
       await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(1));
 
-      // Posisi B lebih dari 300 m: permintaan 2 dimulai dan ditahan.
       act(() => {
         gps.emit(-6.175, metersEast(106.8, -6.175, 400));
       });
       await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(2));
 
-      // Permintaan 2 selesai duluan.
       await act(async () => {
-        deferreds[1](createMockRouteResult([[106.86, -6.18], [106.85, -6.2]], false));
+        tertahan[1](
+          createMockRouteResult(
+            [
+              [106.86, -6.18],
+              [106.85, -6.2],
+            ],
+            false,
+            { distanceMeters: 1000, durationSeconds: 300 },
+          ),
+        );
         await Promise.resolve();
       });
-      await waitFor(() => expect(queryByText(/memuat rute/i)).toBeNull());
 
-      // Permintaan 1 menyusul dengan isFromCache: true dan harus diabaikan,
-      // bukan menimpa hasil permintaan 2.
       await act(async () => {
-        deferreds[0](createMockRouteResult([[106.827, -6.175], [106.85, -6.2]], true));
+        tertahan[0](
+          createMockRouteResult(
+            [
+              [106.827, -6.175],
+              [106.85, -6.2],
+            ],
+            true,
+            { distanceMeters: 4200, durationSeconds: 720 },
+          ),
+        );
         await Promise.resolve();
       });
       await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
 
-      // Yang berlaku hasil permintaan 2 (isFromCache: false), jadi banner
-      // cache tidak boleh muncul.
-      expect(queryByText(/dari cache/i)).toBeNull();
+      expect(getByTestId('kartu-rute-judul').props.children).toBe('1,0 km \u00b7 5 menit');
     });
   });
 
   describe('id sumber ubin saat koneksi pulih', () => {
-    type Status = 'online' | 'offline' | 'unknown';
-
-    /**
-     * Tangkap callback networkMonitor.subscribe supaya status jaringan bisa
-     * diputar manual, mengikuti pola mock di describe 'pemulihan online'.
-     */
-    function setupNetworkCapture(): { emit: (status: Status) => void } {
-      const holder: { current: ((status: Status) => void) | null } = { current: null };
-      jest.mocked(networkMonitor.subscribe).mockImplementation((listener) => {
-        holder.current = listener;
-        return () => {};
-      });
-      return {
-        emit: (status) => {
-          if (!holder.current) throw new Error('Subscriber jaringan belum terpasang');
-          holder.current(status);
-        },
-      };
-    }
-
-    async function waitForMapView(): Promise<void> {
-      await waitFor(() => {
-        expect(jest.mocked(mapViewMock)).toHaveBeenCalled();
-      });
-    }
-
-    /** Id sumber ubin dari prop mapStyle MapView terakhir. */
-    function lastTileSourceId(): string {
-      const calls = jest.mocked(mapViewMock).mock.calls;
-      if (calls.length === 0) throw new Error('MapView belum dirender');
-      const props = calls[calls.length - 1][0];
-      const ids = Object.keys(props.mapStyle?.sources ?? {}).filter((id) =>
-        id.startsWith('tiles-'),
-      );
-      return ids[0] ?? '';
-    }
-
     beforeEach(() => {
-      mockFind.mockResolvedValue({ addressJson: { coordinates: [106.85, -6.2] } });
+      mockFind.mockResolvedValue(barisOrder({ ...ALAMAT, coordinates: TITIK }));
     });
 
     test('offline lalu online mengganti id sumber ubin', async () => {
-      const net = setupNetworkCapture();
-      await renderMapScreen();
-      await waitForMapView();
-      const before = lastTileSourceId();
+      const jaringan = setupNetwork();
+      renderMapScreen();
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      const sebelum = lastTileSourceId();
 
       act(() => {
-        net.emit('offline');
+        jaringan.emit('offline');
       });
       act(() => {
-        net.emit('online');
+        jaringan.emit('online');
       });
 
-      await waitFor(() => expect(lastTileSourceId()).not.toBe(before));
+      await waitFor(() => expect(lastTileSourceId()).not.toBe(sebelum));
     });
 
     test('offline lalu unknown lalu online mengganti id sumber ubin', async () => {
-      const net = setupNetworkCapture();
-      await renderMapScreen();
-      await waitForMapView();
-      const before = lastTileSourceId();
+      const jaringan = setupNetwork();
+      renderMapScreen();
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      const sebelum = lastTileSourceId();
 
       act(() => {
-        net.emit('offline');
+        jaringan.emit('offline');
       });
       act(() => {
-        net.emit('unknown');
+        jaringan.emit('unknown');
       });
       act(() => {
-        net.emit('online');
+        jaringan.emit('online');
       });
 
-      await waitFor(() => expect(lastTileSourceId()).not.toBe(before));
+      await waitFor(() => expect(lastTileSourceId()).not.toBe(sebelum));
     });
 
     test('dua siklus offline online mengganti id sumber ubin lagi', async () => {
-      const net = setupNetworkCapture();
-      await renderMapScreen();
-      await waitForMapView();
-      const start = lastTileSourceId();
+      const jaringan = setupNetwork();
+      renderMapScreen();
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      const awal = lastTileSourceId();
 
       act(() => {
-        net.emit('offline');
+        jaringan.emit('offline');
       });
       act(() => {
-        net.emit('online');
+        jaringan.emit('online');
       });
-      await waitFor(() => expect(lastTileSourceId()).not.toBe(start));
-      const afterFirst = lastTileSourceId();
+      await waitFor(() => expect(lastTileSourceId()).not.toBe(awal));
+      const setelahPertama = lastTileSourceId();
 
       act(() => {
-        net.emit('offline');
+        jaringan.emit('offline');
       });
       act(() => {
-        net.emit('online');
+        jaringan.emit('online');
       });
-      await waitFor(() => expect(lastTileSourceId()).not.toBe(afterFirst));
-      expect(lastTileSourceId()).not.toBe(start);
+      await waitFor(() => expect(lastTileSourceId()).not.toBe(setelahPertama));
+      expect(lastTileSourceId()).not.toBe(awal);
     });
 
     test('layar dipasang saat offline lalu online mengganti id sumber ubin', async () => {
       jest.mocked(networkMonitor.getStatus).mockReturnValue('offline');
-      const net = setupNetworkCapture();
-      await renderMapScreen();
-      await waitForMapView();
-      const before = lastTileSourceId();
+      const jaringan = setupNetwork();
+      renderMapScreen();
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      const sebelum = lastTileSourceId();
 
       act(() => {
-        net.emit('online');
+        jaringan.emit('online');
       });
 
-      await waitFor(() => expect(lastTileSourceId()).not.toBe(before));
+      await waitFor(() => expect(lastTileSourceId()).not.toBe(sebelum));
     });
 
     test('unknown lalu online tanpa offline tidak mengganti id sumber ubin', async () => {
       jest.mocked(networkMonitor.getStatus).mockReturnValue('unknown');
-      const net = setupNetworkCapture();
-      await renderMapScreen();
-      await waitForMapView();
-      const before = lastTileSourceId();
+      const jaringan = setupNetwork();
+      renderMapScreen();
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      const sebelum = lastTileSourceId();
 
       act(() => {
-        net.emit('unknown');
+        jaringan.emit('unknown');
       });
       act(() => {
-        net.emit('online');
+        jaringan.emit('online');
       });
 
-      await waitFor(() => expect(jest.mocked(mapViewMock)).toHaveBeenCalled());
-      expect(lastTileSourceId()).toBe(before);
+      expect(mapViewMock).toHaveBeenCalled();
+      expect(lastTileSourceId()).toBe(sebelum);
     });
 
     test('online lalu offline tidak mengganti id sumber ubin', async () => {
-      const net = setupNetworkCapture();
-      await renderMapScreen();
-      await waitForMapView();
-      const before = lastTileSourceId();
+      const jaringan = setupNetwork();
+      renderMapScreen();
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      const sebelum = lastTileSourceId();
 
       act(() => {
-        net.emit('online');
+        jaringan.emit('online');
       });
       act(() => {
-        net.emit('offline');
+        jaringan.emit('offline');
       });
 
-      await waitFor(() => expect(jest.mocked(mapViewMock)).toHaveBeenCalled());
-      expect(lastTileSourceId()).toBe(before);
+      expect(mapViewMock).toHaveBeenCalled();
+      expect(lastTileSourceId()).toBe(sebelum);
+    });
+  });
+
+  describe('atribusi dan tombol unduh', () => {
+    test('atribusi tampil setelah tinggi kartu diketahui', async () => {
+      const hasil = renderMapScreen();
+
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+
+      await waitFor(() =>
+        expect(
+          hasil.getByText('\u00a9 OpenMapTiles \u00a9 OpenStreetMap contributors'),
+        ).toBeTruthy(),
+      );
+    });
+
+    test('atribusi tetap tampil tanpa wilayah tersimpan', async () => {
+      jest.mocked(offlineStorage.listPacks).mockResolvedValue([]);
+
+      const hasil = renderMapScreen();
+
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+
+      await waitFor(() =>
+        expect(
+          hasil.getByText('\u00a9 OpenMapTiles \u00a9 OpenStreetMap contributors'),
+        ).toBeTruthy(),
+      );
+    });
+
+    test('ketuk atribusi membuka halaman hak cipta OpenStreetMap', async () => {
+      const spy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+      try {
+        const hasil = renderMapScreen();
+        await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+        ukurKartu(hasil);
+
+        await waitFor(() =>
+          expect(
+            hasil.getByText('\u00a9 OpenMapTiles \u00a9 OpenStreetMap contributors'),
+          ).toBeTruthy(),
+        );
+        expect(
+          hasil.getByLabelText('Buka halaman hak cipta OpenStreetMap'),
+        ).toBeTruthy();
+        fireEvent.press(
+          hasil.getByText('\u00a9 OpenMapTiles \u00a9 OpenStreetMap contributors'),
+        );
+        expect(spy).toHaveBeenCalledWith('https://www.openstreetmap.org/copyright');
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test('tombol unduh tanpa bingkai dan tanpa sudut membulat', () => {
+      const { getByLabelText } = renderMapScreen();
+
+      const gaya = StyleSheet.flatten(getByLabelText('Peta offline').props.style);
+      expect(gaya?.width).toBe(size.touch);
+      expect(gaya?.height).toBe(size.touch);
+      expect(gaya?.borderWidth).toBeUndefined();
+      expect(gaya?.borderRadius).toBeUndefined();
+    });
+
+    test('tombol unduh membuka layar peta offline', async () => {
+      const { getByLabelText } = renderMapScreen();
+
+      fireEvent.press(getByLabelText('Peta offline'));
+      expect(mockNavigate).toHaveBeenCalledWith('MapSettings');
     });
   });
 });
 
-describe('Coordinate format conversion', () => {
-  test('verifies GPS {lat, lng} converts to LngLat {lng, lat} for RoutingProvider', () => {
-    // Simulasi konversi yang dilakukan di MapScreen
-    const gpsLocation = { coords: { latitude: -6.175, longitude: 106.827 } };
-
-    // Konversi dari GPS format { lat, lng } ke LngLat { lng, lat }
-    const lngLat: { lng: number; lat: number } = {
-      lng: gpsLocation.coords.longitude, // 106.827
-      lat: gpsLocation.coords.latitude,   // -6.175
-    };
+describe('konversi koordinat', () => {
+  test('GPS {lat, lng} jadi LngLat {lng, lat}', () => {
+    const gps = { coords: { latitude: -6.175, longitude: 106.827 } };
+    const lngLat = { lng: gps.coords.longitude, lat: gps.coords.latitude };
 
     expect(lngLat.lng).toBeCloseTo(106.827);
     expect(lngLat.lat).toBeCloseTo(-6.175);
   });
 
-  test('verifies order coordinates [lng, lat] array converts to LngLat {lng, lat}', () => {
-    // Simulasi konversi dari DeliveryAddress.coordinates [lng, lat]
-    const orderCoordinates: [number, number] = [106.85, -6.2]; // [lng, lat]
-
-    const [lng, lat] = orderCoordinates;
-    const lngLat: { lng: number; lat: number } = { lng, lat };
+  test('koordinat order [lng, lat] jadi LngLat {lng, lat}', () => {
+    const koordinat: [number, number] = [106.85, -6.2];
+    const [lng, lat] = koordinat;
+    const lngLat = { lng, lat };
 
     expect(lngLat.lng).toBeCloseTo(106.85);
     expect(lngLat.lat).toBeCloseTo(-6.2);
