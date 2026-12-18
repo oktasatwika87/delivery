@@ -37,6 +37,14 @@ export interface RouteResult {
   route: Route;
   /** true kalau rute dari snapshot, false kalau dari fetch live. */
   isFromCache: boolean;
+  /**
+   * Kapan rute diambil, epoch ms. Rute live pakai waktu provider selesai,
+   * rute dari simpanan pakai waktu simpanannya.
+   *
+   * Opsional supaya pemanggil yang belum butuh waktu ini tidak wajib
+   * mengisinya, tapi nilai ini selalu diisi oleh getRoute.
+   */
+  fetchedAt?: number;
 }
 
 /** Error yang dilempar kalau tidak ada rute sama sekali. */
@@ -45,6 +53,45 @@ export class RouteUnavailableError extends Error {
     super(message);
     this.name = 'RouteUnavailableError';
   }
+}
+
+/** Nilai ini objek biasa, bukan null. */
+function adalahObjek(nilai: unknown): nilai is Record<string, unknown> {
+  return typeof nilai === 'object' && nilai !== null;
+}
+
+/** Nilai ini larik. */
+function adalahLarik(nilai: unknown): nilai is unknown[] {
+  return Array.isArray(nilai);
+}
+
+/**
+ * Baca satu titik [lng, lat] dari larik yang bentuknya belum pasti.
+ * Titik yang bukan dua angka dianggap bukan titik.
+ */
+function bacaTitik(nilai: unknown): [number, number] | null {
+  if (!adalahLarik(nilai)) return null;
+  if (nilai.length < 2) return null;
+  const lng = nilai[0];
+  const lat = nilai[1];
+  if (typeof lng !== 'number' || typeof lat !== 'number') return null;
+  return [lng, lat];
+}
+
+/**
+ * Baca geometri LineString dari JSON yang bentuknya belum pasti.
+ * Titik yang tidak valid dilewati, sisanya dipakai.
+ */
+function bacaGeometri(nilai: unknown): Array<[number, number]> {
+  if (!adalahObjek(nilai)) return [];
+  const koordinat = nilai.coordinates;
+  if (!adalahLarik(koordinat)) return [];
+  const titik: Array<[number, number]> = [];
+  for (const satu of koordinat) {
+    const pasangan = bacaTitik(satu);
+    if (pasangan) titik.push(pasangan);
+  }
+  return titik;
 }
 
 export interface RouteServiceDependencies {
@@ -83,12 +130,13 @@ export class RouteService {
     if (isOnline) {
       try {
         const route = await this.routingProvider.getRoute(request);
+        const fetchedAt = Date.now();
         // Tunggu simpan selesai supaya pemanggil getRoute() mendapat
         // jaminan snapshot sudah tersimpan sebelum getRoute resolve.
         // Simpan gagal dicatat di log, getRoute tetap return rute live
         // (isFromCache false) dan TIDAK jatuh ke cabang cadangan.
         await this.saveSnapshot(route);
-        return { route, isFromCache: false };
+        return { route, isFromCache: false, fetchedAt };
       } catch (fetchError) {
         // Fetch gagal, catat galat aslinya supaya bisa ditelusuri, lalu
         // coba fallback ke snapshot.
@@ -107,7 +155,11 @@ export class RouteService {
           );
           if (snapshot) {
             // Fallback tetap diberikan tapi root cause sudah di-log
-            return { route: this.snapshotToRoute(snapshot), isFromCache: true };
+            return {
+              route: this.snapshotToRoute(snapshot),
+              isFromCache: true,
+              fetchedAt: snapshot.fetchedAt,
+            };
           }
           throw new RouteUnavailableError(
             `Rute tidak tersedia. Root cause: ${fetchError.message} ` +
@@ -116,7 +168,11 @@ export class RouteService {
         }
 
         if (snapshot) {
-          return { route: this.snapshotToRoute(snapshot), isFromCache: true };
+          return {
+            route: this.snapshotToRoute(snapshot),
+            isFromCache: true,
+            fetchedAt: snapshot.fetchedAt,
+          };
         }
         // Tidak ada snapshot, gagal total
         throw new RouteUnavailableError(
@@ -127,7 +183,11 @@ export class RouteService {
       // Offline langsung, tidak coba fetch
       const snapshot = await this.findMatch(request);
       if (snapshot) {
-        return { route: this.snapshotToRoute(snapshot), isFromCache: true };
+        return {
+          route: this.snapshotToRoute(snapshot),
+          isFromCache: true,
+          fetchedAt: snapshot.fetchedAt,
+        };
       }
       throw new RouteUnavailableError(
         `Rute tidak tersedia, tidak ada koneksi dan tidak ada rute tersimpan untuk area ini.`,
@@ -137,14 +197,25 @@ export class RouteService {
 
   /**
    * Convert RouteSnapshotModel (WatermelonDB) ke Route (interface RoutingProvider).
+   * Jarak dan waktu hanya ikut kalau simpanannya punya, jadi simpanan lama
+   * tanpa angka tetap bisa dipakai.
    */
   private snapshotToRoute(snapshot: RouteSnapshotModel): Route {
-    const parsed = JSON.parse(snapshot.geometryJson);
-    return {
+    const parsed: unknown = JSON.parse(snapshot.geometryJson);
+    const route: Route = {
       origin: { lat: Number(snapshot.originLat), lng: Number(snapshot.originLng) },
       destination: { lat: Number(snapshot.destLat), lng: Number(snapshot.destLng) },
-      geometry: parsed.coordinates as Array<[number, number]>,
+      geometry: bacaGeometri(parsed),
     };
+    const jarak = snapshot.distanceMeters;
+    if (jarak !== null && jarak !== undefined) {
+      route.distanceMeters = jarak;
+    }
+    const waktu = snapshot.durationSeconds;
+    if (waktu !== null && waktu !== undefined) {
+      route.durationSeconds = waktu;
+    }
+    return route;
   }
 
   /**

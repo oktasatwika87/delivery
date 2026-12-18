@@ -13,6 +13,8 @@ import { schemaMigrations, createTable, addColumns } from '@nozbe/watermelondb/S
  * v7 ke v8: Tambah last_conflict_reason & last_conflict_at ke orders
  *           (Skenario A, persisted banner signal untuk cancel-offline
  *           conflict, survive app restart)
+ * v8 ke v9: Tambah distance_meters & duration_seconds ke route_snapshots
+ *           (simpanan rute ikut menyimpan jarak dan waktu)
  */
 export const watermelonMigrations = schemaMigrations({
   migrations: [
@@ -158,6 +160,21 @@ export const watermelonMigrations = schemaMigrations({
           columns: [
             { name: 'last_conflict_reason', type: 'string', isOptional: true },
             { name: 'last_conflict_at', type: 'number', isOptional: true, isIndexed: true },
+          ],
+        }),
+      ],
+    },
+    // v8 ke v9: distance_meters & duration_seconds di route_snapshots, supaya
+    // rute yang dibaca dari simpanan masih bisa menampilkan perkiraan jarak
+    // dan durasi. Kolom opsional supaya simpanan lama tetap terbaca.
+    {
+      toVersion: 9,
+      steps: [
+        addColumns({
+          table: 'route_snapshots',
+          columns: [
+            { name: 'distance_meters', type: 'number', isOptional: true },
+            { name: 'duration_seconds', type: 'number', isOptional: true },
           ],
         }),
       ],

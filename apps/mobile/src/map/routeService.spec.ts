@@ -10,13 +10,16 @@
  *    snapshot baru terpisah (bukan overwrite)
  */
 
-import type { Database } from '@nozbe/watermelondb';
+import { Database } from '@nozbe/watermelondb';
+import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
 
 import { networkMonitor } from './networkMonitor';
 import { routeSnapshotService } from './routeSnapshot';
 import { RouteService, RouteUnavailableError } from './routeService';
 import { InvalidConfigError } from './routing';
 import type { Route, RouteRequest, RoutingProvider } from './routing';
+import { schema } from '../db/schema';
+import { RouteSnapshotModel } from '../db/models/RouteSnapshotModel';
 
 // Mock types & helpers
 
@@ -468,5 +471,127 @@ describe('RouteService snapshotToRoute', () => {
         expect(result.route.destination.lat).toBe(-6.2);
         expect(result.route.destination.lng).toBe(106.85);
       });
+  });
+});
+
+// Hasil getRoute dengan simpanan sungguhan di database Loki.
+
+/**
+ * Ambil nilai satu properti apa adanya. Dipakai supaya tes ini bisa
+ * ditulis dan dijalankan sebelum properti baru ada di tipe hasil.
+ */
+function ambilNilai(obj: object, kunci: string): unknown {
+  const deskripsi = Object.getOwnPropertyDescriptor(obj, kunci);
+  if (!deskripsi) return undefined;
+  return deskripsi.value;
+}
+
+describe('RouteService dengan simpanan di database', () => {
+  const asal = { lat: -6.175, lng: 106.827 };
+  const tujuan = { lat: -6.2, lng: 106.85 };
+  const request: RouteRequest = { origin: asal, destination: tujuan };
+
+  let db: Database;
+  let dipanggil: number;
+
+  function buatService(rute: Route): RouteService {
+    dipanggil = 0;
+    const provider: RoutingProvider = {
+      getRoute: async () => {
+        dipanggil += 1;
+        return rute;
+      },
+    };
+    return new RouteService({ routingProvider: provider, database: db });
+  }
+
+  function ruteDasar(): Route {
+    return {
+      origin: asal,
+      destination: tujuan,
+      geometry: [
+        [asal.lng, asal.lat],
+        [tujuan.lng, tujuan.lat],
+      ],
+    };
+  }
+
+  beforeEach(() => {
+    // Spy dari describe lain tidak boleh bocor ke test di sini.
+    jest.restoreAllMocks();
+    networkMonitor.stop();
+    const adapter = new LokiJSAdapter({
+      schema,
+      useWebWorker: false,
+      useIncrementalIndexedDB: false,
+      onSetUpError: (galat: Error) => {
+        throw galat;
+      },
+    });
+    db = new Database({ adapter, modelClasses: [RouteSnapshotModel] });
+  });
+
+  afterEach(() => {
+    networkMonitor.stop();
+  });
+
+  test('rute langsung membawa fetchedAt epoch ms', async () => {
+    jest.spyOn(networkMonitor, 'getStatus').mockReturnValue('online');
+    const rute = ruteDasar();
+    rute.distanceMeters = 4200;
+    rute.durationSeconds = 720;
+    const service = buatService(rute);
+
+    const sebelum = Date.now();
+    const hasil = await service.getRoute(request);
+    const fetchedAt = ambilNilai(hasil, 'fetchedAt');
+    const angka = typeof fetchedAt === 'number' ? fetchedAt : 0;
+
+    expect(typeof fetchedAt).toBe('number');
+    expect(angka).toBeGreaterThanOrEqual(sebelum);
+    expect(angka).toBeLessThanOrEqual(Date.now());
+    expect(dipanggil).toBe(1);
+  });
+
+  test('rute dari simpanan membawa fetchedAt milik simpanan', async () => {
+    jest.spyOn(networkMonitor, 'getStatus').mockReturnValue('offline');
+    const rute = ruteDasar();
+    rute.distanceMeters = 4200;
+    rute.durationSeconds = 720;
+    await routeSnapshotService.insertFromRoute(db, rute);
+    const baris = await db.get<RouteSnapshotModel>('route_snapshots').query().fetch();
+    const waktuSimpanan = baris[0]._getRaw('fetched_at');
+
+    const service = buatService(rute);
+    const hasil = await service.getRoute(request);
+
+    expect(hasil.isFromCache).toBe(true);
+    expect(ambilNilai(hasil, 'fetchedAt')).toBe(waktuSimpanan);
+    expect(dipanggil).toBe(0);
+  });
+
+  test('simpanan dengan jarak dan waktu menghasilkan rute yang membawa keduanya', async () => {
+    jest.spyOn(networkMonitor, 'getStatus').mockReturnValue('offline');
+    const rute = ruteDasar();
+    rute.distanceMeters = 4200;
+    rute.durationSeconds = 720;
+    await routeSnapshotService.insertFromRoute(db, rute);
+
+    const service = buatService(rute);
+    const hasil = await service.getRoute(request);
+
+    expect(ambilNilai(hasil.route, 'distanceMeters')).toBe(4200);
+    expect(ambilNilai(hasil.route, 'durationSeconds')).toBe(720);
+  });
+
+  test('simpanan lama tanpa angka menghasilkan rute tanpa jarak dan waktu', async () => {
+    jest.spyOn(networkMonitor, 'getStatus').mockReturnValue('offline');
+    await routeSnapshotService.insertFromRoute(db, ruteDasar());
+
+    const service = buatService(ruteDasar());
+    const hasil = await service.getRoute(request);
+
+    expect(ambilNilai(hasil.route, 'distanceMeters')).toBeUndefined();
+    expect(ambilNilai(hasil.route, 'durationSeconds')).toBeUndefined();
   });
 });

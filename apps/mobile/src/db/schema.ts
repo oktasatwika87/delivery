@@ -7,7 +7,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export const schema = appSchema({
-  version: 8,
+  version: 9,
   tables: [
     tableSchema({
       name: 'users',
@@ -80,6 +80,8 @@ export const schema = appSchema({
     }),
     // v4, route_snapshots: cache rute terakhir untuk fallback offline-first
     // ketika routing API tidak bisa di-fetch (offline).
+    // v9, simpanan rute ikut menyimpan jarak dan waktu supaya rute dari
+    // simpanan tetap bisa menampilkan perkiraan jarak dan durasi.
     tableSchema({
       name: 'route_snapshots',
       columns: [
@@ -89,6 +91,8 @@ export const schema = appSchema({
         { name: 'dest_lng', type: 'string' },
         { name: 'geometry_json', type: 'string' },
         { name: 'fetched_at', type: 'number', isIndexed: true },
+        { name: 'distance_meters', type: 'number', isOptional: true },
+        { name: 'duration_seconds', type: 'number', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
       ],

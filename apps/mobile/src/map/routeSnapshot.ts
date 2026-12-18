@@ -12,6 +12,9 @@
  *
  * LRU 20 entry: cleanup jalan sekali saat app dibuka (App.tsx)
  * dan setelah tiap insert (insertFromRoute).
+ *
+ * Simpanan ikut menyimpan jarak dan waktu rute, jadi rute dari simpanan
+ * masih bisa menampilkan perkiraan jarak dan durasi.
  */
 
 import { Q } from '@nozbe/watermelondb';
@@ -107,6 +110,8 @@ class RouteSnapshotServiceImpl implements RouteSnapshotService {
         row.destLng = route.destination.lng.toString();
         row.geometryJson = geometryJson;
         row.fetchedAt = Date.now();
+        row.distanceMeters = route.distanceMeters ?? null;
+        row.durationSeconds = route.durationSeconds ?? null;
       });
     });
 

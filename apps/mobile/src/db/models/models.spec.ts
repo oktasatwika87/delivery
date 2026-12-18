@@ -14,8 +14,12 @@ import { Database } from '@nozbe/watermelondb';
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
 
 import { schema } from '../schema';
+import { watermelonMigrations } from '../migrations';
 import { ChatMessageModel } from './ChatMessageModel';
 import { OrderModel } from './OrderModel';
+import { RouteSnapshotModel } from './RouteSnapshotModel';
+import { routeSnapshotService } from '../../map/routeSnapshot';
+import type { Route } from '../../map/routing';
 
 // database Loki asli, sinkron, di memori (pola sama dengan spec OrdersScreen)
 function buildTestDatabase(): Database {
@@ -29,7 +33,7 @@ function buildTestDatabase(): Database {
   });
   return new Database({
     adapter,
-    modelClasses: [ChatMessageModel, OrderModel],
+    modelClasses: [ChatMessageModel, OrderModel, RouteSnapshotModel],
   });
 }
 
@@ -148,5 +152,87 @@ describe('dekorator model WatermelonDB', () => {
       expect(baris.createdAt).toBeInstanceOf(Date);
       expect(baris.createdAt.getTime()).toBe(baris._getRaw('created_at'));
     });
+  });
+});
+
+describe('route_snapshots menyimpan jarak dan waktu', () => {
+  let db: Database;
+
+  const asal = { lat: -8.65, lng: 115.2167 };
+  const tujuan = { lat: -8.67, lng: 115.23 };
+
+  function ruteTanpaAngka(): Route {
+    return {
+      origin: asal,
+      destination: tujuan,
+      geometry: [
+        [asal.lng, asal.lat],
+        [tujuan.lng, tujuan.lat],
+      ],
+    };
+  }
+
+  beforeEach(() => {
+    db = buildTestDatabase();
+  });
+
+  it('simpanan rute menyimpan jarak dan waktu', async () => {
+    const rute = ruteTanpaAngka();
+    rute.distanceMeters = 4200;
+    rute.durationSeconds = 720;
+
+    await routeSnapshotService.insertFromRoute(db, rute);
+
+    const baris = await db.get<RouteSnapshotModel>('route_snapshots').query().fetch();
+    expect(baris).toHaveLength(1);
+    expect(baris[0]._getRaw('distance_meters')).toBe(4200);
+    expect(baris[0]._getRaw('duration_seconds')).toBe(720);
+  });
+
+  it('simpanan rute tanpa angka menyimpan jarak dan waktu kosong', async () => {
+    await routeSnapshotService.insertFromRoute(db, ruteTanpaAngka());
+
+    const baris = await db.get<RouteSnapshotModel>('route_snapshots').query().fetch();
+    expect(baris).toHaveLength(1);
+    expect(baris[0]._getRaw('distance_meters')).toBeNull();
+    expect(baris[0]._getRaw('duration_seconds')).toBeNull();
+  });
+});
+
+describe('skema dan migrasi route_snapshots', () => {
+  it('versi skema sama dengan langkah migrasi terakhir', () => {
+    const semua = watermelonMigrations.sortedMigrations;
+    const langkahTerakhir = semua[semua.length - 1];
+
+    expect(langkahTerakhir.toVersion).toBe(schema.version);
+    expect(schema.version).toBe(9);
+  });
+
+  it('migrasi terakhir menambah kolom jarak dan waktu ke route_snapshots', () => {
+    const semua = watermelonMigrations.sortedMigrations;
+    const langkahTerakhir = semua[semua.length - 1];
+
+    for (const langkah of langkahTerakhir.steps) {
+      if (langkah.type === 'add_columns') {
+        expect(langkah.table).toBe('route_snapshots');
+        expect(langkah.columns.map((kolom) => kolom.name)).toEqual([
+          'distance_meters',
+          'duration_seconds',
+        ]);
+        expect(langkah.columns.every((kolom) => kolom.type === 'number')).toBe(true);
+        expect(langkah.columns.every((kolom) => kolom.isOptional === true)).toBe(true);
+      }
+    }
+  });
+
+  it('skema versi 9 punya kolom jarak dan waktu di route_snapshots', () => {
+    const tabel = schema.tables.route_snapshots;
+    const kolom = tabel.columnArray.filter(
+      (satu) => satu.name === 'distance_meters' || satu.name === 'duration_seconds',
+    );
+
+    expect(kolom.map((satu) => satu.name)).toEqual(['distance_meters', 'duration_seconds']);
+    expect(kolom.every((satu) => satu.type === 'number')).toBe(true);
+    expect(kolom.every((satu) => satu.isOptional === true)).toBe(true);
   });
 });
