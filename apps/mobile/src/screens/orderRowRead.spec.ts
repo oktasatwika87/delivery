@@ -10,7 +10,7 @@ import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
 
 import { schema } from '../db/schema';
 import { OrderModel } from '../db/models/OrderModel';
-import { readAlamat } from './orderRowRead';
+import { readAlamat, readTitik } from './orderRowRead';
 
 // outbox mengimpor '../db' (adapter SQLite) yang gagal dimuat di Jest.
 jest.mock('../db', () => ({ database: {} }));
@@ -170,5 +170,61 @@ describe('readAlamat', () => {
       city: null,
       postalCode: null,
     });
+  });
+});
+
+describe('readTitik', () => {
+  let db: Database;
+
+  beforeEach(() => {
+    db = buatDatabase();
+  });
+
+  it('koordinat yang benar dibaca jadi lng dan lat', async () => {
+    const baris = await seedOrder(db, {
+      id: 'order-ada-koordinat',
+      addressJson: JSON.stringify({
+        street: 'Jl. Merdeka 10',
+        coordinates: [106.8, -6.2],
+      }),
+    });
+
+    expect(readTitik(baris)).toEqual({ lng: 106.8, lat: -6.2 });
+  });
+
+  it('alamat tanpa koordinat dibaca null', async () => {
+    const baris = await seedOrder(db, {
+      id: 'order-tanpa-koordinat',
+      addressJson: JSON.stringify({ street: 'Jl. Merdeka 10' }),
+    });
+
+    expect(readTitik(baris)).toBeNull();
+  });
+
+  it('koordinat yang bukan angka dibaca null', async () => {
+    const baris = await seedOrder(db, {
+      id: 'order-koordinat-teks',
+      addressJson: JSON.stringify({ coordinates: ['106.8', '-6.2'] }),
+    });
+
+    expect(readTitik(baris)).toBeNull();
+  });
+
+  it('koordinat yang jumlahnya bukan dua dibaca null', async () => {
+    const baris = await seedOrder(db, {
+      id: 'order-koordinat-tiga-angka',
+      addressJson: JSON.stringify({ coordinates: [106.8, -6.2, 12] }),
+    });
+
+    expect(readTitik(baris)).toBeNull();
+  });
+
+  it('json rusak dibaca null', async () => {
+    const baris = await seedOrder(db, {
+      id: 'order-json-rusak-titik',
+      addressJson: '{bukan json',
+    });
+
+    expect(readTitik(baris)).toBeNull();
   });
 });

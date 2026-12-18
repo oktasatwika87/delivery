@@ -73,3 +73,37 @@ export function readAlamat(row: OrderModel): AlamatBaris {
       typeof postalCode === 'string' && postalCode.length > 0 ? postalCode : null,
   };
 }
+
+/** Titik peta dari koordinat alamat. */
+export interface TitikAlamat {
+  lng: number;
+  lat: number;
+}
+
+// Koordinat hanya dipakai kalau benar-benar dua angka, jadi alamat tanpa
+// koordinat atau json rusak tidak bikin pin meleset.
+export function readTitik(row: OrderModel): TitikAlamat | null {
+  const raw = row._getRaw('address_json');
+  if (typeof raw !== 'string' || raw.length === 0) {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) {
+    return null;
+  }
+  const koordinat = parsed.coordinates;
+  if (!Array.isArray(koordinat) || koordinat.length !== 2) {
+    return null;
+  }
+  const lng = koordinat[0];
+  const lat = koordinat[1];
+  if (typeof lng !== 'number' || typeof lat !== 'number') {
+    return null;
+  }
+  return { lng, lat };
+}
