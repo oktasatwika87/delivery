@@ -3,6 +3,7 @@
  */
 
 import { buildTileStyle, TILE_STYLE_URL, TILE_TILEJSON_URL } from './style';
+import { palette } from '../../theme/tokens';
 
 // Mock react-native-config
 jest.mock('react-native-config', () => ({
@@ -12,6 +13,76 @@ jest.mock('react-native-config', () => ({
     TILE_BASE_URL: 'http://10.0.2.2:8080',
   },
 }));
+
+/** Kelas jalan yang digambar, kelas lain pakai lebar service. */
+const KELAS_JALAN = [
+  'motorway',
+  'trunk',
+  'primary',
+  'secondary',
+  'tertiary',
+  'minor',
+  'service',
+];
+
+/** Lebar isi jalan per kelas di zoom 10 dan 16. */
+const LEBAR_ISI_ZOOM_10: Record<string, number> = {
+  motorway: 1.5,
+  trunk: 1.5,
+  primary: 1.2,
+  secondary: 1,
+  tertiary: 1,
+  minor: 0.5,
+  service: 0.3,
+};
+
+const LEBAR_ISI_ZOOM_16: Record<string, number> = {
+  motorway: 12,
+  trunk: 12,
+  primary: 10,
+  secondary: 8,
+  tertiary: 8,
+  minor: 6,
+  service: 3,
+};
+
+/** Nilai ini larik. */
+function adalahLarik(nilai: unknown): nilai is unknown[] {
+  return Array.isArray(nilai);
+}
+
+/**
+ * Baca lebar per kelas dari ekspresi match.
+ * Bentuknya ['match', ['get','class'], 'motorway', 1.5, ..., nilaiBawaan].
+ */
+function bacaLebarKelas(ekspresi: unknown): Map<string, number> {
+  const hasil = new Map<string, number>();
+  const bagian = adalahLarik(ekspresi) ? ekspresi : [];
+  let indeks = 2;
+  while (indeks + 1 < bagian.length) {
+    const label = bagian[indeks];
+    const nilai = bagian[indeks + 1];
+    if (typeof label === 'string' && typeof nilai === 'number') {
+      hasil.set(label, nilai);
+    }
+    indeks += 2;
+  }
+  return hasil;
+}
+
+/** Ambil ekspresi match untuk zoom tertentu dari interpolate. */
+function matchPerZoom(lebar: unknown, indeksZoom: number): Map<string, number> {
+  const bagian = adalahLarik(lebar) ? lebar : [];
+  return bacaLebarKelas(bagian[indeksZoom]);
+}
+
+/** Ambil nilai properti apa adanya, untuk properti yang belum ada di tipe layer. */
+function ambilProperti(obj: unknown, kunci: string): unknown {
+  if (typeof obj !== 'object' || obj === null) return undefined;
+  const deskripsi = Object.getOwnPropertyDescriptor(obj, kunci);
+  if (!deskripsi) return undefined;
+  return deskripsi.value;
+}
 
 describe('style', () => {
   describe('TILE_TILEJSON_URL', () => {
@@ -58,8 +129,111 @@ describe('style', () => {
       const style = buildTileStyle(1);
       const tileRoads = style.layers.find((l) => l.id === 'tile_roads');
       expect(tileRoads?.['source-layer']).toBe('transportation');
-      expect(tileRoads?.paint?.['line-color']).toBe('#ffffff');
-      expect(tileRoads?.paint?.['line-width']).toBe(2);
+      expect(tileRoads?.paint?.['line-color']).toBe(palette.white);
+    });
+
+    test('urutan layer dari latar sampai dua layer jalan ubin', () => {
+      const style = buildTileStyle(2);
+      expect(style.layers.map((layer) => layer.id)).toEqual([
+        'background',
+        'water',
+        'park',
+        'roads',
+        'tile_roads_casing',
+        'tile_roads',
+      ]);
+    });
+
+    test('layer air dan taman memakai sumber ubin generation itu', () => {
+      const style = buildTileStyle(5);
+      const air = style.layers.find((l) => l.id === 'water');
+      const taman = style.layers.find((l) => l.id === 'park');
+
+      expect(air?.source).toBe('tiles-5');
+      expect(air?.['source-layer']).toBe('water');
+      expect(taman?.source).toBe('tiles-5');
+      expect(taman?.['source-layer']).toBe('park');
+    });
+
+    test('dua layer jalan memakai filter kelas jalan', () => {
+      const style = buildTileStyle(2);
+      const casing = style.layers.find((l) => l.id === 'tile_roads_casing');
+      const isi = style.layers.find((l) => l.id === 'tile_roads');
+      const filterHarapan = ['match', ['get', 'class'], KELAS_JALAN, true, false];
+
+      expect(ambilProperti(casing, 'filter')).toEqual(filterHarapan);
+      expect(ambilProperti(isi, 'filter')).toEqual(filterHarapan);
+    });
+
+    test('lebar isi jalan per kelas di zoom 10 dan 16', () => {
+      const style = buildTileStyle(2);
+      const isi = style.layers.find((l) => l.id === 'tile_roads');
+
+      const isi10 = matchPerZoom(isi?.paint?.['line-width'], 4);
+      const isi16 = matchPerZoom(isi?.paint?.['line-width'], 6);
+
+      for (const kelas of KELAS_JALAN) {
+        expect(isi10.get(kelas)).toBe(LEBAR_ISI_ZOOM_10[kelas]);
+        expect(isi16.get(kelas)).toBe(LEBAR_ISI_ZOOM_16[kelas]);
+      }
+    });
+
+    test('lebar tepi jalan lebih besar dari isi di tiap kelas', () => {
+      const style = buildTileStyle(2);
+      const casing = style.layers.find((l) => l.id === 'tile_roads_casing');
+      const isi = style.layers.find((l) => l.id === 'tile_roads');
+
+      const isi10 = matchPerZoom(isi?.paint?.['line-width'], 4);
+      const isi16 = matchPerZoom(isi?.paint?.['line-width'], 6);
+      const tepi10 = matchPerZoom(casing?.paint?.['line-width'], 4);
+      const tepi16 = matchPerZoom(casing?.paint?.['line-width'], 6);
+
+      for (const kelas of KELAS_JALAN) {
+        expect((tepi10.get(kelas) ?? 0) - (isi10.get(kelas) ?? 0)).toBeCloseTo(1);
+        expect((tepi16.get(kelas) ?? 0) - (isi16.get(kelas) ?? 0)).toBeCloseTo(2);
+      }
+    });
+
+    test('kelas jalan lain memakai lebar service sebagai nilai bawaan', () => {
+      const style = buildTileStyle(2);
+      const isi = style.layers.find((l) => l.id === 'tile_roads');
+      const lebar = isi?.paint?.['line-width'];
+      const bagian = adalahLarik(lebar) ? lebar : [];
+      const match10 = adalahLarik(bagian[4]) ? bagian[4] : [];
+
+      expect(match10[match10.length - 1]).toBe(LEBAR_ISI_ZOOM_10.service);
+    });
+
+    test('warna layer tetap terang', () => {
+      const style = buildTileStyle(2);
+      const latar = style.layers.find((l) => l.id === 'background');
+      const air = style.layers.find((l) => l.id === 'water');
+      const taman = style.layers.find((l) => l.id === 'park');
+      const casing = style.layers.find((l) => l.id === 'tile_roads_casing');
+      const isi = style.layers.find((l) => l.id === 'tile_roads');
+
+      expect(latar?.paint?.['background-color']).toBe(palette.mist100);
+      expect(air?.paint?.['fill-color']).toBe('#CFE0F5');
+      expect(taman?.paint?.['fill-color']).toBe('#DCEBD3');
+      expect(casing?.paint?.['line-color']).toBe('#DCE0E8');
+      expect(isi?.paint?.['line-color']).toBe(palette.white);
+    });
+
+    test('dua layer jalan memakai ujung dan sambungan bulat', () => {
+      const style = buildTileStyle(2);
+      const casing = style.layers.find((l) => l.id === 'tile_roads_casing');
+      const isi = style.layers.find((l) => l.id === 'tile_roads');
+
+      expect(casing?.layout?.['line-cap']).toBe('round');
+      expect(casing?.layout?.['line-join']).toBe('round');
+      expect(isi?.layout?.['line-cap']).toBe('round');
+      expect(isi?.layout?.['line-join']).toBe('round');
+
+      // Ujung dan sambungan bukan properti cat, jadi tidak boleh ada di sana.
+      expect(casing?.paint?.['line-cap']).toBeUndefined();
+      expect(casing?.paint?.['line-join']).toBeUndefined();
+      expect(isi?.paint?.['line-cap']).toBeUndefined();
+      expect(isi?.paint?.['line-join']).toBeUndefined();
     });
   });
 });

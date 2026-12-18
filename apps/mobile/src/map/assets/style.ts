@@ -11,6 +11,50 @@
 
 import Config from 'react-native-config';
 
+import { palette } from '../../theme/tokens';
+
+/**
+ * Warna ubin. Tetap terang di kedua tema, jadi konstanta di berkas ini,
+ * bukan token tema.
+ */
+const WARNA_LATAR = palette.mist100;
+const WARNA_AIR = '#CFE0F5';
+const WARNA_TAMAN = '#DCEBD3';
+const WARNA_JALAN = palette.white;
+const WARNA_TEPI_JALAN = '#DCE0E8';
+
+/** Kelas jalan yang digambar. Kelas lain memakai lebar service. */
+const KELAS_JALAN = [
+  'motorway',
+  'trunk',
+  'primary',
+  'secondary',
+  'tertiary',
+  'minor',
+  'service',
+];
+
+/** Lebar isi jalan per kelas di zoom 10 dan 16. */
+const LEBAR_ISI_ZOOM_10: Record<string, number> = {
+  motorway: 1.5,
+  trunk: 1.5,
+  primary: 1.2,
+  secondary: 1,
+  tertiary: 1,
+  minor: 0.5,
+  service: 0.3,
+};
+
+const LEBAR_ISI_ZOOM_16: Record<string, number> = {
+  motorway: 12,
+  trunk: 12,
+  primary: 10,
+  secondary: 8,
+  tertiary: 8,
+  minor: 6,
+  service: 3,
+};
+
 /**
  * Alamat style.json di tileserver-gl. Dipakai offlineStorage sebagai styleURL offline pack;
  * MapView tidak memakainya langsung.
@@ -35,13 +79,68 @@ export type TileStyle = {
     source?: string;
     'source-layer'?: string;
     paint?: Record<string, unknown>;
+    filter?: unknown[];
+    layout?: Record<string, unknown>;
   }>;
 };
+
+/** Tambah jumlah ke lebar semua kelas jalan. */
+function tambahLebar(nilai: Record<string, number>, jumlah: number): Record<string, number> {
+  const hasil: Record<string, number> = {};
+  for (const kelas of KELAS_JALAN) {
+    hasil[kelas] = nilai[kelas] + jumlah;
+  }
+  return hasil;
+}
+
+/** Bentuk ekspresi match, lebar per kelas jalan dengan nilai bawaan service. */
+function matchLebar(nilai: Record<string, number>): unknown[] {
+  const bagian: unknown[] = ['match', ['get', 'class']];
+  for (const kelas of KELAS_JALAN) {
+    bagian.push(kelas, nilai[kelas]);
+  }
+  bagian.push(nilai.service);
+  return bagian;
+}
+
+/** Lebar isi jalan, interpolate antara zoom 10 dan 16. */
+function lebarIsiJalan(): unknown[] {
+  return [
+    'interpolate',
+    ['exponential', 1.5],
+    ['zoom'],
+    10,
+    matchLebar(LEBAR_ISI_ZOOM_10),
+    16,
+    matchLebar(LEBAR_ISI_ZOOM_16),
+  ];
+}
+
+/** Lebar tepi jalan, isi ditambah 1 di zoom 10 dan 2 di zoom 16. */
+function lebarTepiJalan(): unknown[] {
+  return [
+    'interpolate',
+    ['exponential', 1.5],
+    ['zoom'],
+    10,
+    matchLebar(tambahLebar(LEBAR_ISI_ZOOM_10, 1)),
+    16,
+    matchLebar(tambahLebar(LEBAR_ISI_ZOOM_16, 2)),
+  ];
+}
+
+/** Filter layer jalan, cuma kelas jalan yang digambar. */
+function filterJalan(): unknown[] {
+  return ['match', ['get', 'class'], KELAS_JALAN, true, false];
+}
 
 /**
  * Gaya untuk MapScreen.mapStyle. Layer roads memakai GeoJSON kosong
  * (local_roads) sebagai cadangan; tile_roads menggambar jalan dari
  * tileserver-gl, atau dari cache saat offline.
+ *
+ * Ubin punya lapisan air, taman, dan jalan. Jalan digambar dua lapis,
+ * tepi lebih lebar dari isi, dan lebar tiap kelas jalan beda sendiri.
  *
  * Id sumber ubin memakai generation. MapLibre tidak pernah meminta ulang ubin
  * yang gagal dimuat, jadi id diganti supaya ubin diminta lagi setelah koneksi
@@ -63,7 +162,21 @@ export function buildTileStyle(generation: number): TileStyle {
       },
     },
     layers: [
-      { id: 'background', type: 'background', paint: { 'background-color': '#e8e0d8' } },
+      { id: 'background', type: 'background', paint: { 'background-color': WARNA_LATAR } },
+      {
+        id: 'water',
+        type: 'fill',
+        source: tileSourceId,
+        'source-layer': 'water',
+        paint: { 'fill-color': WARNA_AIR },
+      },
+      {
+        id: 'park',
+        type: 'fill',
+        source: tileSourceId,
+        'source-layer': 'park',
+        paint: { 'fill-color': WARNA_TAMAN },
+      },
       {
         id: 'roads',
         type: 'line',
@@ -71,11 +184,34 @@ export function buildTileStyle(generation: number): TileStyle {
         paint: { 'line-color': '#c8beb4', 'line-width': 2 },
       },
       {
+        id: 'tile_roads_casing',
+        type: 'line',
+        source: tileSourceId,
+        'source-layer': 'transportation',
+        filter: filterJalan(),
+        layout: {
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-color': WARNA_TEPI_JALAN,
+          'line-width': lebarTepiJalan(),
+        },
+      },
+      {
         id: 'tile_roads',
         type: 'line',
         source: tileSourceId,
         'source-layer': 'transportation',
-        paint: { 'line-color': '#ffffff', 'line-width': 2 },
+        filter: filterJalan(),
+        layout: {
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-color': WARNA_JALAN,
+          'line-width': lebarIsiJalan(),
+        },
       },
     ],
   };
