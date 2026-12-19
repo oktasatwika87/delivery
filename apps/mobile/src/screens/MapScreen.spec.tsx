@@ -12,6 +12,7 @@ import type { ForwardedRef } from 'react';
 import { Linking, StyleSheet } from 'react-native';
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { Path } from 'react-native-svg';
+import * as reanimated from 'react-native-reanimated';
 
 import { MapScreen, ROUTE_RECALC_DISTANCE_METERS } from './MapScreen';
 import type { NavigasiRute } from './MapScreen';
@@ -57,6 +58,7 @@ interface PropsMapView {
     sources: Record<string, { type: string; url?: string }>;
     layers: Array<{ id: string; source?: string }>;
   };
+  onDidFinishLoadingMap?: () => void;
   onRegionWillChange?: (wilayah: WilayahPeta) => void;
   onRegionDidChange?: (wilayah: WilayahPeta) => void;
 }
@@ -84,6 +86,7 @@ interface PropsLingkaran {
     circleStrokeWidth?: number;
     circleStrokeColor?: string;
     circlePitchAlignment?: string;
+    circleRadiusTransition?: { duration: number; delay: number };
   };
 }
 
@@ -474,6 +477,13 @@ function propsMapView(): PropsMapView {
   return calls[calls.length - 1][0];
 }
 
+/** Beri tahu peta sudah selesai memuat, supaya kamera boleh bergerak. */
+function petaSiap(): void {
+  act(() => {
+    propsMapView().onDidFinishLoadingMap?.();
+  });
+}
+
 /** Bilang peta mau berubah, boleh karena driver menggeser sendiri. */
 function geserPeta(olehDriver: boolean, heading = 0): void {
   propsMapView().onRegionWillChange?.({
@@ -500,6 +510,29 @@ function tunggu(ms: number): Promise<void> {
   return new Promise((resolve) => {
     globalThis.setTimeout(() => resolve(), ms);
   });
+}
+
+/** Riwayat jari-jari lingkaran dengan id tertentu, sesuai urutan render. */
+function riwayatJariJari(id: string): number[] {
+  return jest
+    .mocked(circleLayerMock)
+    .mock.calls.map((call) => call[0])
+    .filter((props) => props.id === id)
+    .map((props) => props.style?.circleRadius)
+    .filter((nilai): nilai is number => nilai !== undefined);
+}
+
+/** Jari-jari lingkaran terakhir yang dirender. */
+function jariJariTerakhir(id: string): number | undefined {
+  const riwayat = riwayatJariJari(id);
+  return riwayat.length > 0 ? riwayat[riwayat.length - 1] : undefined;
+}
+
+/** Gaya lingkaran terakhir yang dirender. */
+function gayaLingkaran(id: string): PropsLingkaran['style'] | undefined {
+  const calls = jest.mocked(circleLayerMock).mock.calls.map((call) => call[0]);
+  const cocok = calls.filter((props) => props.id === id);
+  return cocok.length > 0 ? cocok[cocok.length - 1]?.style : undefined;
 }
 
 // --- Tes ---
@@ -912,6 +945,7 @@ describe('layar rute', () => {
       );
 
       const hasil = renderMapScreen();
+      petaSiap();
       act(() => {
         gps.emit(-6.175, 106.8);
       });
@@ -938,6 +972,7 @@ describe('layar rute', () => {
       );
 
       renderMapScreen();
+      petaSiap();
       act(() => {
         gps.emit(-6.175, 106.8);
       });
@@ -957,6 +992,7 @@ describe('layar rute', () => {
       );
 
       const hasil = renderMapScreen();
+      petaSiap();
       act(() => {
         gps.emit(-6.175, 106.8);
       });
@@ -975,6 +1011,7 @@ describe('layar rute', () => {
 
     test('pusat cadangan Denpasar tanpa prop kamera yang ikut GPS', async () => {
       renderMapScreen();
+      petaSiap();
 
       await waitFor(() => expect(cameraMock).toHaveBeenCalled());
       const props = cameraMock.mock.calls[0][0];
@@ -990,6 +1027,7 @@ describe('layar rute', () => {
 
       renderMapScreen();
       await waitFor(() => expect(mockFind).toHaveBeenCalled());
+      petaSiap();
       act(() => {
         gps.emit(-6.175, 106.8);
       });
@@ -1002,7 +1040,45 @@ describe('layar rute', () => {
       });
     });
 
-    test('rute fitBounds menang atas setCamera', async () => {
+    test('kamera pembuka ke posisi lalu seluruh rute', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([
+          [106.84, -6.21],
+          [106.86, -6.17],
+        ]),
+      );
+
+      const hasil = renderMapScreen();
+      await waitFor(() => expect(mockFind).toHaveBeenCalled());
+      petaSiap();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() =>
+        expect(mockCameraRef.setCamera).toHaveBeenCalledWith({
+          centerCoordinate: [106.8, -6.175],
+          zoomLevel: 15,
+          animationMode: 'moveTo',
+        }),
+      );
+
+      await waitFor(() => expect(mockGetRoute).toHaveBeenCalled());
+      ukurKartu(hasil);
+      await waitFor(() => expect(mockCameraRef.fitBounds).toHaveBeenCalledTimes(1));
+      await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
+
+      expect(mockCameraRef.setCamera).toHaveBeenCalledTimes(1);
+      expect(mockCameraRef.fitBounds).toHaveBeenCalledWith(
+        [106.86, -6.17],
+        [106.84, -6.21],
+        TEPI_DIHARAPKAN,
+        1000,
+      );
+    });
+
+    test('kamera nunggu peta selesai memuat', async () => {
       const gps = setupGps();
       mockGetRoute.mockResolvedValue(
         createMockRouteResult([
@@ -1019,10 +1095,43 @@ describe('layar rute', () => {
 
       await waitFor(() => expect(mockGetRoute).toHaveBeenCalled());
       ukurKartu(hasil);
-      await waitFor(() => expect(mockCameraRef.fitBounds).toHaveBeenCalledTimes(1));
       await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
 
       expect(mockCameraRef.setCamera).not.toHaveBeenCalled();
+      expect(mockCameraRef.fitBounds).not.toHaveBeenCalled();
+
+      petaSiap();
+
+      await waitFor(() => expect(mockCameraRef.fitBounds).toHaveBeenCalledTimes(1));
+    });
+
+    test('kamera posisi awal jalan setelah peta siap', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([
+          [106.84, -6.21],
+          [106.86, -6.17],
+        ]),
+      );
+
+      renderMapScreen();
+      await waitFor(() => expect(mockFind).toHaveBeenCalled());
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(mockGetRoute).toHaveBeenCalled());
+      await new Promise((resolve) => globalThis.setTimeout(() => resolve(undefined), 30));
+      expect(mockCameraRef.setCamera).not.toHaveBeenCalled();
+
+      petaSiap();
+
+      await waitFor(() => expect(mockCameraRef.setCamera).toHaveBeenCalledTimes(1));
+      expect(mockCameraRef.setCamera).toHaveBeenCalledWith({
+        centerCoordinate: [106.8, -6.175],
+        zoomLevel: 15,
+        animationMode: 'moveTo',
+      });
     });
 
     test('prop centerCoordinate Camera tidak berubah setelah update GPS', async () => {
@@ -1915,6 +2024,218 @@ describe('layar rute', () => {
 
       fireEvent.press(getByLabelText('Peta offline'));
       expect(mockNavigate).toHaveBeenCalledWith('MapSettings');
+    });
+  });
+
+  describe('gerak pembuka, denyut halo, dan tombol navigasi', () => {
+    beforeEach(() => {
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([
+          [106.84, -6.21],
+          [106.86, -6.17],
+        ]),
+      );
+    });
+
+    test('kurangi gerakan membuat kamera langsung ke keadaan akhir', async () => {
+      const spy = jest.spyOn(reanimated, 'useReducedMotion').mockReturnValue(true);
+      try {
+        const gps = setupGps();
+
+        const hasil = renderMapScreen();
+        await waitFor(() => expect(mockFind).toHaveBeenCalled());
+        petaSiap();
+        act(() => {
+          gps.emit(-6.175, 106.8);
+        });
+
+        await waitFor(() => expect(mockGetRoute).toHaveBeenCalled());
+        ukurKartu(hasil);
+        await waitFor(() => expect(mockCameraRef.fitBounds).toHaveBeenCalledTimes(1));
+
+        expect(mockCameraRef.fitBounds).toHaveBeenCalledWith(
+          [106.86, -6.17],
+          [106.84, -6.21],
+          TEPI_DIHARAPKAN,
+          0,
+        );
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test('kartu rute masuk dari bawah', async () => {
+      const hasil = renderMapScreen();
+
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+
+      expect(hasil.getByTestId('pembungkus-kartu').props.entering).toBeDefined();
+    });
+
+    test('kartu rute tidak bergerak waktu kurangi gerakan', async () => {
+      const spy = jest.spyOn(reanimated, 'useReducedMotion').mockReturnValue(true);
+      try {
+        const hasil = renderMapScreen();
+
+        await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+
+        expect(hasil.getByTestId('pembungkus-kartu').props.entering).toBeUndefined();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test('halo berdenyut waktu posisi pertama', async () => {
+      const gps = setupGps();
+
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(jariJariTerakhir('posisi-halo')).toBe(30));
+      expect(gayaLingkaran('posisi-halo')?.circleRadiusTransition).toEqual({
+        duration: 400,
+        delay: 0,
+      });
+    });
+
+    test('halo kembali ke ukuran biasa sesudah 400 milidetik', async () => {
+      const gps = setupGps();
+
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(jariJariTerakhir('posisi-halo')).toBe(30));
+      await act(async () => {
+        await tunggu(450);
+      });
+
+      expect(riwayatJariJari('posisi-halo')).toContain(30);
+      expect(jariJariTerakhir('posisi-halo')).toBe(18);
+    });
+
+    test('halo tidak berdenyut untuk posisi berikutnya dalam 15 detik', async () => {
+      const gps = setupGps();
+
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(jariJariTerakhir('posisi-halo')).toBe(30));
+      await act(async () => {
+        await tunggu(450);
+      });
+      const denyutSebelum = riwayatJariJari('posisi-halo').filter((nilai) => nilai === 30).length;
+
+      act(() => {
+        gps.emit(-6.176, 106.8);
+      });
+      await act(async () => {
+        await tunggu(450);
+      });
+
+      const denyutSesudah = riwayatJariJari('posisi-halo').filter((nilai) => nilai === 30).length;
+      expect(denyutSesudah).toBe(denyutSebelum);
+      expect(jariJariTerakhir('posisi-halo')).toBe(18);
+    });
+
+    test('halo berdenyut lagi sesudah jeda 15 detik', async () => {
+      const jam = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      try {
+        const gps = setupGps();
+
+        renderMapScreen();
+        act(() => {
+          gps.emit(-6.175, 106.8);
+        });
+
+        await waitFor(() => expect(jariJariTerakhir('posisi-halo')).toBe(30));
+        await act(async () => {
+          await tunggu(450);
+        });
+        expect(jariJariTerakhir('posisi-halo')).toBe(18);
+
+        jam.mockReturnValue(1_000_000 + 15_000);
+        act(() => {
+          gps.emit(-6.176, 106.8);
+        });
+
+        await waitFor(() => expect(jariJariTerakhir('posisi-halo')).toBe(30));
+      } finally {
+        jam.mockRestore();
+      }
+    });
+
+    test('halo tidak berdenyut waktu kurangi gerakan', async () => {
+      const spy = jest.spyOn(reanimated, 'useReducedMotion').mockReturnValue(true);
+      try {
+        const gps = setupGps();
+
+        renderMapScreen();
+        act(() => {
+          gps.emit(-6.175, 106.8);
+        });
+        await act(async () => {
+          await tunggu(450);
+        });
+
+        expect(riwayatJariJari('posisi-halo')).not.toContain(30);
+        expect(jariJariTerakhir('posisi-halo')).toBe(18);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test('tombol Navigasi tampil saat jaringan online', async () => {
+      const hasil = renderMapScreen();
+
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute-aksi')).toBeTruthy());
+
+      expect(hasil.getByLabelText('Navigasi dengan Google Maps')).toBeTruthy();
+      expect(hasil.getByText('Navigasi')).toBeTruthy();
+      const ikon = within(hasil.getByTestId('kartu-rute-aksi')).UNSAFE_getAllByType(Path);
+      expect(ikon.some((el) => el.props.d === iconPaths.navigation.d)).toBe(true);
+    });
+
+    test('tombol Navigasi hilang saat jaringan offline', async () => {
+      jest.mocked(networkMonitor.getStatus).mockReturnValue('offline');
+
+      const hasil = renderMapScreen();
+
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+
+      expect(hasil.queryByTestId('kartu-rute-aksi')).toBeNull();
+    });
+
+    test('tombol Navigasi hilang saat order tanpa titik', async () => {
+      mockFind.mockResolvedValue(barisOrder(ALAMAT));
+
+      const hasil = renderMapScreen();
+
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+
+      expect(hasil.queryByTestId('kartu-rute-aksi')).toBeNull();
+    });
+
+    test('ketuk Navigasi membuka halaman navigasi di peta luar', async () => {
+      const spy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+      try {
+        const hasil = renderMapScreen();
+
+        await waitFor(() => expect(hasil.getByTestId('kartu-rute-aksi')).toBeTruthy());
+        fireEvent.press(hasil.getByTestId('kartu-rute-aksi'));
+
+        const alamat =
+          'https://www.google.com/maps/dir/?api=1&destination=-6.2%2C106.85' +
+          '&travelmode=two-wheeler&dir_action=navigate';
+        expect(spy).toHaveBeenCalledWith(alamat);
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 });
