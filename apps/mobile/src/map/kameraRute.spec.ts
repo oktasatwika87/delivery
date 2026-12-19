@@ -5,7 +5,14 @@
  * dipakai buat menjauhkan garis dari kartu dan pil.
  */
 
-import { kotakRute, tepiRute, type TitikRute } from './kameraRute';
+import {
+  kotakRute,
+  menghadapUtara,
+  sudutTerdekat,
+  tombolKe,
+  tepiRute,
+  type TitikRute,
+} from './kameraRute';
 import { size, space } from '../theme/tokens';
 
 describe('kotakRute', () => {
@@ -59,5 +66,48 @@ describe('tepiRute', () => {
     const [, , bawah] = tepiRute({ tinggiKartu: 80, jarakKartu: 120 });
 
     expect(bawah).toBe(120 + 80 + space[6]);
+  });
+});
+
+describe('menghadapUtara', () => {
+  it('sudut dekat nol dianggap menghadap utara', () => {
+    expect(menghadapUtara(0)).toBe(true);
+    expect(menghadapUtara(0.5)).toBe(true);
+    expect(menghadapUtara(359.5)).toBe(true);
+    expect(menghadapUtara(-0.5)).toBe(true);
+  });
+
+  it('sudut satu derajat atau lebih bukan utara', () => {
+    expect(menghadapUtara(1)).toBe(false);
+    expect(menghadapUtara(90)).toBe(false);
+    expect(menghadapUtara(540)).toBe(false);
+  });
+});
+
+describe('sudutTerdekat', () => {
+  it('tujuan sedikit di depan jarum dipakai kelipatan 360', () => {
+    expect(sudutTerdekat(350, 10)).toBe(370);
+  });
+
+  it('tujuan sedikit di belakang jarum dipakai kelipatan 360', () => {
+    expect(sudutTerdekat(10, 350)).toBe(-10);
+  });
+
+  it('tujuan yang sudah dekat tetap', () => {
+    expect(sudutTerdekat(10, 20)).toBe(20);
+  });
+});
+
+describe('tombolKe', () => {
+  it('tombol paling bawah di atas kartu', () => {
+    expect(tombolKe(0, { tinggiKartu: 80, jarakKartu: 120 })).toBe(
+      120 + 80 + space[3],
+    );
+  });
+
+  it('tombol urutan kedua di atas tombol pertama', () => {
+    expect(tombolKe(2, { tinggiKartu: 80, jarakKartu: 120 })).toBe(
+      120 + 80 + space[3] + 2 * (size.touch + space[3]),
+    );
   });
 });

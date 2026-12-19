@@ -70,3 +70,55 @@ export function tepiRute({
     space[8] + space[4],
   ];
 }
+
+/**
+ * Sudut dinormalkan ke rentang -180 sampai 180 derajat.
+ *
+ * Sudut peta bisa lebih besar dari 360 karena peta berputar, jadi nilainya
+ * dulu dibungkus ke satu putaran penuh.
+ */
+function normalkanSudut(sudut: number): number {
+  const satuPutaran = 360;
+  const dibungkus = ((sudut + 180) % satuPutaran + satuPutaran) % satuPutaran;
+  return dibungkus - 180;
+}
+
+/**
+ * Peta sudah menghadap utara kalau sudutnya dekat nol.
+ *
+ * Satu derajat sudah dianggap tidak menghadap utara, karena jarum kompas
+ * baru tegak waktu sudutnya benar-benar nol.
+ */
+export function menghadapUtara(heading: number): boolean {
+  return Math.abs(normalkanSudut(heading)) < 1;
+}
+
+/**
+ * Sudut tujuan yang paling dekat dengan sudut sekarang.
+ *
+ * Sudut yang beda kelipatan 360 dianggap sama saja, jadi jarum kompas
+ * tidak berputar jauh waktu peta berputar dari 359 ke 1 derajat.
+ */
+export function sudutTerdekat(sekarang: number, tujuan: number): number {
+  const satuPutaran = 360;
+  const putaran = Math.round((sekarang - tujuan) / satuPutaran);
+  return tujuan + putaran * satuPutaran;
+}
+
+/**
+ * Jarak tombol bundar ke-urutan dari bawah layar.
+ *
+ * Urutan nol paling bawah, jadi tombol lain tidak bergeser waktu satu
+ * tombol hilang.
+ */
+export function tombolKe(urutan: number, {
+  tinggiKartu,
+  jarakKartu,
+}: UkuranKartu): number {
+  return (
+    jarakKartu +
+    tinggiKartu +
+    space[3] +
+    urutan * (size.touch + space[3])
+  );
+}

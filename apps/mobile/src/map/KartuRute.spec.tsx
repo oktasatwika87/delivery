@@ -12,11 +12,21 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { KartuRute } from './KartuRute';
 import { Icon } from '../theme/Icon';
 import { themes } from '../theme/tokens';
+import type { IconName } from '../theme/icons';
 
 interface Opsi {
   judul?: string;
   keterangan?: string;
   tanpaKeterangan?: boolean;
+  aksi?: AksiKartu;
+}
+
+/** Isi tombol aksi di kartu. */
+interface AksiKartu {
+  label: string;
+  ikon: IconName;
+  labelPembaca: string;
+  onPress: () => void;
 }
 
 /** Tampilkan kartu rute dengan isi bawaan. */
@@ -30,6 +40,7 @@ function tampilkan(opsi: Opsi = {}) {
       judul={opsi.judul ?? '4,2 km \u00b7 12 menit'}
       keterangan={keterangan}
       onTinggi={onTinggi}
+      aksi={opsi.aksi}
     />,
   );
 
@@ -95,5 +106,64 @@ describe('kartu rute', () => {
     const { pohon } = tampilkan();
 
     expect(pohon.getByTestId('kartu-rute-keterangan').props.numberOfLines).toBe(2);
+  });
+});
+
+describe('kartu rute dengan aksi', () => {
+  /** Aksi tombol Navigasi buat diuji. */
+  function aksiNavigasi(onPress = jest.fn()): AksiKartu {
+    return {
+      label: 'Navigasi',
+      ikon: 'navigation',
+      labelPembaca: 'Navigasi dengan Google Maps',
+      onPress,
+    };
+  }
+
+  it('kartu tanpa aksi tidak punya tombol', () => {
+    const { pohon } = tampilkan();
+
+    expect(pohon.queryByTestId('kartu-rute-aksi')).toBeNull();
+  });
+
+  it('aksi menampilkan label dan ikonnya', () => {
+    const { pohon } = tampilkan({ aksi: aksiNavigasi() });
+
+    expect(pohon.getByText('Navigasi')).toBeTruthy();
+    const ikon = pohon.UNSAFE_getAllByType(Icon);
+    expect(ikon.some((satu) => satu.props.name === 'navigation')).toBe(true);
+  });
+
+  it('ketuk aksi memanggil aksinya', () => {
+    const onPress = jest.fn();
+    const { pohon } = tampilkan({ aksi: aksiNavigasi(onPress) });
+
+    fireEvent.press(pohon.getByTestId('kartu-rute-aksi'));
+    expect(onPress).toHaveBeenCalled();
+  });
+
+  it('aksi dibaca sebagai tombol dengan label pembaca layar', () => {
+    const { pohon } = tampilkan({ aksi: aksiNavigasi() });
+
+    const tombol = pohon.getByTestId('kartu-rute-aksi');
+    expect(tombol.props.accessibilityRole).toBe('button');
+    expect(tombol.props.accessibilityLabel).toBe('Navigasi dengan Google Maps');
+  });
+
+  it('kolom teks tetap satu elemen pembaca layar', () => {
+    const { pohon } = tampilkan({ aksi: aksiNavigasi() });
+
+    const label = '4,2 km \u00b7 12 menit, Jl. Merdeka 10 \u00b7 Bandung 40115';
+    expect(pohon.getByLabelText(label)).toBeTruthy();
+  });
+
+  it('gaya tombol aksi memakai token yang dijanjikan', () => {
+    const { pohon } = tampilkan({ aksi: aksiNavigasi() });
+
+    const gaya = StyleSheet.flatten(pohon.getByTestId('kartu-rute-aksi').props.style);
+    expect(gaya.height).toBe(44);
+    expect(gaya.paddingHorizontal).toBe(12);
+    expect(gaya.borderRadius).toBe(12);
+    expect(gaya.backgroundColor).toBe(themes.gelap.action);
   });
 });

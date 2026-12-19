@@ -7,11 +7,24 @@
  */
 
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '../theme/Icon';
+import type { IconName } from '../theme/icons';
 import { perTema, useTheme } from '../theme/ThemeProvider';
 import { elevation, radius, size, space, type } from '../theme/tokens';
+
+/** Tombol tambahan di sisi kartu rute. */
+export interface AksiKartu {
+  /** Tulisan tombol yang tampil. */
+  label: string;
+  /** Ikon tombol. */
+  ikon: IconName;
+  /** Label pembaca layar tombol. */
+  labelPembaca: string;
+  /** Aksi waktu tombol diketuk. */
+  onPress: () => void;
+}
 
 export interface KartuRuteProps {
   /** Judul kartu, biasanya jarak dan durasi rute. */
@@ -20,6 +33,8 @@ export interface KartuRuteProps {
   keterangan?: string;
   /** Beri tahu tinggi kartu supaya garis rute bisa dijauhkan. */
   onTinggi: (tinggi: number) => void;
+  /** Tombol tambahan, misalnya pembuka navigasi luar. */
+  aksi?: AksiKartu;
 }
 
 const gaya = perTema((c) =>
@@ -50,6 +65,18 @@ const gaya = perTema((c) =>
       color: c.textSubtle,
       fontVariant: ['tabular-nums'],
     },
+    aksi: {
+      height: size.controlSm,
+      paddingHorizontal: space[3],
+      borderRadius: radius.lg,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    aksiTeks: {
+      ...type.labelSm,
+      color: c.onAction,
+    },
   }),
 );
 
@@ -57,6 +84,7 @@ export function KartuRute({
   judul,
   keterangan,
   onTinggi,
+  aksi,
 }: KartuRuteProps): React.JSX.Element {
   const { name, colors } = useTheme();
   const s = gaya[name];
@@ -87,6 +115,24 @@ export function KartuRute({
           </Text>
         ) : null}
       </View>
+
+      {aksi ? (
+        <Pressable
+          testID="kartu-rute-aksi"
+          accessibilityRole="button"
+          accessibilityLabel={aksi.labelPembaca}
+          onPress={aksi.onPress}
+          style={({ pressed }) => [
+            s.aksi,
+            { backgroundColor: pressed ? colors.actionPressed : colors.action },
+          ]}
+        >
+          <Icon name={aksi.ikon} size={size.iconSm} color={colors.onAction} />
+          <Text style={s.aksiTeks} accessible={false}>
+            {aksi.label}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
