@@ -22,6 +22,8 @@ const WARNA_AIR = '#CFE0F5';
 const WARNA_TAMAN = '#DCEBD3';
 const WARNA_JALAN = palette.white;
 const WARNA_TEPI_JALAN = '#DCE0E8';
+const WARNA_TEPI_JALAN_BESAR = '#AEB6C5';
+const WARNA_TEPI_JALAN_SEDANG = '#C4CAD6';
 
 /** Kelas jalan yang digambar. Kelas lain memakai lebar service. */
 const KELAS_JALAN = [
@@ -78,6 +80,7 @@ export type TileStyle = {
     type: string;
     source?: string;
     'source-layer'?: string;
+    minzoom?: number;
     paint?: Record<string, unknown>;
     filter?: unknown[];
     layout?: Record<string, unknown>;
@@ -134,6 +137,40 @@ function filterJalan(): unknown[] {
   return ['match', ['get', 'class'], KELAS_JALAN, true, false];
 }
 
+/** Filter layer gang, cuma jalur kecil dan jalan setapak. */
+function filterGang(): unknown[] {
+  return ['match', ['get', 'class'], ['path', 'track'], true, false];
+}
+
+/**
+ * Warna tepi jalan per kelas.
+ *
+ * Jalan besar tepinya lebih gelap, jadi jelas beda dari jalan kecil waktu
+ * zoom jauh. Kelas lain memakai warna tepi biasa.
+ */
+function warnaTepiJalan(): unknown[] {
+  return [
+    'match',
+    ['get', 'class'],
+    'motorway',
+    WARNA_TEPI_JALAN_BESAR,
+    'trunk',
+    WARNA_TEPI_JALAN_BESAR,
+    'primary',
+    WARNA_TEPI_JALAN_BESAR,
+    'secondary',
+    WARNA_TEPI_JALAN_SEDANG,
+    'tertiary',
+    WARNA_TEPI_JALAN_SEDANG,
+    WARNA_TEPI_JALAN,
+  ];
+}
+
+/** Lebar gang, interpolate linear antara zoom 14 dan 16. */
+function lebarGang(lebar14: number, lebar16: number): unknown[] {
+  return ['interpolate', ['linear'], ['zoom'], 14, lebar14, 16, lebar16];
+}
+
 /**
  * Gaya untuk MapScreen.mapStyle. Layer roads memakai GeoJSON kosong
  * (local_roads) sebagai cadangan; tile_roads menggambar jalan dari
@@ -141,6 +178,8 @@ function filterJalan(): unknown[] {
  *
  * Ubin punya lapisan air, taman, dan jalan. Jalan digambar dua lapis,
  * tepi lebih lebar dari isi, dan lebar tiap kelas jalan beda sendiri.
+ * Gang dan jalan setapak digambar sendiri, baru dari zoom 14, karena
+ * di zoom jauh jumlah gangnya terlalu banyak untuk digambar.
  *
  * Id sumber ubin memakai generation. MapLibre tidak pernah meminta ulang ubin
  * yang gagal dimuat, jadi id diganti supaya ubin diminta lagi setelah koneksi
@@ -184,6 +223,38 @@ export function buildTileStyle(generation: number): TileStyle {
         paint: { 'line-color': '#c8beb4', 'line-width': 2 },
       },
       {
+        id: 'tile_gang_casing',
+        type: 'line',
+        source: tileSourceId,
+        'source-layer': 'transportation',
+        minzoom: 14,
+        filter: filterGang(),
+        layout: {
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-color': WARNA_TEPI_JALAN,
+          'line-width': lebarGang(2, 4),
+        },
+      },
+      {
+        id: 'tile_gang',
+        type: 'line',
+        source: tileSourceId,
+        'source-layer': 'transportation',
+        minzoom: 14,
+        filter: filterGang(),
+        layout: {
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-color': WARNA_JALAN,
+          'line-width': lebarGang(1, 2.5),
+        },
+      },
+      {
         id: 'tile_roads_casing',
         type: 'line',
         source: tileSourceId,
@@ -194,7 +265,7 @@ export function buildTileStyle(generation: number): TileStyle {
           'line-join': 'round',
         },
         paint: {
-          'line-color': WARNA_TEPI_JALAN,
+          'line-color': warnaTepiJalan(),
           'line-width': lebarTepiJalan(),
         },
       },
