@@ -21,14 +21,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppBar } from '../components/AppBar';
 import { Banner } from '../components/Banner';
-import { fadeOut, masukSkala } from '../components/motion/presets';
+import { enterFromBelow, fadeOut, masukSkala } from '../components/motion/presets';
 import { ScreenFrame } from '../components/ScreenFrame';
 import { formatOrderNumber } from '../formatOrderNumber';
 import { OrderModel } from '../db/models/OrderModel';
 import { buildTileStyle } from '../map/assets/style';
 import { KartuRute } from '../map/KartuRute';
+import type { AksiKartu } from '../map/KartuRute';
 import { kotakRute, menghadapUtara, tepiRute, tombolKe } from '../map/kameraRute';
 import { locationService } from '../map/location';
+import { bukaNavigasi } from '../map/navigasiLuar';
 import { networkMonitor, type NetworkStatus } from '../map/networkMonitor';
 import { offlineStorage } from '../map/offlineStorage';
 import { JANGKAR_PIN, PinTujuan } from '../map/PinTujuan';
@@ -57,6 +59,24 @@ const DURASI_UTARA_MS = 300;
 
 /** Lama kamera menampilkan seluruh rute (milidetik). */
 const DURASI_RUTE_MS = 600;
+
+/** Zoom kamera waktu pertama kali ke posisi driver. */
+const ZOOM_POSISI = 15;
+
+/** Zoom kamera untuk order yang tidak punya titik tujuan. */
+const ZOOM_POSISI_TANPA_TITIK = 13;
+
+/** Jari-jari halo posisi waktu biasa. */
+const JARI_JARI_HALO = 18;
+
+/** Jari-jari halo posisi waktu berdenyut. */
+const JARI_JARI_DENYUT = 30;
+
+/** Lama halo berdenyut (milidetik). */
+const DURASI_DENYUT_MS = 400;
+
+/** Jeda (milidetik) tanpa posisi baru supaya halo berdenyut lagi. */
+const AMBANG_JEDA_DENYUT_MS = 15_000;
 
 /** Teks atribusi peta, dibuka waktu diketuk. */
 const ATRIBUSI = '\u00a9 OpenMapTiles \u00a9 OpenStreetMap contributors';
@@ -190,6 +210,11 @@ function MapScreenBase({
   // Banner ditutup driver, jadi tidak muncul lagi sampai layar ditutup.
   const [bannerTutup, setBannerTutup] = useState<boolean>(false);
 
+  // Peta sudah selesai memuat. Kamera baru digerakkan setelah ini, karena
+  // di iOS setelan kamera bawaan dipasang lagi waktu tata letak pertama
+  // peta, jadi perintah yang dikirim sebelum itu tertimpa.
+  const [petaSiap, setPetaSiap] = useState<boolean>(false);
+
   // Posisi driver dari GPS.
   const [currentLocation, setCurrentLocation] = useState<LngLat | null>(null);
 
@@ -227,6 +252,9 @@ function MapScreenBase({
   // Arah peta yang sedang dipakai, dalam derajat, nol berarti utara.
   const [headingPeta, setHeadingPeta] = useState<number>(0);
 
+  // Halo posisi sedang berdenyut, jadi driver tahu posisinya baru saja berubah.
+  const [denyut, setDenyut] = useState<boolean>(false);
+
   // Driver sudah pernah menggeser peta sendiri di layar ini, jadi peta
   // tidak menarik kamera sendiri.
   const driverGeserRef = useRef<boolean>(false);
@@ -247,6 +275,12 @@ function MapScreenBase({
 
   // Pengatur waktu menyalakan mode ikut lagi setelah peta diputar ke utara.
   const timerUtaraRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Waktu posisi driver terakhir, dipakai mengukur jeda tanpa posisi baru.
+  const waktuPosisiTerakhirRef = useRef<number | null>(null);
+
+  // Pengatur waktu berakhirnya denyut halo.
+  const timerDenyutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Kurangi gerakan bikin tombol muncul dan hilang tanpa animasi.
   const kurangiGerak = useReducedMotion();
@@ -401,6 +435,11 @@ function MapScreenBase({
     setHeadingPeta(wilayah.properties.heading);
   }, []);
 
+  // Peta sudah selesai memuat, jadi kamera boleh digerakkan.
+  const onPetaSiap = useCallback((): void => {
+    setPetaSiap(true);
+  }, []);
+
   // Peta asli berhenti mengikuti posisi, jadi mode ikut ikut dimatikan.
   const onUserTrackingModeChange = useCallback(
     (peristiwa: PeristiwaIkuti): void => {
@@ -510,6 +549,7 @@ function MapScreenBase({
   // keduanya siap bersamaan, fitBounds yang menang.
   useEffect(() => {
     if (
+      !petaSiap ||
       hasFitBoundsRef.current ||
       !geometri ||
       geometri.length < 2 ||
@@ -529,10 +569,10 @@ function MapScreenBase({
       kotak.ne,
       kotak.sw,
       tepiRute({ tinggiKartu, jarakKartu }),
-      1000,
+      kurangiGerak ? 0 : 1000,
     );
     hasFitBoundsRef.current = true;
-  }, [geometri, tinggiKartu, jarakKartu, ikut]);
+  }, [petaSiap, geometri, tinggiKartu, jarakKartu, ikut, kurangiGerak]);
 
   // Perintah kamera dijalankan setelah mode ikut mati, karena kamera yang
   // sedang mengikuti mengabaikan perintah setCamera.
@@ -554,7 +594,7 @@ function MapScreenBase({
           paddingLeft: kiri,
         },
         heading: 0,
-        animationDuration: DURASI_RUTE_MS,
+        animationDuration: kurangiGerak ? 0 : DURASI_RUTE_MS,
       });
       setPerintahKamera(null);
       return;
@@ -566,7 +606,7 @@ function MapScreenBase({
       centerCoordinate: [currentLocation.lng, currentLocation.lat],
       zoomLevel: 16,
       heading: 0,
-      animationDuration: DURASI_UTARA_MS,
+      animationDuration: kurangiGerak ? 0 : DURASI_UTARA_MS,
     });
     setPerintahKamera(null);
     // Mode ikut dinyalakan lagi setelah putarannya selesai, karena di
@@ -577,7 +617,7 @@ function MapScreenBase({
       memutarKeUtaraRef.current = false;
       setIkut(true);
     }, JEDA_UTARA_MS);
-  }, [ikut, perintahKamera, geometri, tinggiKartu, jarakKartu, currentLocation]);
+  }, [ikut, perintahKamera, geometri, tinggiKartu, jarakKartu, currentLocation, kurangiGerak]);
 
   // Pengatur waktu dibersihkan waktu layar ditutup.
   useEffect(() => {
@@ -586,16 +626,22 @@ function MapScreenBase({
         clearTimeout(timerUtaraRef.current);
         timerUtaraRef.current = null;
       }
+      if (timerDenyutRef.current !== null) {
+        clearTimeout(timerDenyutRef.current);
+        timerDenyutRef.current = null;
+      }
     };
   }, []);
 
-  // Posisi awal kamera ke GPS, dipakai kalau order tidak punya titik tujuan.
-  // Kalau order punya titik, fitBounds yang mengatur tampilan.
+  // Posisi awal kamera ke GPS. Order yang punya titik tujuan pakai zoom
+  // dekat dulu, supaya kamera bergerak dari posisi driver ke seluruh rute.
   useEffect(() => {
     if (
+      !petaSiap ||
       hasCenteredRef.current ||
       hasFitBoundsRef.current ||
-      orderTitik ||
+      ikut ||
+      orderAda === null ||
       !currentLocation ||
       !cameraRef.current
     ) {
@@ -603,11 +649,33 @@ function MapScreenBase({
     }
     cameraRef.current.setCamera({
       centerCoordinate: [currentLocation.lng, currentLocation.lat],
-      zoomLevel: 13,
+      zoomLevel: orderTitik ? ZOOM_POSISI : ZOOM_POSISI_TANPA_TITIK,
       animationMode: 'moveTo',
     });
     hasCenteredRef.current = true;
-  }, [currentLocation, orderTitik]);
+  }, [petaSiap, currentLocation, orderTitik, orderAda, ikut]);
+
+  // Halo posisi berdenyut sekali waktu posisi pertama datang, dan lagi kalau
+  // posisi berikutnya datang setelah jeda panjang tanpa posisi baru.
+  useEffect(() => {
+    if (!currentLocation) return;
+
+    const sekarang = Date.now();
+    const sebelumnya = waktuPosisiTerakhirRef.current;
+    waktuPosisiTerakhirRef.current = sekarang;
+
+    if (kurangiGerak) return;
+    if (sebelumnya !== null && sekarang - sebelumnya < AMBANG_JEDA_DENYUT_MS) return;
+
+    setDenyut(true);
+    if (timerDenyutRef.current !== null) {
+      clearTimeout(timerDenyutRef.current);
+    }
+    timerDenyutRef.current = setTimeout(() => {
+      timerDenyutRef.current = null;
+      setDenyut(false);
+    }, DURASI_DENYUT_MS);
+  }, [currentLocation, kurangiGerak]);
 
   // Isi kartu rute, dicek dari atas, yang pertama cocok dipakai.
   const isiKartu = useMemo<IsiKartu | null>(() => {
@@ -661,6 +729,20 @@ function MapScreenBase({
     };
   }, [orderAda, alamat, orderTitik, geometri, ruteAngka, ruteInfo, ruteGagal, ruteSedangDihitung]);
 
+  // Tombol navigasi luar di kartu rute. Muncul kalau jaringan ada dan order
+  // punya titik tujuan, jadi driver boleh buka petunjuk belok di peta luar.
+  const aksiNavigasi = useMemo<AksiKartu | undefined>(() => {
+    if (networkStatus !== 'online') return undefined;
+    if (!orderAda) return undefined;
+    if (!orderTitik) return undefined;
+    return {
+      label: 'Navigasi',
+      ikon: 'navigation',
+      labelPembaca: 'Navigasi dengan Google Maps',
+      onPress: () => bukaNavigasi(orderTitik),
+    };
+  }, [networkStatus, orderAda, orderTitik]);
+
   const tampilBanner = networkStatus === 'offline' && !adaWilayah && !bannerTutup;
 
   // Nyalakan mode ikut dengan arah yang sedang berlaku.
@@ -691,9 +773,9 @@ function MapScreenBase({
     setArah('utara');
     cameraRef.current?.setCamera({
       heading: 0,
-      animationDuration: DURASI_UTARA_MS,
+      animationDuration: kurangiGerak ? 0 : DURASI_UTARA_MS,
     });
-  }, [ikut, arah]);
+  }, [ikut, arah, kurangiGerak]);
 
   // Label dan isi tombol kompas, menyesuaikan keadaan peta.
   const ikutTampil = ikut || keUtara;
@@ -736,6 +818,7 @@ function MapScreenBase({
           compassEnabled={false}
           logoEnabled={false}
           attributionEnabled={false}
+          onDidFinishLoadingMap={onPetaSiap}
           onRegionWillChange={onRegionWillChange}
           onRegionDidChange={onRegionDidChange}
         >
@@ -795,7 +878,8 @@ function MapScreenBase({
               <MapLibreGL.CircleLayer
                 id="posisi-halo"
                 style={{
-                  circleRadius: 18,
+                  circleRadius: denyut ? JARI_JARI_DENYUT : JARI_JARI_HALO,
+                  circleRadiusTransition: { duration: DURASI_DENYUT_MS, delay: 0 },
                   circleColor: colors.mapDriverHalo,
                   circlePitchAlignment: 'map',
                 }}
@@ -859,13 +943,18 @@ function MapScreenBase({
         ) : null}
 
         {isiKartu ? (
-          <View style={[styles.kartu, { bottom: jarakKartu }]}>
+          <Animated.View
+            testID="pembungkus-kartu"
+            entering={kurangiGerak ? undefined : enterFromBelow()}
+            style={[styles.kartu, { bottom: jarakKartu }]}
+          >
             <KartuRute
               judul={isiKartu.judul}
               keterangan={isiKartu.keterangan}
               onTinggi={setTinggiKartu}
+              aksi={aksiNavigasi}
             />
-          </View>
+          </Animated.View>
         ) : null}
 
         {tinggiKartu > 0 ? (

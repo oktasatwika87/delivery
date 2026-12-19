@@ -121,6 +121,7 @@ iOS nolak http ke alamat Tailscale, jadi backend sama tile server di PC saya buk
 ditambah `:8443`.
 
 Akun dibuat dari layar daftar di app. Peta offline diunduh dari tombol unduh di layar Rute.
+Petunjuk belok demi belok dibuka di Google Maps lewat tombol Navigasi di kartu rute.
 
 Tes: `pnpm --filter @delivery/backend test`, `pnpm --filter @delivery/mobile test`, dan
 `pnpm typecheck`. Tes e2e backend (`test:e2e`) pakai database dari `.env` yang sama, jadi jangan
