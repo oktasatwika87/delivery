@@ -20,26 +20,50 @@ import { locationService } from '../map/location';
 import { offlineStorage } from '../map/offlineStorage';
 import type { RouteResult } from '../map/routeService';
 import type { Route, RouteRequest } from '../map/routing';
+import { tombolKe } from '../map/kameraRute';
 import type { PackInfo } from '../map/offlineStorage';
 import { haversineDistance } from '../map/routeSnapshot';
 import { iconPaths } from '../theme/icons';
-import { radius, themes, size } from '../theme/tokens';
+import { radius, space, themes, size } from '../theme/tokens';
 
 // --- Tiruan maplibre ---
 // Pro Camera, MapView, dan tiap lapisan dicatat supaya tes bisa memeriksa
 // isi dan warnanya tanpa bergantung perpustakaan native.
 
+/** Wilayah peta yang dikirim MapView waktu tampilan peta berubah. */
+interface WilayahPeta {
+  properties: { heading: number; isUserInteraction: boolean };
+}
+
+/** Peristiwa mode ikut yang dikirim Camera ke pemantau. */
+interface PeristiwaIkuti {
+  nativeEvent: {
+    payload: { followUserLocation: boolean; followUserMode: string | null };
+  };
+}
+
 interface PropsCamera {
   centerCoordinate?: [number, number];
   defaultSettings?: { centerCoordinate?: [number, number]; zoomLevel?: number };
+  followUserLocation?: boolean;
+  followUserMode?: string;
+  followZoomLevel?: number;
+  onUserTrackingModeChange?: (peristiwa: PeristiwaIkuti) => void;
 }
 
 interface PropsMapView {
   children?: React.ReactNode;
+  compassEnabled?: boolean;
   mapStyle?: {
     sources: Record<string, { type: string; url?: string }>;
     layers: Array<{ id: string; source?: string }>;
   };
+  onRegionWillChange?: (wilayah: WilayahPeta) => void;
+  onRegionDidChange?: (wilayah: WilayahPeta) => void;
+}
+
+interface PropsLokasi {
+  children?: React.ReactNode;
 }
 
 interface PropsGaris {
@@ -86,6 +110,7 @@ type TiruanMapLibre = {
   __circleLayers: jest.Mock<void, [PropsLingkaran]>;
   __shapeSources: jest.Mock<void, [PropsSumber]>;
   __markerViews: jest.Mock<void, [PropsPenanda]>;
+  __userLocations: jest.Mock<void, [PropsLokasi]>;
   __cameraRef: {
     setCamera: jest.Mock;
     fitBounds: jest.Mock;
@@ -100,8 +125,8 @@ const cameraMock = mapLibreMock.__cameraProps;
 const mapViewMock = mapLibreMock.__mapViewProps;
 const lineLayerMock = mapLibreMock.__lineLayers;
 const circleLayerMock = mapLibreMock.__circleLayers;
-const shapeSourceMock = mapLibreMock.__shapeSources;
 const markerViewMock = mapLibreMock.__markerViews;
+const userLocationMock = mapLibreMock.__userLocations;
 const mockCameraRef = mapLibreMock.__cameraRef;
 
 jest.mock('@maplibre/maplibre-react-native', () => {
@@ -113,6 +138,7 @@ jest.mock('@maplibre/maplibre-react-native', () => {
   const mockCircleLayers = jest.fn();
   const mockShapeSources = jest.fn();
   const mockMarkerViews = jest.fn();
+  const mockUserLocations = jest.fn();
   const mockCameraRef = {
     setCamera: jest.fn(),
     fitBounds: jest.fn(),
@@ -148,6 +174,16 @@ jest.mock('@maplibre/maplibre-react-native', () => {
     mockMarkerViews(props);
     return props.children ?? null;
   };
+  const UserLocation = (props: PropsLokasi) => {
+    mockUserLocations(props);
+    return props.children ?? null;
+  };
+
+  const UserTrackingMode = {
+    Follow: 'normal',
+    FollowWithHeading: 'compass',
+    FollowWithCourse: 'course',
+  };
 
   return {
     __esModule: true,
@@ -158,6 +194,8 @@ jest.mock('@maplibre/maplibre-react-native', () => {
       LineLayer,
       CircleLayer,
       MarkerView,
+      UserLocation,
+      UserTrackingMode,
     },
     MapView,
     Camera,
@@ -165,12 +203,15 @@ jest.mock('@maplibre/maplibre-react-native', () => {
     LineLayer,
     CircleLayer,
     MarkerView,
+    UserLocation,
+    UserTrackingMode,
     __cameraProps: mockCameraProps,
     __mapViewProps: mockMapViewProps,
     __lineLayers: mockLineLayers,
     __circleLayers: mockCircleLayers,
     __shapeSources: mockShapeSources,
     __markerViews: mockMarkerViews,
+    __userLocations: mockUserLocations,
     __cameraRef: mockCameraRef,
   };
 });
@@ -420,6 +461,48 @@ function fokusLayar(): void {
   pendengarFokus();
 }
 
+/** Props kamera terakhir, dipakai buat membaca keadaan kamera. */
+function propsCamera(): PropsCamera {
+  const calls = cameraMock.mock.calls;
+  if (calls.length === 0) throw new Error('Camera belum dirender');
+  return calls[calls.length - 1][0];
+}
+
+/** Props MapView terakhir, dipakai buat membaca keadaan peta. */
+function propsMapView(): PropsMapView {
+  const calls = mapViewMock.mock.calls;
+  if (calls.length === 0) throw new Error('MapView belum dirender');
+  return calls[calls.length - 1][0];
+}
+
+/** Bilang peta mau berubah, boleh karena driver menggeser sendiri. */
+function geserPeta(olehDriver: boolean, heading = 0): void {
+  propsMapView().onRegionWillChange?.({
+    properties: { heading, isUserInteraction: olehDriver },
+  });
+}
+
+/** Bilang arah peta yang sedang dipakai. */
+function ubahArahPeta(heading: number): void {
+  propsMapView().onRegionDidChange?.({
+    properties: { heading, isUserInteraction: false },
+  });
+}
+
+/** Bilang peta asli sudah berhenti mengikuti posisi. */
+function berhentiIkuti(): void {
+  propsCamera().onUserTrackingModeChange?.({
+    nativeEvent: { payload: { followUserLocation: false, followUserMode: null } },
+  });
+}
+
+/** Tunggu sebentar, dipakai buat menunggu pengatur waktu di layar. */
+function tunggu(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    globalThis.setTimeout(() => resolve(), ms);
+  });
+}
+
 // --- Tes ---
 
 describe('layar rute', () => {
@@ -449,6 +532,13 @@ describe('layar rute', () => {
 
       await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
       expect(queryByText(/Peta offline belum tersedia/)).toBeNull();
+    });
+
+    test('peta tidak memakai kompas bawaan', async () => {
+      renderMapScreen();
+
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      expect(propsMapView().compassEnabled).toBe(false);
     });
 
     test('garis rute dua lapis dengan lebar dan warna yang benar', async () => {
@@ -513,11 +603,7 @@ describe('layar rute', () => {
       expect(titik?.style?.circleStrokeWidth).toBe(3);
       expect(titik?.style?.circleStrokeColor).toBe(themes.gelap.mapCasing);
 
-      const sumberPosisi = shapeSourceMock.mock.calls
-        .map((call) => call[0])
-        .find((props) => props.id === 'posisi');
-      expect(sumberPosisi?.shape?.geometry?.type).toBe('Point');
-      expect(sumberPosisi?.shape?.geometry?.coordinates).toEqual([106.8, -6.175]);
+      expect(userLocationMock).toHaveBeenCalled();
     });
 
     test('pin tujuan memakai jangkarnya', async () => {
@@ -975,6 +1061,414 @@ describe('layar rute', () => {
         expect(panggilan[0].centerCoordinate).toBeUndefined();
       }
       expect(panggilanPertama.defaultSettings?.centerCoordinate).toEqual(DEFAULT_FALLBACK_CENTER);
+    });
+  });
+
+  describe('mode ikuti dan tombol peta', () => {
+    beforeEach(() => {
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([
+          [106.84, -6.21],
+          [106.86, -6.17],
+        ]),
+      );
+    });
+
+    test('penanda posisi belum dipasang sebelum ada posisi', async () => {
+      renderMapScreen();
+
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      expect(userLocationMock).not.toHaveBeenCalled();
+    });
+
+    test('kamera belum ikut posisi dan memakai mode gerak', async () => {
+      renderMapScreen();
+
+      await waitFor(() => expect(cameraMock).toHaveBeenCalled());
+      expect(propsCamera().followUserLocation).toBe(false);
+      expect(propsCamera().followUserMode).toBe('course');
+      expect(propsCamera().followZoomLevel).toBe(16);
+    });
+
+    test('tombol Pusatkan menyalakan mode ikut lalu menghilang', async () => {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+      await waitFor(() => expect(hasil.getByTestId('tombol-pusatkan')).toBeTruthy());
+
+      fireEvent.press(hasil.getByTestId('tombol-pusatkan'));
+
+      await waitFor(() => expect(hasil.queryByTestId('tombol-pusatkan')).toBeNull());
+      expect(propsCamera().followUserLocation).toBe(true);
+      expect(propsCamera().followUserMode).toBe('course');
+      expect(propsCamera().followZoomLevel).toBe(16);
+    });
+
+    test('menggeser peta mematikan mode ikut dan Pusatkan muncul lagi', async () => {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+      fireEvent.press(hasil.getByTestId('tombol-pusatkan'));
+      await waitFor(() => expect(hasil.queryByTestId('tombol-pusatkan')).toBeNull());
+
+      geserPeta(true);
+
+      await waitFor(() => expect(hasil.getByTestId('tombol-pusatkan')).toBeTruthy());
+      expect(propsCamera().followUserLocation).toBe(false);
+    });
+
+    test('peristiwa mode ikut berhenti mematikan mode ikut', async () => {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+      fireEvent.press(hasil.getByTestId('tombol-pusatkan'));
+      await waitFor(() => expect(hasil.queryByTestId('tombol-pusatkan')).toBeNull());
+
+      berhentiIkuti();
+
+      await waitFor(() => expect(hasil.getByTestId('tombol-pusatkan')).toBeTruthy());
+      expect(propsCamera().followUserLocation).toBe(false);
+    });
+
+    test('pergeseran 49 meter tidak menyalakan mode ikut', async () => {
+      const gps = setupGps();
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(cameraMock).toHaveBeenCalled());
+
+      act(() => {
+        gps.emit(metersNorth(-6.175, 49), 106.8);
+      });
+      await tunggu(30);
+
+      expect(propsCamera().followUserLocation).toBe(false);
+    });
+
+    test('pergeseran 51 meter menyalakan mode ikut', async () => {
+      const gps = setupGps();
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(cameraMock).toHaveBeenCalled());
+
+      act(() => {
+        gps.emit(metersNorth(-6.175, 51), 106.8);
+      });
+
+      await waitFor(() => expect(propsCamera().followUserLocation).toBe(true));
+    });
+
+    test('mode ikut otomatis hanya menyala sekali', async () => {
+      const gps = setupGps();
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(cameraMock).toHaveBeenCalled());
+
+      act(() => {
+        gps.emit(metersNorth(-6.175, 51), 106.8);
+      });
+      await waitFor(() => expect(propsCamera().followUserLocation).toBe(true));
+
+      geserPeta(true);
+      await waitFor(() => expect(propsCamera().followUserLocation).toBe(false));
+
+      act(() => {
+        gps.emit(metersNorth(-6.175, 120), 106.8);
+      });
+      await tunggu(30);
+
+      expect(propsCamera().followUserLocation).toBe(false);
+    });
+
+    test('pergeseran besar setelah driver menggeser tidak menyalakan mode ikut', async () => {
+      const gps = setupGps();
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(cameraMock).toHaveBeenCalled());
+
+      geserPeta(true);
+      act(() => {
+        gps.emit(metersNorth(-6.175, 60), 106.8);
+      });
+      await tunggu(30);
+
+      expect(propsCamera().followUserLocation).toBe(false);
+    });
+
+    test('rute yang gagal menyalakan mode ikut', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockRejectedValue(new Error('rute gagal'));
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(propsCamera().followUserLocation).toBe(true));
+    });
+
+    test('tombol Lihat seluruh rute menampilkan seluruh rute', async () => {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+      await waitFor(() => expect(hasil.getByTestId('tombol-seluruh-rute')).toBeTruthy());
+      fireEvent.press(hasil.getByTestId('tombol-pusatkan'));
+      await waitFor(() => expect(propsCamera().followUserLocation).toBe(true));
+
+      mockCameraRef.setCamera.mockClear();
+      fireEvent.press(hasil.getByTestId('tombol-seluruh-rute'));
+
+      await waitFor(() => expect(mockCameraRef.setCamera).toHaveBeenCalled());
+      expect(propsCamera().followUserLocation).toBe(false);
+      expect(mockCameraRef.setCamera).toHaveBeenCalledWith({
+        bounds: { ne: [106.86, -6.17], sw: [106.84, -6.21] },
+        padding: {
+          paddingTop: TEPI_DIHARAPKAN[0],
+          paddingRight: TEPI_DIHARAPKAN[1],
+          paddingBottom: TEPI_DIHARAPKAN[2],
+          paddingLeft: TEPI_DIHARAPKAN[3],
+        },
+        heading: 0,
+        animationDuration: 600,
+      });
+    });
+
+    test('kompas tersembunyi saat tidak ikut dan peta menghadap utara', async () => {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+      await waitFor(() => expect(hasil.getByTestId('tombol-seluruh-rute')).toBeTruthy());
+
+      expect(hasil.queryByTestId('tombol-kompas')).toBeNull();
+    });
+
+    test('kompas muncul saat peta tidak menghadap utara', async () => {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+
+      ubahArahPeta(30);
+
+      await waitFor(() => expect(hasil.getByTestId('tombol-kompas')).toBeTruthy());
+      expect(hasil.getByLabelText('Putar peta, utara di atas')).toBeTruthy();
+    });
+
+    test('kompas saat ikut memutar peta ke utara', async () => {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+      fireEvent.press(hasil.getByTestId('tombol-pusatkan'));
+      await waitFor(() => expect(hasil.getByTestId('tombol-kompas')).toBeTruthy());
+      expect(hasil.getByLabelText('Putar peta, utara di atas')).toBeTruthy();
+
+      mockCameraRef.setCamera.mockClear();
+      fireEvent.press(hasil.getByTestId('tombol-kompas'));
+
+      await waitFor(() => expect(mockCameraRef.setCamera).toHaveBeenCalled());
+      expect(mockCameraRef.setCamera).toHaveBeenCalledWith({
+        centerCoordinate: [106.8, -6.175],
+        zoomLevel: 16,
+        heading: 0,
+        animationDuration: 300,
+      });
+    });
+
+    test('kompas menyalakan mode ikut lagi sesudah 350 milidetik', async () => {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+      fireEvent.press(hasil.getByTestId('tombol-pusatkan'));
+      await waitFor(() => expect(hasil.getByTestId('tombol-kompas')).toBeTruthy());
+      fireEvent.press(hasil.getByTestId('tombol-kompas'));
+
+      await act(async () => {
+        await tunggu(400);
+      });
+
+      expect(propsCamera().followUserLocation).toBe(true);
+      expect(propsCamera().followUserMode).toBe('normal');
+      expect(hasil.getByLabelText('Putar peta ikut arah jalan')).toBeTruthy();
+    });
+
+    test('kompas yang digeser driver tidak menyalakan mode ikut lagi', async () => {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+      fireEvent.press(hasil.getByTestId('tombol-pusatkan'));
+      await waitFor(() => expect(hasil.getByTestId('tombol-kompas')).toBeTruthy());
+      fireEvent.press(hasil.getByTestId('tombol-kompas'));
+
+      geserPeta(true);
+
+      await act(async () => {
+        await tunggu(400);
+      });
+
+      expect(propsCamera().followUserLocation).toBe(false);
+    });
+
+    test('tombol tidak berkedip waktu peta diputar ke utara', async () => {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+      fireEvent.press(hasil.getByTestId('tombol-pusatkan'));
+      await waitFor(() => expect(hasil.getByTestId('tombol-kompas')).toBeTruthy());
+      fireEvent.press(hasil.getByTestId('tombol-kompas'));
+
+      await act(async () => {
+        await tunggu(100);
+      });
+      ubahArahPeta(0);
+
+      expect(hasil.queryByTestId('tombol-pusatkan')).toBeNull();
+      expect(hasil.getByTestId('tombol-kompas')).toBeTruthy();
+      expect(hasil.getByLabelText('Putar peta ikut arah jalan')).toBeTruthy();
+
+      await act(async () => {
+        await tunggu(400);
+      });
+      expect(propsCamera().followUserLocation).toBe(true);
+      expect(propsCamera().followUserMode).toBe('normal');
+    });
+
+    test('geser waktu memutar ke utara memunculkan Pusatkan', async () => {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+      fireEvent.press(hasil.getByTestId('tombol-pusatkan'));
+      await waitFor(() => expect(hasil.getByTestId('tombol-kompas')).toBeTruthy());
+      fireEvent.press(hasil.getByTestId('tombol-kompas'));
+
+      expect(hasil.queryByTestId('tombol-pusatkan')).toBeNull();
+
+      geserPeta(true);
+
+      await waitFor(() => expect(hasil.getByTestId('tombol-pusatkan')).toBeTruthy());
+    });
+
+    test('kompas saat ikut dan mode utara kembali ke mode gerak', async () => {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+      fireEvent.press(hasil.getByTestId('tombol-pusatkan'));
+      await waitFor(() => expect(hasil.getByTestId('tombol-kompas')).toBeTruthy());
+      fireEvent.press(hasil.getByTestId('tombol-kompas'));
+      await act(async () => {
+        await tunggu(400);
+      });
+      await waitFor(() =>
+        expect(hasil.getByLabelText('Putar peta ikut arah jalan')).toBeTruthy(),
+      );
+
+      fireEvent.press(hasil.getByTestId('tombol-kompas'));
+
+      await waitFor(() =>
+        expect(hasil.getByLabelText('Putar peta, utara di atas')).toBeTruthy(),
+      );
+      expect(propsCamera().followUserMode).toBe('course');
+    });
+
+    test('kompas saat tidak ikut memutar peta ke utara langsung', async () => {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+      ubahArahPeta(30);
+      await waitFor(() => expect(hasil.getByTestId('tombol-kompas')).toBeTruthy());
+
+      mockCameraRef.setCamera.mockClear();
+      fireEvent.press(hasil.getByTestId('tombol-kompas'));
+
+      await waitFor(() => expect(mockCameraRef.setCamera).toHaveBeenCalled());
+      expect(mockCameraRef.setCamera).toHaveBeenCalledWith({
+        heading: 0,
+        animationDuration: 300,
+      });
+    });
+
+    test('letak tiga tombol peta dihitung dari tinggi kartu', async () => {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
+      ubahArahPeta(30);
+      await waitFor(() => expect(hasil.getByTestId('tombol-kompas')).toBeTruthy());
+
+      const ukuran = { tinggiKartu: TINGGI_KARTU, jarakKartu: JARAK_KARTU };
+      const gayaPusatkan = StyleSheet.flatten(
+        hasil.getByTestId('pembungkus-tombol-pusatkan').props.style,
+      );
+      const gayaSeluruh = StyleSheet.flatten(
+        hasil.getByTestId('pembungkus-tombol-seluruh-rute').props.style,
+      );
+      const gayaKompas = StyleSheet.flatten(
+        hasil.getByTestId('pembungkus-tombol-kompas').props.style,
+      );
+
+      expect(gayaPusatkan?.right).toBe(space[3]);
+      expect(gayaPusatkan?.bottom).toBe(tombolKe(0, ukuran));
+      expect(gayaSeluruh?.bottom).toBe(tombolKe(1, ukuran));
+      expect(gayaKompas?.bottom).toBe(tombolKe(2, ukuran));
     });
   });
 

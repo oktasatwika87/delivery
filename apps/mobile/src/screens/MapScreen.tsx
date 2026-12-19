@@ -10,21 +10,24 @@
  * tetap tahu posisi diri dan tujuannya.
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import MapLibreGL from '@maplibre/maplibre-react-native';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
+import MapLibreGL, { UserTrackingMode } from '@maplibre/maplibre-react-native';
+import type { MapLibreRNEvent } from '@maplibre/maplibre-react-native';
 import { withDatabase } from '@nozbe/watermelondb/react';
 import type { Database } from '@nozbe/watermelondb';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppBar } from '../components/AppBar';
 import { Banner } from '../components/Banner';
+import { fadeOut, masukSkala } from '../components/motion/presets';
 import { ScreenFrame } from '../components/ScreenFrame';
 import { formatOrderNumber } from '../formatOrderNumber';
 import { OrderModel } from '../db/models/OrderModel';
 import { buildTileStyle } from '../map/assets/style';
 import { KartuRute } from '../map/KartuRute';
-import { kotakRute, tepiRute } from '../map/kameraRute';
+import { kotakRute, menghadapUtara, tepiRute, tombolKe } from '../map/kameraRute';
 import { locationService } from '../map/location';
 import { networkMonitor, type NetworkStatus } from '../map/networkMonitor';
 import { offlineStorage } from '../map/offlineStorage';
@@ -33,6 +36,7 @@ import { RouteService } from '../map/routeService';
 import { haversineDistance } from '../map/routeSnapshot';
 import { GraphHopperRoutingProvider } from '../map/routing';
 import { barisAlamat, baruDari, judulAngka } from '../map/teksRute';
+import { JarumKompas, TombolBundar } from '../map/TombolPeta';
 import { Icon } from '../theme/Icon';
 import { useTheme } from '../theme/ThemeProvider';
 import { elevation, radius, size, space, type } from '../theme/tokens';
@@ -41,6 +45,18 @@ import type { AlamatBaris } from './orderRowRead';
 
 /** Jarak minimum GPS bergeser (meter) supaya getRoute dipanggil ulang. */
 export const ROUTE_RECALC_DISTANCE_METERS = 300;
+
+/** Jarak GPS bergeser (meter) yang menyalakan peta ikut posisi. */
+const AMBANG_GESER_METER = 50;
+
+/** Jeda (milidetik) sebelum peta ikut posisi menyala lagi setelah diputar ke utara. */
+const JEDA_UTARA_MS = 350;
+
+/** Lama peta berputar ke utara (milidetik). */
+const DURASI_UTARA_MS = 300;
+
+/** Lama kamera menampilkan seluruh rute (milidetik). */
+const DURASI_RUTE_MS = 600;
 
 /** Teks atribusi peta, dibuka waktu diketuk. */
 const ATRIBUSI = '\u00a9 OpenMapTiles \u00a9 OpenStreetMap contributors';
@@ -53,6 +69,34 @@ interface LngLat {
   lng: number;
   lat: number;
 }
+
+/** Arah peta: ikut arah jalan atau utara di atas. */
+type ArahPeta = 'gerak' | 'utara';
+
+/** Perintah kamera yang menunggu mode ikut selesai. */
+type PerintahKamera = 'rute' | 'utara';
+
+/**
+ * Bagian peta yang berubah.
+ *
+ * Yang dipakai cuma arah peta dan apakah perubahannya karena driver
+ * menggeser peta sendiri.
+ */
+interface WilayahPeta {
+  properties: {
+    heading: number;
+    isUserInteraction: boolean;
+  };
+}
+
+/** Peristiwa mode ikut yang dikirim peta ke pemantau. */
+type PeristiwaIkuti = MapLibreRNEvent<
+  'usertrackingmodechange',
+  {
+    followUserLocation: boolean;
+    followUserMode: UserTrackingMode | null;
+  }
+>;
 
 /**
  * Navigasi yang dipakai layar rute.
@@ -170,6 +214,43 @@ function MapScreenBase({
   // Tinggi kartu rute, dipakai buat menjauhkan garis rute dari kartu.
   const [tinggiKartu, setTinggiKartu] = useState<number>(0);
 
+  // Peta ikut posisi driver atau tidak.
+  const [ikut, setIkut] = useState<boolean>(false);
+
+  // Arah peta: ikut arah jalan atau utara di atas.
+  const [arah, setArah] = useState<ArahPeta>('gerak');
+
+  // Perintah kamera yang menunggu mode ikut selesai, supaya kamera yang
+  // sedang mengikuti tidak mengabaikannya.
+  const [perintahKamera, setPerintahKamera] = useState<PerintahKamera | null>(null);
+
+  // Arah peta yang sedang dipakai, dalam derajat, nol berarti utara.
+  const [headingPeta, setHeadingPeta] = useState<number>(0);
+
+  // Driver sudah pernah menggeser peta sendiri di layar ini, jadi peta
+  // tidak menarik kamera sendiri.
+  const driverGeserRef = useRef<boolean>(false);
+
+  // Mode ikut otomatis sudah dipakai di layar ini.
+  const autoIkutTerpakaiRef = useRef<boolean>(false);
+
+  // Posisi pertama driver di layar ini, jadi pergeseran diukur dari situ.
+  const posisiAwalRef = useRef<LngLat | null>(null);
+
+  // Peta sedang diputar ke utara, jadi peristiwa mode ikut berhenti
+  // diabaikan sampai putaran selesai.
+  const memutarKeUtaraRef = useRef<boolean>(false);
+
+  // Peta sedang diputar ke utara, jadi tombol pusatkan dan kompas tidak
+  // berkedip selama jeda mode ikut.
+  const [keUtara, setKeUtara] = useState<boolean>(false);
+
+  // Pengatur waktu menyalakan mode ikut lagi setelah peta diputar ke utara.
+  const timerUtaraRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Kurangi gerakan bikin tombol muncul dan hilang tanpa animasi.
+  const kurangiGerak = useReducedMotion();
+
   // Jarak kartu rute dari bawah layar.
   const jarakKartu = insets.bottom + space[3];
 
@@ -283,6 +364,55 @@ function MapScreenBase({
     };
   }, [database, orderId]);
 
+  // Batalkan pengatur waktu memutar ke utara, dipakai waktu driver
+  // menggeser peta sendiri atau layarnya ditutup.
+  const batalkanUtara = useCallback((): void => {
+    if (timerUtaraRef.current !== null) {
+      clearTimeout(timerUtaraRef.current);
+      timerUtaraRef.current = null;
+    }
+    memutarKeUtaraRef.current = false;
+    setKeUtara(false);
+  }, []);
+
+  // Nyalakan mode ikut tanpa driver meminta, dipakai waktu driver jauh
+  // bergeser atau rute gagal dihitung. Sekali saja per layar, dan batal
+  // kalau driver pernah menggeser peta sendiri.
+  const nyalakanIkutOtomatis = useCallback((): void => {
+    if (autoIkutTerpakaiRef.current) return;
+    if (driverGeserRef.current) return;
+    autoIkutTerpakaiRef.current = true;
+    setIkut(true);
+  }, []);
+
+  // Driver menggeser peta sendiri, jadi peta berhenti mengikuti posisi.
+  const onRegionWillChange = useCallback(
+    (wilayah: WilayahPeta): void => {
+      if (!wilayah.properties.isUserInteraction) return;
+      driverGeserRef.current = true;
+      batalkanUtara();
+      setIkut(false);
+    },
+    [batalkanUtara],
+  );
+
+  // Arah peta yang dipakai, buat jarum kompas dan tombol putar.
+  const onRegionDidChange = useCallback((wilayah: WilayahPeta): void => {
+    setHeadingPeta(wilayah.properties.heading);
+  }, []);
+
+  // Peta asli berhenti mengikuti posisi, jadi mode ikut ikut dimatikan.
+  const onUserTrackingModeChange = useCallback(
+    (peristiwa: PeristiwaIkuti): void => {
+      if (peristiwa.nativeEvent.payload.followUserLocation) return;
+      if (!ikut) return;
+      // Sedang diputar ke utara, jadi tunggu saja putarannya selesai.
+      if (memutarKeUtaraRef.current) return;
+      setIkut(false);
+    },
+    [ikut],
+  );
+
   // Hitung rute asal dan tujuan.
   useEffect(() => {
     if (!currentLocation || !orderTitik) {
@@ -339,6 +469,7 @@ function MapScreenBase({
           setRuteAngka({ jarak: undefined, durasi: undefined });
           setRuteInfo(null);
           setRuteGagal(true);
+          nyalakanIkutOtomatis();
         }
       } finally {
         if (requestIdRef.current === requestId && mountedRef.current) {
@@ -346,7 +477,23 @@ function MapScreenBase({
         }
       }
     })();
-  }, [currentLocation, orderTitik, routeService]);
+  }, [currentLocation, orderTitik, routeService, nyalakanIkutOtomatis]);
+
+  // Peta ikut posisi otomatis kalau driver bergeser jauh dari posisi
+  // pertama di layar ini. Pemicunya sekali saja per layar.
+  useEffect(() => {
+    if (!currentLocation) return;
+    const awal = posisiAwalRef.current;
+    if (!awal) {
+      posisiAwalRef.current = currentLocation;
+      return;
+    }
+    if (autoIkutTerpakaiRef.current) return;
+    if (driverGeserRef.current) return;
+    if (haversineDistance(awal, currentLocation) <= AMBANG_GESER_METER) return;
+    autoIkutTerpakaiRef.current = true;
+    setIkut(true);
+  }, [currentLocation]);
 
   // Pemulihan online: kosongkan titik asal rute terakhir supaya rute di
   // hitung ulang pada pembacaan GPS pertama berikutnya. Setelah itu pembatas
@@ -371,6 +518,11 @@ function MapScreenBase({
     ) {
       return;
     }
+    // Peta sudah ikut posisi, jadi tampilan dianggap sudah dekat driver.
+    if (ikut) {
+      hasFitBoundsRef.current = true;
+      return;
+    }
     const kotak = kotakRute(geometri);
     if (!kotak) return;
     cameraRef.current.fitBounds(
@@ -380,7 +532,62 @@ function MapScreenBase({
       1000,
     );
     hasFitBoundsRef.current = true;
-  }, [geometri, tinggiKartu, jarakKartu]);
+  }, [geometri, tinggiKartu, jarakKartu, ikut]);
+
+  // Perintah kamera dijalankan setelah mode ikut mati, karena kamera yang
+  // sedang mengikuti mengabaikan perintah setCamera.
+  useEffect(() => {
+    if (ikut) return;
+    if (perintahKamera === null) return;
+
+    if (perintahKamera === 'rute') {
+      if (!geometri || geometri.length < 2) return;
+      const kotak = kotakRute(geometri);
+      if (!kotak) return;
+      const [atas, kanan, bawah, kiri] = tepiRute({ tinggiKartu, jarakKartu });
+      cameraRef.current?.setCamera({
+        bounds: { ne: kotak.ne, sw: kotak.sw },
+        padding: {
+          paddingTop: atas,
+          paddingRight: kanan,
+          paddingBottom: bawah,
+          paddingLeft: kiri,
+        },
+        heading: 0,
+        animationDuration: DURASI_RUTE_MS,
+      });
+      setPerintahKamera(null);
+      return;
+    }
+
+    if (!currentLocation) return;
+    memutarKeUtaraRef.current = true;
+    cameraRef.current?.setCamera({
+      centerCoordinate: [currentLocation.lng, currentLocation.lat],
+      zoomLevel: 16,
+      heading: 0,
+      animationDuration: DURASI_UTARA_MS,
+    });
+    setPerintahKamera(null);
+    // Mode ikut dinyalakan lagi setelah putarannya selesai, karena di
+    // Android mode ikut biasa tidak memutar peta ke utara.
+    timerUtaraRef.current = setTimeout(() => {
+      timerUtaraRef.current = null;
+      setKeUtara(false);
+      memutarKeUtaraRef.current = false;
+      setIkut(true);
+    }, JEDA_UTARA_MS);
+  }, [ikut, perintahKamera, geometri, tinggiKartu, jarakKartu, currentLocation]);
+
+  // Pengatur waktu dibersihkan waktu layar ditutup.
+  useEffect(() => {
+    return () => {
+      if (timerUtaraRef.current !== null) {
+        clearTimeout(timerUtaraRef.current);
+        timerUtaraRef.current = null;
+      }
+    };
+  }, []);
 
   // Posisi awal kamera ke GPS, dipakai kalau order tidak punya titik tujuan.
   // Kalau order punya titik, fitBounds yang mengatur tampilan.
@@ -456,6 +663,50 @@ function MapScreenBase({
 
   const tampilBanner = networkStatus === 'offline' && !adaWilayah && !bannerTutup;
 
+  // Nyalakan mode ikut dengan arah yang sedang berlaku.
+  const nyalakanIkut = useCallback((): void => {
+    setIkut(true);
+  }, []);
+
+  // Lihat seluruh rute, jadi kamera berhenti mengikuti posisi.
+  const lihatSeluruhRute = useCallback((): void => {
+    setIkut(false);
+    setPerintahKamera('rute');
+  }, []);
+
+  // Putar peta. Ada tiga keadaan: ikut arah jalan, ikut utara di atas,
+  // dan peta yang tidak ikut posisi sama sekali.
+  const putarPeta = useCallback((): void => {
+    if ((ikut || memutarKeUtaraRef.current) && arah === 'utara') {
+      setArah('gerak');
+      return;
+    }
+    if (ikut) {
+      setArah('utara');
+      setIkut(false);
+      setPerintahKamera('utara');
+      setKeUtara(true);
+      return;
+    }
+    setArah('utara');
+    cameraRef.current?.setCamera({
+      heading: 0,
+      animationDuration: DURASI_UTARA_MS,
+    });
+  }, [ikut, arah]);
+
+  // Label dan isi tombol kompas, menyesuaikan keadaan peta.
+  const ikutTampil = ikut || keUtara;
+  const ikutUtara = ikutTampil && arah === 'utara';
+  const labelKompas = ikutUtara
+    ? 'Putar peta ikut arah jalan'
+    : 'Putar peta, utara di atas';
+  const isiKompas = ikutUtara ? (
+    <Icon name="navigation" size={size.icon} color={colors.text} />
+  ) : (
+    <JarumKompas heading={headingPeta} />
+  );
+
   return (
     <ScreenFrame
       header={
@@ -480,8 +731,13 @@ function MapScreenBase({
         <MapLibreGL.MapView
           style={styles.peta}
           mapStyle={mapStyle}
+          // Kompas bawaan peta dimatikan, karena layar ini sudah punya tombol
+          // kompas sendiri.
+          compassEnabled={false}
           logoEnabled={false}
           attributionEnabled={false}
+          onRegionWillChange={onRegionWillChange}
+          onRegionDidChange={onRegionDidChange}
         >
           <MapLibreGL.Camera
             ref={cameraRef}
@@ -491,6 +747,12 @@ function MapScreenBase({
               centerCoordinate: [115.2167, -8.65],
               zoomLevel: 13,
             }}
+            followUserLocation={ikut}
+            followUserMode={
+              arah === 'gerak' ? UserTrackingMode.FollowWithCourse : UserTrackingMode.Follow
+            }
+            followZoomLevel={16}
+            onUserTrackingModeChange={onUserTrackingModeChange}
           />
 
           {geometri && geometri.length >= 2 ? (
@@ -529,17 +791,7 @@ function MapScreenBase({
           ) : null}
 
           {currentLocation ? (
-            <MapLibreGL.ShapeSource
-              id="posisi"
-              shape={{
-                type: 'Feature',
-                geometry: {
-                  type: 'Point',
-                  coordinates: [currentLocation.lng, currentLocation.lat],
-                },
-                properties: null,
-              }}
-            >
+            <MapLibreGL.UserLocation>
               <MapLibreGL.CircleLayer
                 id="posisi-halo"
                 style={{
@@ -558,7 +810,7 @@ function MapScreenBase({
                   circlePitchAlignment: 'map',
                 }}
               />
-            </MapLibreGL.ShapeSource>
+            </MapLibreGL.UserLocation>
           ) : null}
 
           {orderTitik ? (
@@ -614,6 +866,66 @@ function MapScreenBase({
               onTinggi={setTinggiKartu}
             />
           </View>
+        ) : null}
+
+        {tinggiKartu > 0 ? (
+          <>
+            {!ikutTampil && currentLocation ? (
+              <Animated.View
+                testID="pembungkus-tombol-pusatkan"
+                entering={kurangiGerak ? undefined : masukSkala()}
+                exiting={kurangiGerak ? undefined : fadeOut()}
+                style={[
+                  styles.tombol,
+                  { bottom: tombolKe(0, { tinggiKartu, jarakKartu }) },
+                ]}
+              >
+                <TombolBundar
+                  label="Pusatkan ke posisi saya"
+                  testID="tombol-pusatkan"
+                  onPress={nyalakanIkut}
+                >
+                  <Icon name="my_location" size={size.icon} color={colors.text} />
+                </TombolBundar>
+              </Animated.View>
+            ) : null}
+
+            {geometri && geometri.length >= 2 ? (
+              <Animated.View
+                testID="pembungkus-tombol-seluruh-rute"
+                entering={kurangiGerak ? undefined : masukSkala()}
+                exiting={kurangiGerak ? undefined : fadeOut()}
+                style={[
+                  styles.tombol,
+                  { bottom: tombolKe(1, { tinggiKartu, jarakKartu }) },
+                ]}
+              >
+                <TombolBundar
+                  label="Lihat seluruh rute"
+                  testID="tombol-seluruh-rute"
+                  onPress={lihatSeluruhRute}
+                >
+                  <Icon name="route" size={size.icon} color={colors.text} />
+                </TombolBundar>
+              </Animated.View>
+            ) : null}
+
+            {ikutTampil || !menghadapUtara(headingPeta) ? (
+              <Animated.View
+                testID="pembungkus-tombol-kompas"
+                entering={kurangiGerak ? undefined : masukSkala()}
+                exiting={kurangiGerak ? undefined : fadeOut()}
+                style={[
+                  styles.tombol,
+                  { bottom: tombolKe(2, { tinggiKartu, jarakKartu }) },
+                ]}
+              >
+                <TombolBundar label={labelKompas} testID="tombol-kompas" onPress={putarPeta}>
+                  {isiKompas}
+                </TombolBundar>
+              </Animated.View>
+            ) : null}
+          </>
         ) : null}
 
         {tinggiKartu > 0 ? (
@@ -678,6 +990,10 @@ const styles = StyleSheet.create({
   kartu: {
     position: 'absolute',
     left: space[3],
+    right: space[3],
+  },
+  tombol: {
+    position: 'absolute',
     right: space[3],
   },
   atribusi: {
