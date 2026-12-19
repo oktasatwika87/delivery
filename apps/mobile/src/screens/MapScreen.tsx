@@ -21,7 +21,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppBar } from '../components/AppBar';
 import { Banner } from '../components/Banner';
-import { enterFromBelow, fadeOut, masukSkala } from '../components/motion/presets';
+import { fadeOut, masukSkala } from '../components/motion/presets';
+import { useMasukDariBawah } from '../components/motion/useMasukDariBawah';
 import { ScreenFrame } from '../components/ScreenFrame';
 import { formatOrderNumber } from '../formatOrderNumber';
 import { OrderModel } from '../db/models/OrderModel';
@@ -729,6 +730,10 @@ function MapScreenBase({
     };
   }, [orderAda, alamat, orderTitik, geometri, ruteAngka, ruteInfo, ruteGagal, ruteSedangDihitung]);
 
+  // Gerak kartu rute digerakkan sendiri, karena gerak masuk bawaan tidak
+  // terlihat di iOS.
+  const gayaKartu = useMasukDariBawah(isiKartu !== null, kurangiGerak);
+
   // Tombol navigasi luar di kartu rute. Muncul kalau jaringan ada dan order
   // punya titik tujuan, jadi driver boleh buka petunjuk belok di peta luar.
   const aksiNavigasi = useMemo<AksiKartu | undefined>(() => {
@@ -942,20 +947,20 @@ function MapScreenBase({
           </View>
         ) : null}
 
-        {isiKartu ? (
-          <Animated.View
-            testID="pembungkus-kartu"
-            entering={kurangiGerak ? undefined : enterFromBelow()}
-            style={[styles.kartu, { bottom: jarakKartu }]}
-          >
+        <Animated.View
+          testID="pembungkus-kartu"
+          pointerEvents={isiKartu ? 'auto' : 'none'}
+          style={[styles.kartu, { bottom: jarakKartu }, gayaKartu]}
+        >
+          {isiKartu ? (
             <KartuRute
               judul={isiKartu.judul}
               keterangan={isiKartu.keterangan}
               onTinggi={setTinggiKartu}
               aksi={aksiNavigasi}
             />
-          </Animated.View>
-        ) : null}
+          ) : null}
+        </Animated.View>
 
         {tinggiKartu > 0 ? (
           <>

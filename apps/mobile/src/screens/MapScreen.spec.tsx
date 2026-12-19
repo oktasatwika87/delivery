@@ -777,6 +777,16 @@ describe('layar rute', () => {
       expect(queryByTestId('kartu-rute')).toBeNull();
     });
 
+    test('pembungkus kartu ada dari render pertama', async () => {
+      mockFind.mockImplementation(() => new Promise(() => {}));
+
+      const hasil = renderMapScreen();
+
+      await waitFor(() => expect(mockFind).toHaveBeenCalled());
+      expect(hasil.getByTestId('pembungkus-kartu')).toBeTruthy();
+      expect(hasil.queryByTestId('kartu-rute')).toBeNull();
+    });
+
     test('order tidak ditemukan tanpa keterangan', async () => {
       mockFind.mockRejectedValue(new Error('order tidak ada'));
 
@@ -2072,12 +2082,20 @@ describe('layar rute', () => {
       }
     });
 
-    test('kartu rute masuk dari bawah', async () => {
+    test('kartu rute masuk dari bawah sendiri', async () => {
       const hasil = renderMapScreen();
 
       await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+      ukurKartu(hasil);
 
-      expect(hasil.getByTestId('pembungkus-kartu').props.entering).toBeDefined();
+      const pembungkus = hasil.getByTestId('pembungkus-kartu');
+      expect(pembungkus.props.entering).toBeUndefined();
+      const gaya: unknown = pembungkus.props.style;
+      const gayaTerakhir = Array.isArray(gaya) ? gaya[gaya.length - 1] : gaya;
+      expect(gayaTerakhir).toMatchObject({
+        opacity: 1,
+        transform: [{ translateY: 0 }],
+      });
     });
 
     test('kartu rute tidak bergerak waktu kurangi gerakan', async () => {
@@ -2086,8 +2104,16 @@ describe('layar rute', () => {
         const hasil = renderMapScreen();
 
         await waitFor(() => expect(hasil.getByTestId('kartu-rute')).toBeTruthy());
+        ukurKartu(hasil);
 
-        expect(hasil.getByTestId('pembungkus-kartu').props.entering).toBeUndefined();
+        const pembungkus = hasil.getByTestId('pembungkus-kartu');
+        expect(pembungkus.props.entering).toBeUndefined();
+        const gaya: unknown = pembungkus.props.style;
+        const gayaTerakhir = Array.isArray(gaya) ? gaya[gaya.length - 1] : gaya;
+        expect(gayaTerakhir).toMatchObject({
+          opacity: 1,
+          transform: [{ translateY: 0 }],
+        });
       } finally {
         spy.mockRestore();
       }
