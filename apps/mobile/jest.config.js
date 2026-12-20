@@ -17,6 +17,8 @@ module.exports = {
     '^react-native-safe-area-context$':
       '<rootDir>/src/__mocks__/react-native-safe-area-context.ts',
     '^react-native-haptic-feedback$': '<rootDir>/src/__mocks__/react-native-haptic-feedback.ts',
+    '^@sayem314/react-native-keep-awake$':
+      '<rootDir>/src/__mocks__/@sayem314/react-native-keep-awake.ts',
     // Stub minimal react-native - package asli Flow-typed & platform-specific
     // (./Utilities/Platform.android.js, dll) gagal resolve di jest runtime.
     // Untuk component test cukup StyleSheet + View/Text/TouchableOpacity/

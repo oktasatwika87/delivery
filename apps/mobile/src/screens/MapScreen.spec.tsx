@@ -16,6 +16,7 @@ import * as reanimated from 'react-native-reanimated';
 
 import { MapScreen, ROUTE_RECALC_DISTANCE_METERS } from './MapScreen';
 import type { NavigasiRute } from './MapScreen';
+import { activateKeepAwake, deactivateKeepAwake } from '@sayem314/react-native-keep-awake';
 import { networkMonitor } from '../map/networkMonitor';
 import { locationService } from '../map/location';
 import { offlineStorage } from '../map/offlineStorage';
@@ -2042,6 +2043,50 @@ describe('layar rute', () => {
 
       fireEvent.press(getByLabelText('Peta offline'));
       expect(mockNavigate).toHaveBeenCalledWith('MapSettings');
+    });
+  });
+
+  describe('layar yang tetap menyala selama rute terbuka', () => {
+    test('layar yang dibuka menahan layar supaya tidak mati sendiri', async () => {
+      renderMapScreen();
+
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      expect(activateKeepAwake).toHaveBeenCalledTimes(1);
+      expect(deactivateKeepAwake).not.toHaveBeenCalled();
+    });
+
+    test('perubahan posisi GPS tidak memanggil activateKeepAwake lagi', async () => {
+      const gps = setupGps();
+
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(cameraMock).toHaveBeenCalled());
+
+      expect(activateKeepAwake).toHaveBeenCalledTimes(1);
+    });
+
+    test('perubahan jaringan tidak memanggil activateKeepAwake lagi', async () => {
+      const jaringan = setupNetwork();
+
+      renderMapScreen();
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      act(() => {
+        jaringan.emit('offline');
+      });
+
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+      expect(activateKeepAwake).toHaveBeenCalledTimes(1);
+    });
+
+    test('menutup layar melepas penahan layar', async () => {
+      const hasil = renderMapScreen();
+      await waitFor(() => expect(mapViewMock).toHaveBeenCalled());
+
+      hasil.unmount();
+
+      expect(deactivateKeepAwake).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -18,6 +18,7 @@ import type { MapLibreRNEvent } from '@maplibre/maplibre-react-native';
 import { withDatabase } from '@nozbe/watermelondb/react';
 import type { Database } from '@nozbe/watermelondb';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { activateKeepAwake, deactivateKeepAwake } from '@sayem314/react-native-keep-awake';
 
 import { AppBar } from '../components/AppBar';
 import { Banner } from '../components/Banner';
@@ -190,6 +191,15 @@ function MapScreenBase({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+    };
+  }, []);
+
+  // Driver melihat peta tanpa menyentuh layar, jadi layar tidak boleh mati
+  // sendiri selama Rute terbuka.
+  useEffect(() => {
+    activateKeepAwake();
+    return () => {
+      deactivateKeepAwake();
     };
   }, []);
 
