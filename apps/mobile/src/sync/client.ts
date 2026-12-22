@@ -38,6 +38,11 @@ async function fetchWithAuth(
   return res;
 }
 
+/** True kalau request dibatalkan AbortController, misalnya karena habis waktu. */
+function adalahBatal(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
+
 export async function pushBatch(payload: SyncPushPayload): Promise<SyncPushResponse> {
   // AbortController: timeout 8 detik, fail fast kalau network unreachable
   const controller = new AbortController();
@@ -55,9 +60,9 @@ export async function pushBatch(payload: SyncPushPayload): Promise<SyncPushRespo
     }
     if (!res.ok) throw new Error(`pushBatch failed: ${res.status}`);
     return res.json() as Promise<SyncPushResponse>;
-  } catch (err: any) {
+  } catch (err: unknown) {
     clearTimeout(timeoutId);
-    if (err.name === 'AbortError') {
+    if (adalahBatal(err)) {
       console.warn('[pushBatch] Request aborted due to 8s timeout, offline-first continues');
       // Return empty response so sync can retry later
       return { acks: [], pullDelta: undefined };
@@ -96,9 +101,9 @@ export async function pullBatch(
     }
     if (!res.ok) throw new Error(`pullBatch failed: ${res.status}`);
     return res.json() as Promise<SyncPullResponse>;
-  } catch (err: any) {
+  } catch (err: unknown) {
     clearTimeout(timeoutId);
-    if (err.name === 'AbortError') {
+    if (adalahBatal(err)) {
       console.warn('[pullBatch] Request aborted due to 8s timeout, offline-first continues');
       // Return empty response so sync continues gracefully
       return { nextCursor: null, records: [], serverTime: new Date().toISOString() };
@@ -369,9 +374,9 @@ export async function fetchAvailableOrders(take?: number): Promise<FetchAvailabl
     if (!res.ok) throw new Error(`fetchAvailableOrders failed: ${res.status}`);
     const data = await res.json() as FetchAvailableOrdersResult;
     return data;
-  } catch (err: any) {
+  } catch (err: unknown) {
     clearTimeout(timeoutId);
-    if (err.name === 'AbortError') {
+    if (adalahBatal(err)) {
       console.warn('[fetchAvailableOrders] Request aborted due to 8s timeout');
     }
     throw err;
@@ -474,9 +479,9 @@ export async function getOrderById(orderId: string): Promise<Order> {
     }
     if (!res.ok) throw new Error(`getOrderById failed: ${res.status}`);
     return res.json() as Promise<Order>;
-  } catch (err: any) {
+  } catch (err: unknown) {
     clearTimeout(timeoutId);
-    if (err.name === 'AbortError') {
+    if (adalahBatal(err)) {
       console.warn('[getOrderById] Request aborted due to 8s timeout');
     }
     throw err;
@@ -521,9 +526,9 @@ export async function rejectOrder(orderId: string, version: number): Promise<Dri
     }
 
     return res.json() as Promise<DriverActionResponse>;
-  } catch (err: any) {
+  } catch (err: unknown) {
     clearTimeout(timeoutId);
-    if (err.name === 'AbortError') {
+    if (adalahBatal(err)) {
       console.warn('[rejectOrder] Request aborted due to 8s timeout');
     }
     throw err;
@@ -559,9 +564,9 @@ export async function cancelOrder(
     }
 
     return res.json() as Promise<DriverActionResponse>;
-  } catch (err: any) {
+  } catch (err: unknown) {
     clearTimeout(timeoutId);
-    if (err.name === 'AbortError') {
+    if (adalahBatal(err)) {
       console.warn('[cancelOrder] Request aborted due to 8s timeout');
     }
     throw err;
@@ -594,9 +599,9 @@ export async function acceptOrder(orderId: string, version: number): Promise<Ord
     }
 
     return res.json() as Promise<Order>;
-  } catch (err: any) {
+  } catch (err: unknown) {
     clearTimeout(timeoutId);
-    if (err.name === 'AbortError') {
+    if (adalahBatal(err)) {
       console.warn('[acceptOrder] Request aborted due to 8s timeout');
     }
     throw err;
@@ -637,7 +642,7 @@ export async function requestNewDriver(
     return res.json() as Promise<Order>;
   } catch (err: unknown) {
     clearTimeout(timeoutId);
-    if (err instanceof Error && err.name === 'AbortError') {
+    if (adalahBatal(err)) {
       console.warn('[requestNewDriver] Request aborted due to 8s timeout');
     }
     throw err;
@@ -673,9 +678,9 @@ export async function collectCodOrder(
     }
 
     return res.json() as Promise<Payment>;
-  } catch (err: any) {
+  } catch (err: unknown) {
     clearTimeout(timeoutId);
-    if (err.name === 'AbortError') {
+    if (adalahBatal(err)) {
       console.warn('[collectCodOrder] Request aborted due to 8s timeout');
     }
     throw err;
@@ -714,12 +719,12 @@ export async function flagOrphanedCod(
     } else {
       console.log(`[flagOrphanedCod] Orphan flagged for order ${orderId}`);
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     clearTimeout(timeoutId);
-    if (err.name === 'AbortError') {
+    if (adalahBatal(err)) {
       console.warn('[flagOrphanedCod] Request aborted due to 8s timeout, non-fatal');
     } else {
-      console.warn('[flagOrphanedCod] Network error, non-fatal, local orphan status preserved:', err.message);
+      console.warn('[flagOrphanedCod] Network error, non-fatal, local orphan status preserved:', err instanceof Error ? err.message : err);
     }
     // Fire-and-forget: throw is intentionally suppressed
   }
@@ -756,7 +761,7 @@ export async function updateOrderStatus(
     return res.json() as Promise<Order>;
   } catch (err: unknown) {
     clearTimeout(timeoutId);
-    if (err instanceof Error && err.name === 'AbortError') {
+    if (adalahBatal(err)) {
       console.warn('[updateOrderStatus] Request aborted due to 8s timeout');
     }
     throw err;

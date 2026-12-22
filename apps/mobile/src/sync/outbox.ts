@@ -1287,13 +1287,15 @@ async function deleteActionAndWritePayment(
  * duluan) DAN false-positive prone (body apapun yang memuat angka 409,
  * mis. `{"amount":409}`, akan lolos).
  */
-export function isVersionConflict(err: any): boolean {
+export function isVersionConflict(err: unknown): boolean {
   if (!err) return false;
   const msg = String(err).toLowerCase();
+  const galat: { status?: unknown; statusCode?: unknown; code?: unknown } =
+    typeof err === 'object' ? err : {};
   return (
-    err.status === 409 ||
-    err.statusCode === 409 ||
-    err.code === 'VERSION_CONFLICT' ||
+    galat.status === 409 ||
+    galat.statusCode === 409 ||
+    galat.code === 'VERSION_CONFLICT' ||
     (msg.includes('version') && (msg.includes('conflict') || msg.includes('mismatch') || msg.includes('stale')))
   );
 }
