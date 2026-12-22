@@ -197,7 +197,7 @@ jest.mock('../db', () => ({
         // lebih dulu untuk kasus payment yang sudah dibawa pull.
         return {
           async find(id: string) {
-            let r = mockState.payments.get(id);
+            const r = mockState.payments.get(id);
             if (!r) throw new Error(`Payment ${id} not found`);
             return attachMethods(r);
           },

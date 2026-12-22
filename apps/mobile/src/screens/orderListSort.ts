@@ -9,8 +9,8 @@
 
 import { OrderStatus } from '@delivery/shared';
 
-import { OrderModel } from '../db/models/OrderModel';
-import { PendingActionModel } from '../db/models/PendingActionModel';
+import { type OrderModel } from '../db/models/OrderModel';
+import { type PendingActionModel } from '../db/models/PendingActionModel';
 import { deriveOrderSyncView } from '../sync/orderSyncView';
 import { readOrderStatus, readWaktu } from './orderRowRead';
 

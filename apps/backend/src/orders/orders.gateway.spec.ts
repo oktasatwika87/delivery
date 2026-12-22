@@ -18,8 +18,8 @@
  * 10. emitOrderCodCollected - broadcasts to customer, no status/version field
  */
 
-import { JwtService } from '@nestjs/jwt';
-import { Socket } from 'socket.io';
+import { type JwtService } from '@nestjs/jwt';
+import { type Socket } from 'socket.io';
 
 import { OrdersGateway } from './orders.gateway';
 import { UserRole } from '@delivery/shared';

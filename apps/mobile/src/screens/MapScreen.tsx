@@ -26,7 +26,7 @@ import { fadeOut, masukSkala } from '../components/motion/presets';
 import { useMasukDariBawah } from '../components/motion/useMasukDariBawah';
 import { ScreenFrame } from '../components/ScreenFrame';
 import { formatOrderNumber } from '../formatOrderNumber';
-import { OrderModel } from '../db/models/OrderModel';
+import { type OrderModel } from '../db/models/OrderModel';
 import { buildTileStyle, LAPISAN_TULISAN_TERBAWAH } from '../map/assets/style';
 import { KartuRute } from '../map/KartuRute';
 import type { AksiKartu } from '../map/KartuRute';

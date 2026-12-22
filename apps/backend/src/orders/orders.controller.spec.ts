@@ -13,7 +13,7 @@
  *    unchanged (regression guard, sebelumnya return type salah bocor full Order)
  */
 
-import { Test, TestingModule } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
 import { ForbiddenException } from '@nestjs/common';
 
 import { OrdersController } from './orders.controller';

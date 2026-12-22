@@ -7,7 +7,7 @@
  */
 
 import React, { useRef, useState } from 'react';
-import { Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, StyleSheet, Text, type TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { UserRole } from '@delivery/shared';
 

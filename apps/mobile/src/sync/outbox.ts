@@ -35,20 +35,20 @@
  * tidak menunggu selamanya.
  */
 
-import { Model, Q } from '@nozbe/watermelondb';
+import { type Model, Q } from '@nozbe/watermelondb';
 import type { Database } from '@nozbe/watermelondb';
 import type { Payment } from '@delivery/shared';
 
 import { database } from '../db';
 import {
-  PendingActionModel,
+  type PendingActionModel,
   type CancelPayload,
   type CollectCodPayload,
   type UpdateStatusPayload,
   readUpdateStatusTarget,
 } from '../db/models/PendingActionModel';
-import { OrderModel } from '../db/models/OrderModel';
-import { PaymentModel } from '../db/models/PaymentModel';
+import { type OrderModel } from '../db/models/OrderModel';
+import { type PaymentModel } from '../db/models/PaymentModel';
 import { syncEvents } from './syncEvents';
 import { getCurrentUserId } from './session';
 import {

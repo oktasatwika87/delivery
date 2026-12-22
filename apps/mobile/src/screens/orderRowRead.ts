@@ -7,7 +7,7 @@
 
 import { OrderStatus } from '@delivery/shared';
 
-import { OrderModel } from '../db/models/OrderModel';
+import { type OrderModel } from '../db/models/OrderModel';
 
 const ORDER_STATUS_VALUES: readonly string[] = Object.values(OrderStatus);
 

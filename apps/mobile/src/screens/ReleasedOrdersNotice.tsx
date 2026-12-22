@@ -11,7 +11,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Database } from '@nozbe/watermelondb';
 import { Q } from '@nozbe/watermelondb';
 
-import { OrderModel } from '../db/models/OrderModel';
+import { type OrderModel } from '../db/models/OrderModel';
 import { Button } from '../components/Button';
 import { Icon } from '../theme/Icon';
 import { formatOrderNumber } from '../formatOrderNumber';

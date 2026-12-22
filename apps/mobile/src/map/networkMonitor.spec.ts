@@ -9,7 +9,7 @@
  * - Periodic checks via start/stop
  */
 
-import { networkMonitor, NetworkStatus } from './networkMonitor';
+import { networkMonitor, type NetworkStatus } from './networkMonitor';
 
 // Suppress console during tests
 const originalWarn = console.warn;

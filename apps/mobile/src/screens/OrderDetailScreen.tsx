@@ -14,9 +14,9 @@ import type { Database } from '@nozbe/watermelondb';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import type { RootStackParamList } from '../../App';
-import { OrderModel } from '../db/models/OrderModel';
-import { PaymentModel } from '../db/models/PaymentModel';
-import { PendingActionModel, readUpdateStatusTarget } from '../db/models/PendingActionModel';
+import { type OrderModel } from '../db/models/OrderModel';
+import { type PaymentModel } from '../db/models/PaymentModel';
+import { type PendingActionModel, readUpdateStatusTarget } from '../db/models/PendingActionModel';
 import { formatCurrency } from '../formatCurrency';
 import { hapticDelivered } from '../haptics';
 import { driverStatusLabel } from '../driverStatusLabel';

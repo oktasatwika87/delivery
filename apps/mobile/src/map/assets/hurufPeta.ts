@@ -11,7 +11,7 @@
  * semua huruf dipakai untuk semua rentang.
  */
 
-import { Platform } from 'react-native';
+import { type Platform } from 'react-native';
 
 /** Nama berkas huruf yang dipakai peta. */
 export const HURUF_PETA = {

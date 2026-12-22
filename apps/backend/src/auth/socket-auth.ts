@@ -9,7 +9,7 @@
  * memberi tahu klien bahwa tokennya ditolak.
  */
 
-import { JwtService } from '@nestjs/jwt';
+import { type JwtService } from '@nestjs/jwt';
 import { UserRole } from '@delivery/shared';
 
 /** Bentuk minimum socket yang dipakai middleware ini. Socket socket.io

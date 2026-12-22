@@ -24,7 +24,7 @@ import {
   OfflineManager,
   OfflinePackDownloadState,
   type OfflinePackStatus,
-  OfflinePack,
+  type OfflinePack,
 } from '@maplibre/maplibre-react-native';
 import Config from 'react-native-config';
 

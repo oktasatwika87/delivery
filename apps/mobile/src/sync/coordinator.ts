@@ -29,8 +29,8 @@ import { getDeviceId } from './device';
 import { getCurrentUserId } from './session';
 import { syncEvents } from './syncEvents';
 import { networkMonitor } from '../map/networkMonitor';
-import { OrderModel } from '../db/models/OrderModel';
-import { PendingActionModel } from '../db/models/PendingActionModel';
+import { type OrderModel } from '../db/models/OrderModel';
+import { type PendingActionModel } from '../db/models/PendingActionModel';
 
 /**
  * Batas ack 'rejected' berturut-turut untuk satu baris. Setelah batas ini

@@ -11,7 +11,7 @@ import type { Database } from '@nozbe/watermelondb';
 import reactNativeUUID from 'react-native-uuid';
 import type { ChatMessage } from '@delivery/shared';
 
-import { ChatMessageModel } from '../db/models/ChatMessageModel';
+import { type ChatMessageModel } from '../db/models/ChatMessageModel';
 import { getCurrentUserId } from '../sync/session';
 import { sendChatMessage } from '../sync/client';
 import { chatSocket } from '../sync/socket';

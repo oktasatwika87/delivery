@@ -10,7 +10,7 @@
  * karena ChatController memanggil ChatGateway.emitNewMessage secara langsung.
  */
 
-import { Test, TestingModule } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
 import { Server } from 'socket.io';
 import { ChatGateway } from './chat.gateway';
 import { ChatService } from './chat.service';

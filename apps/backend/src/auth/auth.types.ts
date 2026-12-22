@@ -1,4 +1,4 @@
-import { UserRole } from '@delivery/shared';
+import { type UserRole } from '@delivery/shared';
 
 /** Auth-only types. Tidak di-share via @delivery/shared karena ini runtime secret. */
 

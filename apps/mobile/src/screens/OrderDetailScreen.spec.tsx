@@ -147,7 +147,7 @@ interface MockOrderItem {
   unitPriceCents: number;
 }
 const mockOrderUpdate = jest.fn();
-let mockOrderPrepareUpdate = jest.fn();
+const mockOrderPrepareUpdate = jest.fn();
 const mockOrder = {
   id: 'order-123',
   driverId: 'driver-456',

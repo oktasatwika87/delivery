@@ -7,9 +7,9 @@
  * selaras.
  */
 
-import { OrderStatus } from '@delivery/shared';
+import { type OrderStatus } from '@delivery/shared';
 
-import { PendingActionModel, readUpdateStatusTarget } from '../db/models/PendingActionModel';
+import { type PendingActionModel, readUpdateStatusTarget } from '../db/models/PendingActionModel';
 import { STALE_THRESHOLD_MS } from './outbox';
 import type { SyncState } from '../components/SyncBadge';
 

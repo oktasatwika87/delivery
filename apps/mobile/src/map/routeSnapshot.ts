@@ -20,7 +20,7 @@
 import { Q } from '@nozbe/watermelondb';
 import type { Database } from '@nozbe/watermelondb';
 
-import { RouteSnapshotModel } from '../db/models/RouteSnapshotModel';
+import { type RouteSnapshotModel } from '../db/models/RouteSnapshotModel';
 import type { LngLat, Route } from './routing';
 
 /** Radius pencocokan tujuan, snapshot yang tujuan-nya dalam 25 m dianggap cocok. */

@@ -7,7 +7,7 @@
  * 3. login() gagal password salah -> UnauthorizedException
  */
 
-import { Test, TestingModule } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';

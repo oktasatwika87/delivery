@@ -40,7 +40,7 @@ import { OrderModel } from '../db/models/OrderModel';
 import { PaymentModel } from '../db/models/PaymentModel';
 import { ChatMessageModel } from '../db/models/ChatMessageModel';
 import { PendingActionModel } from '../db/models/PendingActionModel';
-import { SyncCoordinator } from './coordinator';
+import { type SyncCoordinator } from './coordinator';
 import * as clientModule from './client';
 
 // Mock jaringan: pullBatch dikontrol per tes, fungsi lain memakai yang asli.

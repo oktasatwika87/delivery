@@ -35,7 +35,7 @@
  *   chatSocket.disconnect();
  */
 
-import { io, Socket } from 'socket.io-client';
+import { io, type Socket } from 'socket.io-client';
 import Config from 'react-native-config';
 import type { ChatMessage } from '@delivery/shared';
 

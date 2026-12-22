@@ -19,9 +19,9 @@ import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { RootStackParamList } from '../../App';
-import { OrderModel } from '../db/models/OrderModel';
-import { PaymentModel } from '../db/models/PaymentModel';
-import { PendingActionModel } from '../db/models/PendingActionModel';
+import { type OrderModel } from '../db/models/OrderModel';
+import { type PaymentModel } from '../db/models/PaymentModel';
+import { type PendingActionModel } from '../db/models/PendingActionModel';
 import {
   allActionsQuery,
   cashPaymentsQuery,

@@ -36,7 +36,7 @@
  * 26. cancelOrder - konflik versi (OCC) -> 409 VERSION_CONFLICT
  */
 
-import { Test, TestingModule } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
 import { NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PrismaClient, OrderStatusDb } from '@prisma/client';
 

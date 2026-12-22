@@ -23,7 +23,7 @@ import type { Database } from '@nozbe/watermelondb';
 
 import { networkMonitor } from './networkMonitor';
 import { routeSnapshotService } from './routeSnapshot';
-import { RouteSnapshotModel } from '../db/models/RouteSnapshotModel';
+import { type RouteSnapshotModel } from '../db/models/RouteSnapshotModel';
 import { InvalidConfigError } from './routing';
 import type { Route, RouteRequest, RoutingProvider } from './routing';
 

@@ -6,7 +6,7 @@
  * Di iOS dipakai animasi bawaan (default) supaya gestur kembali jalan.
  */
 
-import { Platform } from 'react-native';
+import { type Platform } from 'react-native';
 
 /** Macam animasi yang boleh dipakai native-stack. */
 export type AnimasiTumpukan = 'none' | 'default' | 'slide_from_right';

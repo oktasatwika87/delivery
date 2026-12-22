@@ -15,15 +15,15 @@
  * 7. Driver cancel jadi balik ke pool (ASSIGNED + driverId null)
  */
 
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaClient, OrderStatusDb } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
 import { AppModule } from '../src/app.module';
-import { UserRole, OrderStatus, ReleasedOrder } from '@delivery/shared';
+import { UserRole, OrderStatus, type ReleasedOrder } from '@delivery/shared';
 
 describe('Orders (e2e) - accept/reject', () => {
   let app: INestApplication;
