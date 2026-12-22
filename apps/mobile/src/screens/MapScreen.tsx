@@ -27,7 +27,7 @@ import { useMasukDariBawah } from '../components/motion/useMasukDariBawah';
 import { ScreenFrame } from '../components/ScreenFrame';
 import { formatOrderNumber } from '../formatOrderNumber';
 import { OrderModel } from '../db/models/OrderModel';
-import { buildTileStyle } from '../map/assets/style';
+import { buildTileStyle, LAPISAN_TULISAN_TERBAWAH } from '../map/assets/style';
 import { KartuRute } from '../map/KartuRute';
 import type { AksiKartu } from '../map/KartuRute';
 import { kotakRute, menghadapUtara, tepiRute, tombolKe } from '../map/kameraRute';
@@ -873,7 +873,7 @@ function MapScreenBase({
                   lineCap: 'round',
                   lineJoin: 'round',
                 }}
-                belowLayerID="posisi-halo"
+                belowLayerID={LAPISAN_TULISAN_TERBAWAH}
               />
               <MapLibreGL.LineLayer
                 id="route-line"
@@ -883,7 +883,7 @@ function MapScreenBase({
                   lineCap: 'round',
                   lineJoin: 'round',
                 }}
-                belowLayerID="posisi-halo"
+                belowLayerID={LAPISAN_TULISAN_TERBAWAH}
               />
             </MapLibreGL.ShapeSource>
           ) : null}

@@ -23,6 +23,7 @@ import { offlineStorage } from '../map/offlineStorage';
 import type { RouteResult } from '../map/routeService';
 import type { Route, RouteRequest } from '../map/routing';
 import { tombolKe } from '../map/kameraRute';
+import { LAPISAN_TULISAN_TERBAWAH } from '../map/assets/style';
 import type { PackInfo } from '../map/offlineStorage';
 import { haversineDistance } from '../map/routeSnapshot';
 import { iconPaths } from '../theme/icons';
@@ -603,12 +604,39 @@ describe('layar rute', () => {
       expect(casing?.style?.lineColor).toBe(themes.gelap.mapCasing);
       expect(casing?.style?.lineCap).toBe('round');
       expect(casing?.style?.lineJoin).toBe('round');
-      expect(casing?.belowLayerID).toBe('posisi-halo');
+      expect(casing?.belowLayerID).toBe(LAPISAN_TULISAN_TERBAWAH);
 
       expect(garis?.style?.lineWidth).toBe(5);
       expect(garis?.style?.lineColor).toBe(themes.gelap.mapRoute);
       expect(garis?.style?.lineCap).toBe('round');
-      expect(garis?.belowLayerID).toBe('posisi-halo');
+      expect(garis?.belowLayerID).toBe(LAPISAN_TULISAN_TERBAWAH);
+    });
+
+    test('lapisan acuan garis rute ada di gaya peta', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([
+          [106.84, -6.21],
+          [106.86, -6.17],
+        ]),
+      );
+
+      renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await waitFor(() => expect(lineLayerMock).toHaveBeenCalled());
+
+      const casing = jest
+        .mocked(lineLayerMock)
+        .mock.calls.map((call) => call[0])
+        .find((props) => props.id === 'route-casing');
+      const idLapisan = propsMapView().mapStyle?.layers.map((lapisan) => lapisan.id) ?? [];
+
+      // Kalau lapisan acuan tidak ada, pustaka menunggunya selamanya dan
+      // garis rute tidak pernah tampil.
+      expect(casing?.belowLayerID).toBeDefined();
+      expect(idLapisan).toContain(casing?.belowLayerID);
     });
 
     test('dua lingkaran posisi driver', async () => {
