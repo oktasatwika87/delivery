@@ -1822,4 +1822,64 @@ describe('baris yang sudah ada diperbarui dari server', () => {
     expect(row._raw._status).toBe('synced');
     expect(row._raw._changed).toBe('');
   });
+
+  it('balasan push tidak mengganggu tulisan lain ke baris yang sama', async () => {
+    const idKedua = 'chat-regression-2';
+    for (const id of [CHAT_ID, idKedua]) {
+      await seedSnakeCaseRow(db, 'chat_messages', id, {
+        ...CHAT_LAMA,
+        _status: 'created',
+        status: 'PENDING_SEND',
+        server_version: 0,
+      });
+    }
+    pullBatchMock.mockResolvedValue({
+      nextCursor: null,
+      records: [],
+      serverTime: '2026-01-20T10:00:00.000Z',
+    });
+    const pushResponse: SyncPushResponse = {
+      acks: [CHAT_ID, idKedua].map((id) => ({
+        id,
+        entityType: 'chat_message',
+        status: 'accepted',
+        serverVersion: 1,
+        serverChangedAt: '2026-02-01T00:00:00.000Z',
+      })),
+    };
+    pushBatchMock.mockReset();
+    pushBatchMock.mockResolvedValue(pushResponse);
+    await coordinator.start(db);
+
+    // Tulisan lain sudah jalan lebih dulu, seperti layar chat yang menandai
+    // pesan terkirim waktu balasan socket datang.
+    let lanjutkan = (): void => {};
+    const gerbang = new Promise<void>((resolve) => {
+      lanjutkan = resolve;
+    });
+    const chat = db.get<ChatMessageModel>('chat_messages');
+    const tulisanLain = db.write(async () => {
+      await gerbang;
+      const row = await chat.find(CHAT_ID);
+      await db.batch(
+        row.prepareUpdate((r) => {
+          r.serverVersion = 1;
+        }),
+      );
+    });
+
+    const kiriman = coordinator.flushNow();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    lanjutkan();
+
+    await expect(tulisanLain).resolves.toBeUndefined();
+    await kiriman;
+
+    for (const id of [CHAT_ID, idKedua]) {
+      const row = await chat.find(id);
+      expect(row._getRaw('status')).toBe('SENT');
+      expect(row._raw._status).toBe('synced');
+      expect(row._raw._changed).toBe('');
+    }
+  });
 });

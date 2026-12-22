@@ -948,6 +948,26 @@ export class SyncCoordinator implements Coordinator {
     acks: SyncPushResponse['acks'],
     db: Database,
   ): Promise<void> {
+    try {
+      // Pencarian baris, prepareUpdate, dan batch berada di dalam satu write.
+      // Baris yang disiapkan di luar write terkunci selama menunggu giliran,
+      // dan tulisan lain ke baris itu gagal.
+      await db.write(async () => {
+        const batch = await this.prepareAckWrites(acks, db);
+        if (batch.length > 0) {
+          await db.batch(...batch);
+        }
+      });
+    } catch (err) {
+      console.error('[resolveAcks] Failed to write batch:', err);
+    }
+  }
+
+  /** Siapkan perubahan baris untuk tiap ack. Dipanggil di dalam database.write. */
+  private async prepareAckWrites(
+    acks: SyncPushResponse['acks'],
+    db: Database,
+  ): Promise<Model[]> {
     const batch: any[] = [];
 
     for (const ack of acks) {
@@ -1071,15 +1091,7 @@ export class SyncCoordinator implements Coordinator {
       }
     }
 
-    if (batch.length > 0) {
-      try {
-        await db.write(async () => {
-          await db.batch(...batch);
-        });
-      } catch (err) {
-        console.error('[resolveAcks] Failed to write batch:', err);
-      }
-    }
+    return batch;
   }
 }
 
