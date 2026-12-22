@@ -19,10 +19,12 @@
 		7699B88040F8A987B510C191 /* libPods-DeliveryMobile-DeliveryMobileTests.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 19F6CBCC0A4E27FBF8BF4A61 /* libPods-DeliveryMobile-DeliveryMobileTests.a */; };
 		79DA1A05AE8345D6BE875A8F /* PlusJakartaSans-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D071FE151DC444B989CC5426 /* PlusJakartaSans-SemiBold.ttf */; };
 		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
+		90AF013E8A414128AE439506 /* PlusJakartaSans-Medium.pbf in Resources */ = {isa = PBXBuildFile; fileRef = 5FF11C35F90F4AA09208CF49 /* PlusJakartaSans-Medium.pbf */; };
 		9B9369D1C9E34220A6D5976C /* PlusJakartaSans-ExtraBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 3D43007F8D6F4D51BB268D02 /* PlusJakartaSans-ExtraBold.ttf */; };
 		AAA56FB4CE1F4B988BAAE01E /* PlusJakartaSans-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D071FE151DC444B989CC5426 /* PlusJakartaSans-SemiBold.ttf */; };
 		B274FB7B630B44E39E8C0742 /* PlusJakartaSans-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 52F4B2E6C836493695612866 /* PlusJakartaSans-Regular.ttf */; };
 		B9FC010C1F9F48F4A77D784A /* PlusJakartaSans-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0B81D2242ADC439B8063F9BD /* PlusJakartaSans-Bold.ttf */; };
+		BE00237AACA94E77BC398F02 /* PlusJakartaSans-SemiBold.pbf in Resources */ = {isa = PBXBuildFile; fileRef = 86F601CD4A844863AB43CE5F /* PlusJakartaSans-SemiBold.pbf */; };
 		C48E90C4507E47C8816E34B4 /* PlusJakartaSans-ExtraBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 3D43007F8D6F4D51BB268D02 /* PlusJakartaSans-ExtraBold.ttf */; };
 		D4B46E2DC50745E0B40BA88B /* PlusJakartaSans-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0B81D2242ADC439B8063F9BD /* PlusJakartaSans-Bold.ttf */; };
 		D5E8E46F52AF4F15B05DBC55 /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = C0DCB351285140E8A981C24E /* OFL.txt */; };
@@ -57,7 +59,9 @@
 		5709B34CF0A7D63546082F79 /* Pods-DeliveryMobile.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-DeliveryMobile.release.xcconfig"; path = "Target Support Files/Pods-DeliveryMobile/Pods-DeliveryMobile.release.xcconfig"; sourceTree = "<group>"; };
 		5B7EB9410499542E8C5724F5 /* Pods-DeliveryMobile-DeliveryMobileTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-DeliveryMobile-DeliveryMobileTests.debug.xcconfig"; path = "Target Support Files/Pods-DeliveryMobile-DeliveryMobileTests/Pods-DeliveryMobile-DeliveryMobileTests.debug.xcconfig"; sourceTree = "<group>"; };
 		5DCACB8F33CDC322A6C60F78 /* libPods-DeliveryMobile.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-DeliveryMobile.a"; sourceTree = BUILT_PRODUCTS_DIR; };
+		5FF11C35F90F4AA09208CF49 /* PlusJakartaSans-Medium.pbf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "PlusJakartaSans-Medium.pbf"; path = "../assets/huruf-peta/PlusJakartaSans-Medium.pbf"; sourceTree = "<group>"; };
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = DeliveryMobile/LaunchScreen.storyboard; sourceTree = "<group>"; };
+		86F601CD4A844863AB43CE5F /* PlusJakartaSans-SemiBold.pbf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "PlusJakartaSans-SemiBold.pbf"; path = "../assets/huruf-peta/PlusJakartaSans-SemiBold.pbf"; sourceTree = "<group>"; };
 		89C6BE57DB24E9ADA2F236DE /* Pods-DeliveryMobile-DeliveryMobileTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-DeliveryMobile-DeliveryMobileTests.release.xcconfig"; path = "Target Support Files/Pods-DeliveryMobile-DeliveryMobileTests/Pods-DeliveryMobile-DeliveryMobileTests.release.xcconfig"; sourceTree = "<group>"; };
 		B4AC7E00F41741998FE4AE65 /* PlusJakartaSans-Medium.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = "PlusJakartaSans-Medium.ttf"; path = "../assets/fonts/PlusJakartaSans-Medium.ttf"; sourceTree = "<group>"; };
 		C0DCB351285140E8A981C24E /* OFL.txt */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = OFL.txt; path = ../assets/fonts/OFL.txt; sourceTree = "<group>"; };
@@ -179,6 +183,8 @@
 				52F4B2E6C836493695612866 /* PlusJakartaSans-Regular.ttf */,
 				D071FE151DC444B989CC5426 /* PlusJakartaSans-SemiBold.ttf */,
 				C0DCB351285140E8A981C24E /* OFL.txt */,
+				5FF11C35F90F4AA09208CF49 /* PlusJakartaSans-Medium.pbf */,
+				86F601CD4A844863AB43CE5F /* PlusJakartaSans-SemiBold.pbf */,
 			);
 			name = Resources;
 			path = "";
@@ -300,6 +306,8 @@
 				4E62813FA09743E69D4744C7 /* PlusJakartaSans-Regular.ttf in Resources */,
 				AAA56FB4CE1F4B988BAAE01E /* PlusJakartaSans-SemiBold.ttf in Resources */,
 				D5E8E46F52AF4F15B05DBC55 /* OFL.txt in Resources */,
+				90AF013E8A414128AE439506 /* PlusJakartaSans-Medium.pbf in Resources */,
+				BE00237AACA94E77BC398F02 /* PlusJakartaSans-SemiBold.pbf in Resources */,
 				67AC9F2DF2EAD1E9B1B2B636 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

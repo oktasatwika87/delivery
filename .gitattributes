@@ -12,3 +12,4 @@
 *.ico binary
 *.mbtiles binary
 *.jar binary
+*.pbf binary

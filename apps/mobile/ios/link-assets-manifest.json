@@ -24,6 +24,14 @@
     {
       "path": "assets/fonts/PlusJakartaSans-SemiBold.ttf",
       "sha1": "24953bebc61acd5caa5be521dd319772444f8b24"
+    },
+    {
+      "path": "assets/huruf-peta/PlusJakartaSans-Medium.pbf",
+      "sha1": "4c834e9a9d79934cc4cb7e69fa97c774f311d4b1"
+    },
+    {
+      "path": "assets/huruf-peta/PlusJakartaSans-SemiBold.pbf",
+      "sha1": "699ed19c3186c188f6cae58faafe06c0bcf63cf0"
     }
   ]
 }
