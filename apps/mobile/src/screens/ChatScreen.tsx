@@ -37,6 +37,7 @@ import { GelembungPesan } from '../chat/GelembungPesan';
 import { KolomPesan } from '../chat/KolomPesan';
 import { susunBaris } from '../chat/barisChat';
 import type { BarisChat } from '../chat/barisChat';
+import { useAwalHari } from '../chat/useAwalHari';
 import { useKabarTerputus } from '../chat/useKabarTerputus';
 import { usePesanBaru } from '../chat/usePesanBaru';
 import { useRuangChat } from '../chat/useRuangChat';
@@ -83,9 +84,11 @@ function ChatScreenBase({
   const kurangiGerak = useReducedMotion();
   const daftarRef = useRef<FlatList<BarisChat>>(null);
 
+  const awalHari = useAwalHari();
+
   const baris = useMemo(
-    () => (pesan === null ? [] : susunBaris(pesan, Date.now())),
-    [pesan],
+    () => (pesan === null ? [] : susunBaris(pesan, awalHari)),
+    [awalHari, pesan],
   );
 
   // Kunci semua baris, dipakai untuk tahu baris mana yang baru.

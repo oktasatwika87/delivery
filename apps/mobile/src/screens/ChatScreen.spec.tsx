@@ -10,7 +10,7 @@
  */
 
 import React from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { render, waitFor, act, fireEvent } from '@testing-library/react-native';
 import { Database, appSchema, tableSchema } from '@nozbe/watermelondb';
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
@@ -772,5 +772,52 @@ describe('ChatScreen: gerak pesan', () => {
     expect(mockScrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
 
     spy.mockRestore();
+  });
+});
+
+describe('ChatScreen: label hari', () => {
+  test('label ikut berganti kalau hari berganti selagi layar terbuka', async () => {
+    jest.clearAllMocks();
+    resetMockSocketState();
+    mockStatusJaringan = 'online';
+    mockInsets.mockReturnValue({ top: 0, bottom: 0, left: 0, right: 0 });
+    const db = buatDatabase();
+    const jam = jest
+      .spyOn(Date, 'now')
+      .mockReturnValue(new Date(2026, 11, 22, 23, 50).getTime());
+
+    try {
+      await simpanPesan(
+        db,
+        'halo',
+        'user-driver-1',
+        new Date(2026, 11, 22, 23, 40).getTime(),
+      );
+      const { findByText, queryByText, getAllByTestId } = render(
+        <ChatScreen
+          database={db}
+          roomId="room-abc"
+          lawan="Customer"
+          onBack={jest.fn()}
+        />,
+      );
+      expect(await findByText('Hari ini')).toBeTruthy();
+
+      jam.mockReturnValue(new Date(2026, 11, 23, 0, 10).getTime());
+      await act(async () => {
+        jest
+          .mocked(AppState.addEventListener)
+          .mock.calls.forEach(([, pendengar]) => pendengar('active'));
+      });
+
+      expect(queryByText('Hari ini')).toBeNull();
+      expect(await findByText('Kemarin')).toBeTruthy();
+      // Hanya labelnya yang berganti, jadi tidak ada baris yang bergerak.
+      getAllByTestId('baris-masuk').forEach((baris) => {
+        expect(baris.props.entering).toBeUndefined();
+      });
+    } finally {
+      jam.mockRestore();
+    }
   });
 });
