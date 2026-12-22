@@ -7,11 +7,17 @@
  * (TILE_TILEJSON_URL). Paket offline diunduh offlineStorage dari style.json
  * server, yang menunjuk TileJSON yang sama, jadi peta dan paket offline memakai
  * URL ubin yang sama.
+ *
+ * Tulisan nama jalan dan nama tempat hanya ada di gaya ini, tidak di style.json
+ * server. Datanya sudah ada di ubin yang sama, jadi paket yang sudah tersimpan
+ * di HP ikut bertulisan.
  */
 
 import Config from 'react-native-config';
+import { Platform } from 'react-native';
 
 import { palette } from '../../theme/tokens';
+import { alamatHuruf, HURUF_PETA } from './hurufPeta';
 
 /**
  * Warna ubin. Tetap terang di kedua tema, jadi konstanta di berkas ini,
@@ -24,6 +30,7 @@ const WARNA_JALAN = palette.white;
 const WARNA_TEPI_JALAN = '#DCE0E8';
 const WARNA_TEPI_JALAN_BESAR = '#AEB6C5';
 const WARNA_TEPI_JALAN_SEDANG = '#C4CAD6';
+const WARNA_TULISAN_JALAN_KECIL = '#4A4F60';
 
 /** Kelas jalan yang digambar. Kelas lain memakai lebar service. */
 const KELAS_JALAN = [
@@ -34,6 +41,35 @@ const KELAS_JALAN = [
   'tertiary',
   'minor',
   'service',
+];
+
+/** Kelas jalan yang namanya digambar dengan huruf tebal. */
+const KELAS_NAMA_BESAR = [
+  'motorway',
+  'trunk',
+  'primary',
+  'secondary',
+  'tertiary',
+];
+
+/** Kelas jalan kecil yang namanya digambar dengan huruf sedang. */
+const KELAS_NAMA_KECIL = ['minor', 'service', 'path', 'track'];
+
+/**
+ * Teks nama jalan. Jalan jadi Jl. dan Gang jadi Gg., hanya di awal nama.
+ */
+const TEKS_NAMA_JALAN: unknown[] = [
+  'let',
+  'nama',
+  ['coalesce', ['get', 'name:latin'], ['get', 'name']],
+  [
+    'case',
+    ['==', ['index-of', 'Jalan ', ['var', 'nama']], 0],
+    ['concat', 'Jl. ', ['slice', ['var', 'nama'], 6]],
+    ['==', ['index-of', 'Gang ', ['var', 'nama']], 0],
+    ['concat', 'Gg. ', ['slice', ['var', 'nama'], 5]],
+    ['var', 'nama'],
+  ],
 ];
 
 /** Lebar isi jalan per kelas di zoom 10 dan 16. */
@@ -70,10 +106,17 @@ export const TILE_STYLE_URL = `${Config.TILE_BASE_URL}/styles/bali/style.json`;
  */
 export const TILE_TILEJSON_URL = `${Config.TILE_BASE_URL}/data/bali.json`;
 
+/**
+ * Layer tulisan yang paling bawah. Semua layer tulisan ada di atasnya, jadi
+ * garis rute bisa digambar di bawah tulisan tapi di atas jalan.
+ */
+export const LAPISAN_TULISAN_TERBAWAH = 'nama_tempat';
+
 /** Bentuk objek gaya untuk MapView.mapStyle. */
 export type TileStyle = {
   version: number;
   name: string;
+  glyphs?: string;
   sources: Record<string, { type: string; url?: string; data?: unknown }>;
   layers: Array<{
     id: string;
@@ -81,6 +124,7 @@ export type TileStyle = {
     source?: string;
     'source-layer'?: string;
     minzoom?: number;
+    maxzoom?: number;
     paint?: Record<string, unknown>;
     filter?: unknown[];
     layout?: Record<string, unknown>;
@@ -142,6 +186,28 @@ function filterGang(): unknown[] {
   return ['match', ['get', 'class'], ['path', 'track'], true, false];
 }
 
+/** Filter kelas, cuma kelas yang disebut yang lolos. */
+function filterKelas(kelas: string[]): unknown[] {
+  return ['match', ['get', 'class'], kelas, true, false];
+}
+
+/**
+ * Filter nama tempat, tiga tahap zoom. Di zoom jauh yang tampil kota dan
+ * kecamatan, di zoom sedang ditambah bagian kota, di zoom dekat tinggal desa
+ * dan bagian kota.
+ */
+function filterTempat(): unknown[] {
+  return [
+    'step',
+    ['zoom'],
+    filterKelas(['city', 'town']),
+    12,
+    filterKelas(['city', 'town', 'suburb']),
+    13,
+    filterKelas(['village', 'suburb']),
+  ];
+}
+
 /**
  * Warna tepi jalan per kelas.
  *
@@ -184,12 +250,17 @@ function lebarGang(lebar14: number, lebar16: number): unknown[] {
  * Id sumber ubin memakai generation. MapLibre tidak pernah meminta ulang ubin
  * yang gagal dimuat, jadi id diganti supaya ubin diminta lagi setelah koneksi
  * pulih.
+ *
+ * Tulisan digambar di atas layer jalan: nama tempat, nama jalan kecil, lalu
+ * nama jalan besar paling atas. MapLibre memberi tempat lebih dulu ke layer
+ * paling atas, jadi waktu berebut tempat nama jalan besar yang menang.
  */
 export function buildTileStyle(generation: number): TileStyle {
   const tileSourceId = `tiles-${generation}`;
   return {
     version: 8,
     name: 'Offline Tile Style',
+    glyphs: alamatHuruf(Platform.OS),
     sources: {
       local_roads: {
         type: 'geojson',
@@ -282,6 +353,79 @@ export function buildTileStyle(generation: number): TileStyle {
         paint: {
           'line-color': WARNA_JALAN,
           'line-width': lebarIsiJalan(),
+        },
+      },
+      {
+        id: LAPISAN_TULISAN_TERBAWAH,
+        type: 'symbol',
+        source: tileSourceId,
+        'source-layer': 'place',
+        maxzoom: 15,
+        filter: filterTempat(),
+        layout: {
+          'symbol-sort-key': ['get', 'rank'],
+          'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']],
+          'text-font': [HURUF_PETA.tebal],
+          'text-size': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            10,
+            ['match', ['get', 'class'], 'city', 15, 12],
+            14,
+            ['match', ['get', 'class'], 'city', 18, 13],
+          ],
+          'text-max-width': 7,
+          'text-padding': 6,
+        },
+        paint: {
+          'text-color': palette.slate600,
+          'text-halo-color': palette.white,
+          'text-halo-width': 1.75,
+        },
+      },
+      {
+        id: 'nama_jalan_kecil',
+        type: 'symbol',
+        source: tileSourceId,
+        'source-layer': 'transportation_name',
+        minzoom: 15,
+        filter: filterKelas(KELAS_NAMA_KECIL),
+        layout: {
+          'symbol-placement': 'line',
+          'symbol-spacing': 250,
+          'text-letter-spacing': 0.01,
+          'text-rotation-alignment': 'map',
+          'text-field': TEKS_NAMA_JALAN,
+          'text-font': [HURUF_PETA.sedang],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 15, 11, 16, 13],
+        },
+        paint: {
+          'text-color': WARNA_TULISAN_JALAN_KECIL,
+          'text-halo-color': palette.white,
+          'text-halo-width': 1.5,
+        },
+      },
+      {
+        id: 'nama_jalan_besar',
+        type: 'symbol',
+        source: tileSourceId,
+        'source-layer': 'transportation_name',
+        minzoom: 12,
+        filter: filterKelas(KELAS_NAMA_BESAR),
+        layout: {
+          'symbol-placement': 'line',
+          'symbol-spacing': 250,
+          'text-letter-spacing': 0.01,
+          'text-rotation-alignment': 'map',
+          'text-field': TEKS_NAMA_JALAN,
+          'text-font': [HURUF_PETA.tebal],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11, 14, 12.5, 16, 15],
+        },
+        paint: {
+          'text-color': palette.charcoal750,
+          'text-halo-color': palette.white,
+          'text-halo-width': 1.75,
         },
       },
     ],

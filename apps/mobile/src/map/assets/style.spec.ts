@@ -2,7 +2,13 @@
  * Unit tests untuk style.ts, vector source url harus TileJSON, bukan style JSON.
  */
 
-import { buildTileStyle, TILE_STYLE_URL, TILE_TILEJSON_URL } from './style';
+import {
+  buildTileStyle,
+  LAPISAN_TULISAN_TERBAWAH,
+  TILE_STYLE_URL,
+  TILE_TILEJSON_URL,
+} from './style';
+import { alamatHuruf, HURUF_PETA } from './hurufPeta';
 import { palette } from '../../theme/tokens';
 
 // Mock react-native-config
@@ -116,6 +122,54 @@ function lebarPerZoom(lebar: unknown, indeksNilai: number): number | undefined {
   return typeof nilai === 'number' ? nilai : undefined;
 }
 
+/**
+ * Baca daftar kelas dari filter match.
+ * Bentuknya ['match', ['get','class'], [kelas, ...], true, false].
+ */
+function bacaKelas(filter: unknown): Set<string> {
+  const hasil = new Set<string>();
+  const bagian = adalahLarik(filter) ? filter : [];
+  const daftar = adalahLarik(bagian[2]) ? bagian[2] : [];
+  for (const kelas of daftar) {
+    if (typeof kelas === 'string') hasil.add(kelas);
+  }
+  return hasil;
+}
+
+/** Ambil nilai angka untuk satu label dari ekspresi match. */
+function nilaiKelas(ekspresi: unknown, label: string): number | undefined {
+  const bagian = adalahLarik(ekspresi) ? ekspresi : [];
+  let indeks = 2;
+  while (indeks + 1 < bagian.length) {
+    const kunci = bagian[indeks];
+    const nilai = bagian[indeks + 1];
+    if (kunci === label && typeof nilai === 'number') return nilai;
+    indeks += 2;
+  }
+  return undefined;
+}
+
+/** Ambil nilai bawaan dari ekspresi match, yaitu bagian terakhir. */
+function nilaiBawaan(ekspresi: unknown): unknown {
+  const bagian = adalahLarik(ekspresi) ? ekspresi : [];
+  return bagian[bagian.length - 1];
+}
+
+/** Teks nama jalan, Jalan jadi Jl. dan Gang jadi Gg. */
+const TEKS_NAMA_JALAN = [
+  'let',
+  'nama',
+  ['coalesce', ['get', 'name:latin'], ['get', 'name']],
+  [
+    'case',
+    ['==', ['index-of', 'Jalan ', ['var', 'nama']], 0],
+    ['concat', 'Jl. ', ['slice', ['var', 'nama'], 6]],
+    ['==', ['index-of', 'Gang ', ['var', 'nama']], 0],
+    ['concat', 'Gg. ', ['slice', ['var', 'nama'], 5]],
+    ['var', 'nama'],
+  ],
+];
+
 describe('style', () => {
   describe('TILE_TILEJSON_URL', () => {
     test('menunjuk ke endpoint /data/bali.json', () => {
@@ -164,7 +218,7 @@ describe('style', () => {
       expect(tileRoads?.paint?.['line-color']).toBe(palette.white);
     });
 
-    test('urutan layer dari latar sampai dua layer jalan ubin', () => {
+    test('urutan layer dari latar sampai tulisan', () => {
       const style = buildTileStyle(2);
       expect(style.layers.map((layer) => layer.id)).toEqual([
         'background',
@@ -175,6 +229,9 @@ describe('style', () => {
         'tile_gang',
         'tile_roads_casing',
         'tile_roads',
+        'nama_tempat',
+        'nama_jalan_kecil',
+        'nama_jalan_besar',
       ]);
     });
 
@@ -366,6 +423,195 @@ describe('style', () => {
       expect(casing?.paint?.['line-join']).toBeUndefined();
       expect(isi?.paint?.['line-cap']).toBeUndefined();
       expect(isi?.paint?.['line-join']).toBeUndefined();
+    });
+  });
+
+  describe('lapisan tulisan', () => {
+    /** Ambil layer tulisan dengan id tertentu. */
+    function layer(style: ReturnType<typeof buildTileStyle>, id: string) {
+      return style.layers.find((l) => l.id === id);
+    }
+
+    /** Ambil tiga layer tulisan, dari yang paling bawah. */
+    function layerTulisan(style: ReturnType<typeof buildTileStyle>) {
+      const awal = style.layers.findIndex((l) => l.id === LAPISAN_TULISAN_TERBAWAH);
+      return style.layers.slice(awal);
+    }
+
+    test('gaya memakai alamat huruf yang benar', () => {
+      expect(buildTileStyle(1).glyphs).toBe(alamatHuruf('android'));
+    });
+
+    test('tiga layer tulisan memakai sumber ubin generation itu', () => {
+      const style = buildTileStyle(6);
+      const tempat = layer(style, 'nama_tempat');
+      const kecil = layer(style, 'nama_jalan_kecil');
+      const besar = layer(style, 'nama_jalan_besar');
+
+      expect(tempat?.source).toBe('tiles-6');
+      expect(kecil?.source).toBe('tiles-6');
+      expect(besar?.source).toBe('tiles-6');
+      expect(tempat?.['source-layer']).toBe('place');
+      expect(kecil?.['source-layer']).toBe('transportation_name');
+      expect(besar?.['source-layer']).toBe('transportation_name');
+    });
+
+    test('layer tulisan terendah dan semua layer sesudahnya bertipe symbol', () => {
+      const style = buildTileStyle(2);
+      expect(LAPISAN_TULISAN_TERBAWAH).toBe('nama_tempat');
+
+      const tulisan = layerTulisan(style);
+      expect(tulisan.length).toBe(3);
+      for (const satu of tulisan) {
+        expect(satu.type).toBe('symbol');
+      }
+    });
+
+    test('tiap layer tulisan memakai satu huruf yang ada di daftar huruf', () => {
+      const style = buildTileStyle(2);
+      for (const satu of layerTulisan(style)) {
+        const huruf = satu.layout?.['text-font'];
+        expect(adalahLarik(huruf)).toBe(true);
+        if (!adalahLarik(huruf)) continue;
+        expect(huruf).toHaveLength(1);
+        expect(Object.values(HURUF_PETA)).toContain(huruf[0]);
+      }
+    });
+
+    test('tiap kelas jalan yang digambar punya tepat satu layer nama', () => {
+      const style = buildTileStyle(2);
+      const besar = bacaKelas(layer(style, 'nama_jalan_besar')?.filter);
+      const kecil = bacaKelas(layer(style, 'nama_jalan_kecil')?.filter);
+      const digambar = [...KELAS_JALAN, 'path', 'track'];
+
+      for (const kelas of digambar) {
+        const jumlah = (besar.has(kelas) ? 1 : 0) + (kecil.has(kelas) ? 1 : 0);
+        expect(jumlah).toBe(1);
+      }
+      expect(besar.size + kecil.size).toBe(digambar.length);
+    });
+
+    test('nama jalan besar digambar dari zoom 12 dengan huruf tebal', () => {
+      const style = buildTileStyle(2);
+      const besar = layer(style, 'nama_jalan_besar');
+
+      expect(ambilProperti(besar, 'minzoom')).toBe(12);
+      expect(besar?.layout?.['text-font']).toEqual([HURUF_PETA.tebal]);
+      expect(besar?.paint?.['text-color']).toBe(palette.charcoal750);
+      expect(besar?.paint?.['text-halo-color']).toBe(palette.white);
+      expect(besar?.paint?.['text-halo-width']).toBe(1.75);
+      expect(lebarPerZoom(besar?.layout?.['text-size'], 4)).toBe(11);
+      expect(lebarPerZoom(besar?.layout?.['text-size'], 6)).toBe(12.5);
+      expect(lebarPerZoom(besar?.layout?.['text-size'], 8)).toBe(15);
+      expect(bacaKelas(besar?.filter)).toEqual(
+        new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']),
+      );
+    });
+
+    test('nama jalan kecil digambar dari zoom 15 dengan huruf sedang', () => {
+      const style = buildTileStyle(2);
+      const kecil = layer(style, 'nama_jalan_kecil');
+
+      expect(ambilProperti(kecil, 'minzoom')).toBe(15);
+      expect(kecil?.layout?.['text-font']).toEqual([HURUF_PETA.sedang]);
+      expect(kecil?.paint?.['text-color']).toBe('#4A4F60');
+      expect(kecil?.paint?.['text-halo-color']).toBe(palette.white);
+      expect(kecil?.paint?.['text-halo-width']).toBe(1.5);
+      expect(lebarPerZoom(kecil?.layout?.['text-size'], 4)).toBe(11);
+      expect(lebarPerZoom(kecil?.layout?.['text-size'], 6)).toBe(13);
+      expect(bacaKelas(kecil?.filter)).toEqual(
+        new Set(['minor', 'service', 'path', 'track']),
+      );
+    });
+
+    test('kedua layer nama jalan menata hurufnya di garis jalan', () => {
+      const style = buildTileStyle(2);
+      for (const id of ['nama_jalan_kecil', 'nama_jalan_besar']) {
+        const satu = layer(style, id);
+        expect(satu?.layout?.['symbol-placement']).toBe('line');
+        expect(satu?.layout?.['symbol-spacing']).toBe(250);
+        expect(satu?.layout?.['text-letter-spacing']).toBe(0.01);
+        expect(satu?.layout?.['text-rotation-alignment']).toBe('map');
+      }
+    });
+
+    test('nama tempat digambar sampai zoom 15', () => {
+      const style = buildTileStyle(2);
+      const tempat = layer(style, 'nama_tempat');
+
+      expect(ambilProperti(tempat, 'maxzoom')).toBe(15);
+      expect(tempat?.layout?.['text-font']).toEqual([HURUF_PETA.tebal]);
+      expect(tempat?.layout?.['text-field']).toEqual([
+        'coalesce',
+        ['get', 'name:latin'],
+        ['get', 'name'],
+      ]);
+      expect(tempat?.layout?.['symbol-sort-key']).toEqual(['get', 'rank']);
+      expect(tempat?.layout?.['text-max-width']).toBe(7);
+      expect(tempat?.layout?.['text-padding']).toBe(6);
+      expect(tempat?.paint?.['text-color']).toBe(palette.slate600);
+      expect(tempat?.paint?.['text-halo-color']).toBe(palette.white);
+      expect(tempat?.paint?.['text-halo-width']).toBe(1.75);
+    });
+
+    test('ukuran tulisan nama tempat beda antara kota dan sisanya', () => {
+      const style = buildTileStyle(2);
+      const ukuran = layer(style, 'nama_tempat')?.layout?.['text-size'];
+      const bagian = adalahLarik(ukuran) ? ukuran : [];
+
+      expect(nilaiKelas(bagian[4], 'city')).toBe(15);
+      expect(nilaiBawaan(bagian[4])).toBe(12);
+      expect(nilaiKelas(bagian[6], 'city')).toBe(18);
+      expect(nilaiBawaan(bagian[6])).toBe(13);
+    });
+
+    test('filter nama tempat tiga tahap zoom', () => {
+      const style = buildTileStyle(2);
+      const filter = layer(style, 'nama_tempat')?.filter;
+      const bagian = adalahLarik(filter) ? filter : [];
+
+      expect(bagian[0]).toBe('step');
+      expect(bagian[1]).toEqual(['zoom']);
+      expect(bacaKelas(bagian[2])).toEqual(new Set(['city', 'town']));
+      expect(bagian[3]).toBe(12);
+      expect(bacaKelas(bagian[4])).toEqual(new Set(['city', 'town', 'suburb']));
+      expect(bagian[5]).toBe(13);
+      expect(bacaKelas(bagian[6])).toEqual(new Set(['village', 'suburb']));
+    });
+
+    test('teks nama jalan sama di kedua layer nama jalan', () => {
+      const style = buildTileStyle(2);
+      const kecil = layer(style, 'nama_jalan_kecil');
+      const besar = layer(style, 'nama_jalan_besar');
+
+      expect(kecil?.layout?.['text-field']).toEqual(TEKS_NAMA_JALAN);
+      expect(besar?.layout?.['text-field']).toEqual(TEKS_NAMA_JALAN);
+    });
+
+    test('properti tata letak tulisan tidak ada di paint', () => {
+      const gaya = [
+        'text-font',
+        'text-field',
+        'text-size',
+        'text-max-width',
+        'text-padding',
+        'text-letter-spacing',
+        'text-rotation-alignment',
+        'symbol-placement',
+        'symbol-spacing',
+        'symbol-sort-key',
+      ];
+      const cat = ['text-color', 'text-halo-color', 'text-halo-width'];
+      const style = buildTileStyle(2);
+
+      for (const satu of layerTulisan(style)) {
+        for (const kunci of gaya) {
+          expect(satu.paint?.[kunci]).toBeUndefined();
+        }
+        for (const kunci of cat) {
+          expect(satu.layout?.[kunci]).toBeUndefined();
+        }
+      }
     });
   });
 });
