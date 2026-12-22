@@ -17,7 +17,6 @@ async function bootstrap(): Promise<void> {
   const config = app.get(ConfigService);
   const port = config.get<number>('PORT', 3000);
   await app.listen(port);
-  // eslint-disable-next-line no-console
   console.info(`[backend] listening on http://localhost:${port}`);
 }
 

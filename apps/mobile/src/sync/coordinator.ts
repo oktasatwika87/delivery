@@ -318,7 +318,6 @@ export class SyncCoordinator implements Coordinator {
   // ============ applyPull ============
   // Map entityType -> collection (use any untuk simplicity)
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private collectionFor(entityType: SyncRecordPull['entityType'], db?: any): any {
     const database = db ?? this.db;
     if (!database) return null;

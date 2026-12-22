@@ -679,7 +679,7 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
       // sinkron berkala berikutnya.
       try {
         await drainPendingActions(database);
-      } catch (err) {
+      } catch {
         // Kalau kirim antrean gagal (offline), aksi tetap tersimpan
         // 'pending' dan dikirim di kesempatan berikutnya.
         console.log('[OrderDetail] drain attempt while offline, action queued');
@@ -720,7 +720,7 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
       // berikutnya.
       try {
         await drainPendingActions(database);
-      } catch (err) {
+      } catch {
         // Kalau kirim antrean gagal (offline), aksi tetap tersimpan
         // 'pending' dan dikirim di kesempatan berikutnya.
         console.log('[OrderDetail] drain attempt while offline, action queued');

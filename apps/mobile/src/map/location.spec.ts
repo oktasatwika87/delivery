@@ -40,7 +40,6 @@ const makeLocation = (lat: number, lng: number): Location => ({
   timestamp: 1000,
 });
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const subscribe = async (listener: LocationListener) => locationService.subscribe(listener);
 
 describe('locationService', () => {

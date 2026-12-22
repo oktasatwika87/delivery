@@ -23,7 +23,6 @@ var isConnected = false;
 // Track io() call arguments, array of [url, options] pairs per call
 var ioCallHistory: Array<{ url: string; options: any }> = [];
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 interface MockSocket {
   readonly connected: boolean;
   readonly active: boolean;

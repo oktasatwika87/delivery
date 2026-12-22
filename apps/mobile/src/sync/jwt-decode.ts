@@ -35,7 +35,7 @@ export function decodeToken(token: string): TokenPayload {
   let decoded: DecodedJwt;
   try {
     decoded = jwtDecode<DecodedJwt>(token);
-  } catch (err) {
+  } catch {
     throw new InvalidTokenError('Failed to decode token');
   }
 

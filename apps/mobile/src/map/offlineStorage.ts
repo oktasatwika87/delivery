@@ -82,7 +82,7 @@ export interface PackInfo {
   requiredResourceCount: number;
 }
 
-export interface DownloadProgress extends PackInfo {}
+export type DownloadProgress = PackInfo;
 
 /** Listener: dipanggil tiap progress event dari native. */
 export type ProgressListener = (progress: DownloadProgress) => void;
