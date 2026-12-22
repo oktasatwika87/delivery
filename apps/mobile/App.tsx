@@ -16,7 +16,7 @@
  * dijalankan lagi dari perubahan status aplikasi ada di AppStateControl.
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -209,8 +209,11 @@ function App(): React.JSX.Element {
    * terbaca setelah login, dan galat saat pemeriksaan awal.
    * Tidak menghapus data lokal; itu tanggung jawab pemanggil
    * (lihat clearLocalDataForLogout di handleLogout bawah).
+   *
+   * Fungsi ini harus tetap sama antar render. Kalau dibuat ulang, efek utama
+   * di bawah ikut dipasang ulang dan sinkron yang sedang jalan dihentikan.
    */
-  const endSession = (reason: 'auth-expired' | 'manual'): void => {
+  const endSession = useCallback((reason: 'auth-expired' | 'manual'): void => {
     sessionActiveRef.current = false;
     appStateControl.noteSessionEnded();
     endSyncSession();
@@ -220,7 +223,7 @@ function App(): React.JSX.Element {
     clearToken().catch((err) => {
       console.error('[App] clearToken failed:', err);
     });
-  };
+  }, [appStateControl]);
 
   useEffect(() => {
     let cancelled = false;
@@ -328,7 +331,7 @@ function App(): React.JSX.Element {
       appStateSubscription.remove();
       syncEvents.off('auth-expired', onAuthExpired);
     };
-  }, []);
+  }, [appStateControl, endSession]);
 
   // --- Kick flush dari transisi offline -> online ---
   // Hanya perpindahan 'offline' ke 'online' yang memicu flushNow;
