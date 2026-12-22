@@ -1471,6 +1471,7 @@ describe('baris yang sudah ada diperbarui dari server', () => {
     expect(row._getRaw('created_at')).toBe(1700000000000);
     expect(row._getRaw('updated_at')).toBeGreaterThan(1700000000000);
     expect(row._raw._status).toBe('synced');
+    expect(row._raw._changed).toBe('');
   });
 
   it('orders: driverId, notes, cancelledBy, cancelReason yang tidak dikirim server jadi null', async () => {
@@ -1565,6 +1566,7 @@ describe('baris yang sudah ada diperbarui dari server', () => {
     expect(row._getRaw('deleted_at')).toBeGreaterThan(0);
     expect(row._getRaw('server_version')).toBe(7);
     expect(row._raw._status).toBe('synced');
+    expect(row._raw._changed).toBe('');
   });
 
   it('payments: kolom yang dikirim server menimpa nilai lama', async () => {
@@ -1780,5 +1782,44 @@ describe('baris yang sudah ada diperbarui dari server', () => {
       server_version: 9,
     });
     expect(row._raw._status).toBe('synced');
+    expect(row._raw._changed).toBe('');
+  });
+
+  it('chat diterima server: status SENT, baris tidak ikut terkirim lagi', async () => {
+    await seedSnakeCaseRow(db, 'chat_messages', CHAT_ID, {
+      ...CHAT_LAMA,
+      _status: 'created',
+      status: 'PENDING_SEND',
+      server_version: 0,
+    });
+    pullBatchMock.mockResolvedValue({
+      nextCursor: null,
+      records: [],
+      serverTime: '2026-01-20T10:00:00.000Z',
+    });
+    const pushResponse: SyncPushResponse = {
+      acks: [
+        {
+          id: CHAT_ID,
+          entityType: 'chat_message',
+          status: 'accepted',
+          serverVersion: 1,
+          serverChangedAt: '2026-02-01T00:00:00.000Z',
+        },
+      ],
+    };
+    pushBatchMock.mockReset();
+    pushBatchMock.mockResolvedValue(pushResponse);
+
+    await coordinator.start(db);
+    await coordinator.flushNow();
+    await coordinator.flushNow();
+
+    expect(pushBatchMock).toHaveBeenCalledTimes(1);
+    const row = await db.get<ChatMessageModel>('chat_messages').find(CHAT_ID);
+    expect(row._getRaw('status')).toBe('SENT');
+    expect(row._getRaw('server_version')).toBe(1);
+    expect(row._raw._status).toBe('synced');
+    expect(row._raw._changed).toBe('');
   });
 });

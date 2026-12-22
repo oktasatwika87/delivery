@@ -489,6 +489,7 @@ export class SyncCoordinator implements Coordinator {
               r.serverVersion = record.serverVersion;
               // Mark as synced agar tidak dianggap dirty di collectDirty() berikutnya
               r._raw._status = 'synced';
+              r._raw._changed = '';
             }));
           }
         } else {
@@ -513,6 +514,7 @@ export class SyncCoordinator implements Coordinator {
               this.applyServerDataToLocalRow(r, record);
               // Mark as synced agar tidak dianggap dirty di collectDirty() berikutnya
               r._raw._status = 'synced';
+              r._raw._changed = '';
             }));
           } else {
             // Gunakan prepareCreateFromDirtyRaw + database.batch(), official
@@ -968,6 +970,7 @@ export class SyncCoordinator implements Coordinator {
             });
             // Mark as synced agar tidak dianggap dirty di collectDirty() berikutnya
             r._raw._status = 'synced';
+            r._raw._changed = '';
           }));
 
           // Emit event untuk order entity
@@ -992,8 +995,6 @@ export class SyncCoordinator implements Coordinator {
         if (existing) {
           batch.push(existing.prepareUpdate((r: any) => {
             r.serverVersion = ack.serverVersion;
-            // Mark as synced agar tidak dianggap dirty di collectDirty() berikutnya
-            r._raw._status = 'synced';
             // Flip domain status: chat_message jadi SENT, payment jadi CAPTURED
             // Ini fix C3, tanpa ini, pesan chat sync-path tampil 'mengirim...'
             // selamanya padahal sudah sukses terkirim ke server.
@@ -1004,6 +1005,11 @@ export class SyncCoordinator implements Coordinator {
               const serverStatus = (ack as any).serverData?.status;
               r.status = serverStatus ?? 'CAPTURED';
             }
+            // Setter di atas menandai baris jadi kotor, jadi _status dan
+            // _changed ditulis paling akhir supaya baris ini tidak dikirim
+            // ulang di sinkron berikutnya.
+            r._raw._status = 'synced';
+            r._raw._changed = '';
           }));
         }
       } else if (ack.status === 'rejected') {
