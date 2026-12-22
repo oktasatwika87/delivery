@@ -26,7 +26,6 @@ async function fetchWithAuth(
   options: RequestInit = {}
 ): Promise<Response> {
   const token = await getCurrentToken();
-  console.log('[fetchWithAuth] Token:', token ? `Bearer ${token.substring(0, 20)}...` : 'NULL');
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -409,7 +408,6 @@ export interface SendMessageResponse {
 export async function sendChatMessage(
   payload: SendMessagePayload
 ): Promise<SendMessageResponse> {
-  console.log('[sendChatMessage] Payload:', JSON.stringify(payload));
   const res = await fetchWithAuth(`${API_BASE}/chat/messages`, {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -426,7 +424,6 @@ export async function sendChatMessage(
   }
 
   const response = await res.json();
-  console.log('[sendChatMessage] Success:', JSON.stringify(response));
   return response as Promise<SendMessageResponse>;
 }
 

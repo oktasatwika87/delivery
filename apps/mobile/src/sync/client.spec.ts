@@ -669,3 +669,77 @@ describe('pesan galat masuk dan daftar', () => {
     ).resolves.toEqual(jawaban);
   });
 });
+
+describe('log tidak memuat token dan isi pesan', () => {
+  const originalFetch = globalThis.fetch;
+  const TOKEN = 'token-rahasia-0123456789-abcdef';
+  const pesan = {
+    id: 'pesan-1',
+    roomId: 'ruang-1',
+    body: 'teks yang dikirim',
+    clientCreatedAt: '2026-12-22T00:00:00.000Z',
+  };
+  const jawaban = {
+    ...pesan,
+    senderId: 'user-1',
+    body: 'teks dari server',
+    status: 'SENT',
+    serverCreatedAt: '2026-12-22T00:00:01.000Z',
+    version: 1,
+  };
+  let mockFetch: jest.Mock;
+  let catatan: string[];
+
+  beforeEach(() => {
+    jest.resetModules();
+    jest.doMock('./session', () => ({
+      getCurrentToken: jest.fn().mockResolvedValue(TOKEN),
+    }));
+    mockFetch = jest.fn().mockResolvedValue({
+      status: 201,
+      ok: true,
+      json: () => Promise.resolve(jawaban),
+    });
+    globalThis.fetch = mockFetch;
+    catatan = [];
+    for (const cara of ['log', 'info', 'debug', 'warn', 'error'] as const) {
+      jest.spyOn(console, cara).mockImplementation((...isi: unknown[]) => {
+        catatan.push(JSON.stringify(isi));
+      });
+    }
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    jest.restoreAllMocks();
+    jest.resetModules();
+  });
+
+  /** Kirim satu pesan, lalu kembalikan semua yang tercatat di log. */
+  async function kirimLaluBacaLog(): Promise<string> {
+    const { sendChatMessage } = jest.requireActual<typeof import('./client')>('./client');
+    await expect(sendChatMessage(pesan)).resolves.toEqual(jawaban);
+    return catatan.join('\n');
+  }
+
+  it('token terkirim di header, tetapi awalannya tidak ada di log', async () => {
+    const log = await kirimLaluBacaLog();
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining('/chat/messages'),
+      expect.objectContaining({
+        body: JSON.stringify(pesan),
+        headers: expect.objectContaining({ Authorization: `Bearer ${TOKEN}` }),
+      }),
+    );
+    expect(log).not.toContain(TOKEN.substring(0, 8));
+  });
+
+  it('isi pesan yang dikirim tidak ada di log', async () => {
+    expect(await kirimLaluBacaLog()).not.toContain(pesan.body);
+  });
+
+  it('isi pesan di jawaban server tidak ada di log', async () => {
+    expect(await kirimLaluBacaLog()).not.toContain(jawaban.body);
+  });
+});
