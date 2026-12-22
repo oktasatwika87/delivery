@@ -10,11 +10,13 @@
  */
 
 import { Q } from '@nozbe/watermelondb';
-import type { Database, Model } from '@nozbe/watermelondb';
+import type { Collection, Database, Model } from '@nozbe/watermelondb';
 import reactNativeUUID from 'react-native-uuid';
 import type {
   ChatMessage,
+  DeliveryAddress,
   Order,
+  OrderItem,
   Payment,
   SyncPullResponse,
   SyncRecordPull,
@@ -29,7 +31,9 @@ import { getDeviceId } from './device';
 import { getCurrentUserId } from './session';
 import { syncEvents } from './syncEvents';
 import { networkMonitor } from '../map/networkMonitor';
+import { type ChatMessageModel } from '../db/models/ChatMessageModel';
 import { type OrderModel } from '../db/models/OrderModel';
+import { type PaymentModel } from '../db/models/PaymentModel';
 import { type PendingActionModel } from '../db/models/PendingActionModel';
 
 /**
@@ -52,6 +56,12 @@ function parseIsoMsOrNull(value: unknown): number | null {
   const ms = new Date(value).getTime();
   return Number.isFinite(ms) ? ms : null;
 }
+
+/** Baris lokal yang ikut disinkronkan lewat push dan pull. */
+type BarisSinkron = OrderModel | PaymentModel | ChatMessageModel;
+
+/** Tabel yang ikut dikirim ke server. */
+type TabelSinkron = 'orders' | 'payments' | 'chat_messages';
 
 interface Coordinator {
   start(db: Database): Promise<void>;
@@ -316,15 +326,15 @@ export class SyncCoordinator implements Coordinator {
   }
 
   // ============ applyPull ============
-  // Map entityType -> collection (use any untuk simplicity)
+  // Map entityType -> collection
 
-  private collectionFor(entityType: SyncRecordPull['entityType'], db?: any): any {
+  private collectionFor(entityType: SyncRecordPull['entityType'], db?: Database): Collection<BarisSinkron> | null {
     const database = db ?? this.db;
     if (!database) return null;
     switch (entityType) {
-      case 'order': return database.get('orders');
-      case 'payment': return database.get('payments');
-      case 'chat_message': return database.get('chat_messages');
+      case 'order': return database.get<BarisSinkron>('orders');
+      case 'payment': return database.get<BarisSinkron>('payments');
+      case 'chat_message': return database.get<BarisSinkron>('chat_messages');
       default: return null;
     }
   }
@@ -365,7 +375,7 @@ export class SyncCoordinator implements Coordinator {
         writeApplied = false;
         return;
       }
-      const batch: any[] = [];
+      const batch: Model[] = [];
       const ordersCollection = database.get<OrderModel>('orders');
 
       // Versi laporan per id order.
@@ -484,8 +494,8 @@ export class SyncCoordinator implements Coordinator {
           // Soft delete lokal, cari row, kalau ada, mark deleted_at
           const existing = await collection.find(record.id).catch(() => null);
           if (existing) {
-            batch.push(existing.prepareUpdate((r: any) => {
-              r.deletedAt = Date.now();
+            batch.push(existing.prepareUpdate((r) => {
+              r.deletedAt = new Date();
               r.serverVersion = record.serverVersion;
               // Mark as synced agar tidak dianggap dirty di collectDirty() berikutnya
               r._raw._status = 'synced';
@@ -510,7 +520,7 @@ export class SyncCoordinator implements Coordinator {
                 continue;
               }
             }
-            batch.push(existing.prepareUpdate((r: any) => {
+            batch.push(existing.prepareUpdate((r) => {
               this.applyServerDataToLocalRow(r, record);
               // Mark as synced agar tidak dianggap dirty di collectDirty() berikutnya
               r._raw._status = 'synced';
@@ -587,48 +597,54 @@ export class SyncCoordinator implements Coordinator {
    *   server_created_at -> serverCreatedAt
    *   server_version -> version
    */
-  private applyServerDataToLocalRow(row: any, record: SyncRecordPull): void {
+  private applyServerDataToLocalRow(row: BarisSinkron, record: SyncRecordPull): void {
     const d = record.data;
     row.serverVersion = record.serverVersion;
 
     if (record.entityType === 'order') {
-      row.customerId = (d as any).customerId;
-      row.driverId = (d as any).driverId ?? null;
-      row.status = (d as any).status;
+      const order = row as OrderModel;
+      const orderData = d as Order;
+      order.customerId = orderData.customerId;
+      order.driverId = orderData.driverId ?? null;
+      order.status = orderData.status;
       // @json decorator auto-stringify on write, assign raw object
-      row.itemsJson = (d as any).items;
-      row.addressJson = (d as any).deliveryAddress;
-      row.totalCents = (d as any).totalCents;
-      row.currency = (d as any).currency;
-      row.notes = (d as any).notes ?? null;
-      row.cancelledBy = (d as any).cancelledBy ?? null;
-      row.cancelReason = (d as any).cancelReason ?? null;
+      order.itemsJson = orderData.items;
+      order.addressJson = orderData.deliveryAddress;
+      order.totalCents = orderData.totalCents;
+      order.currency = orderData.currency;
+      order.notes = orderData.notes ?? null;
+      order.cancelledBy = orderData.cancelledBy ?? null;
+      order.cancelReason = orderData.cancelReason ?? null;
       // Waktu ubah ikut dari server, bukan waktu simpan lokal. Kolom ini
       // dipakai ringkasan hari ini sebagai waktu order selesai, jadi kalau
       // diisi waktu HP, order bulan lama ikut terhitung hari ini.
-      const updatedAtMs = parseIsoMsOrNull(d.updatedAt);
+      const updatedAtMs = parseIsoMsOrNull(orderData.updatedAt);
       if (updatedAtMs !== null) {
-        row._setRaw('updated_at', updatedAtMs);
+        order._setRaw('updated_at', updatedAtMs);
       }
     } else if (record.entityType === 'payment') {
-      row.orderId = (d as any).orderId;
-      row.idempotencyKey = (d as any).idempotencyKey;
-      row.method = (d as any).method;
-      row.status = (d as any).status;
-      row.amountCents = (d as any).amountCents;
-      row.currency = (d as any).currency;
-      row.kind = (d as any).kind;
-      row.externalRef = (d as any).externalRef ?? null;
+      const payment = row as PaymentModel;
+      const paymentData = d as Payment;
+      payment.orderId = paymentData.orderId;
+      payment.idempotencyKey = paymentData.idempotencyKey;
+      payment.method = paymentData.method;
+      payment.status = paymentData.status;
+      payment.amountCents = paymentData.amountCents;
+      payment.currency = paymentData.currency;
+      payment.kind = paymentData.kind;
+      payment.externalRef = paymentData.externalRef ?? null;
     } else if (record.entityType === 'chat_message') {
-      row.roomId = (d as any).roomId;
-      row.senderId = (d as any).senderId;
-      row.body = (d as any).body;
+      const chat = row as ChatMessageModel;
+      const chatData = d as ChatMessage;
+      chat.roomId = chatData.roomId;
+      chat.senderId = chatData.senderId;
+      chat.body = chatData.body;
       // @json decorator auto-stringify on write, assign raw object
-      row.attachmentJson = (d as any).attachment ?? null;
-      row.status = (d as any).status;
-      row.clientCreatedAt = new Date((d as any).clientCreatedAt).getTime();
-      row.serverCreatedAt = (d as any).serverCreatedAt
-        ? new Date((d as any).serverCreatedAt).getTime()
+      chat.attachmentJson = chatData.attachment ?? null;
+      chat.status = chatData.status;
+      chat.clientCreatedAt = new Date(chatData.clientCreatedAt).getTime();
+      chat.serverCreatedAt = chatData.serverCreatedAt
+        ? new Date(chatData.serverCreatedAt).getTime()
         : null;
     }
   }
@@ -749,7 +765,7 @@ export class SyncCoordinator implements Coordinator {
     const collections = ['orders', 'payments', 'chat_messages'] as const;
 
     for (const colName of collections) {
-      const collection = db.get(colName);
+      const collection = db.get<BarisSinkron>(colName);
 
       // WatermelonDB internal _status (pada row._raw._status, BUKAN row._status):
       // 'created' = baru dibuat lokal, blm pernah sync
@@ -769,8 +785,7 @@ export class SyncCoordinator implements Coordinator {
         // tandai mereka FAILED_SYNC dan increment failedSyncAttempts.
         // Mereka tidak akan pernah disinkronkan ulang, menghindari
         // silent retry storm.
-        const raw = (row as any)._raw;
-        const attempts = (row as any).failedSyncAttempts ?? 0;
+        const attempts = row.failedSyncAttempts ?? 0;
         if (attempts >= MAX_SYNC_ATTEMPTS) {
           console.warn(
             `[collectDirty] Skipping ${colName}: id=${row.id}, hit retry cap (${attempts}/${MAX_SYNC_ATTEMPTS})`,
@@ -780,7 +795,7 @@ export class SyncCoordinator implements Coordinator {
 
         // DEBUG: Log all dirty records
         const syncRecord = this.localRowToSyncRecord(row, colName);
-        console.log(`[collectDirty] ${colName}: id=${syncRecord.id}, _status=${raw._status}, op=${syncRecord.op}, baseVersion=${syncRecord.baseVersion}, attempts=${attempts}`);
+        console.log(`[collectDirty] ${colName}: id=${syncRecord.id}, _status=${row._raw._status}, op=${syncRecord.op}, baseVersion=${syncRecord.baseVersion}, attempts=${attempts}`);
         records.push(syncRecord);
       }
     }
@@ -805,10 +820,9 @@ export class SyncCoordinator implements Coordinator {
    * `row._status` selalu undefined dan akan selalu jatuh ke `op='update'`,
    * yang menyebabkan server reject "Entity not found" terus-menerus.
    */
-  private localRowToSyncRecord(row: any, colName: string): SyncRecordPush {
-    const raw = row._raw as { _status?: string };
-    const status = raw._status as string;
-    const baseVersion = status === 'created' ? null : (row.serverVersion as number);
+  private localRowToSyncRecord(row: BarisSinkron, colName: TabelSinkron): SyncRecordPush {
+    const status = row._raw._status;
+    const baseVersion = status === 'created' ? null : row.serverVersion;
 
     // Determine op
     let op: 'create' | 'update' | 'delete';
@@ -817,28 +831,30 @@ export class SyncCoordinator implements Coordinator {
     else op = 'update';
 
     // Map columns based on entity type
-    let data: any;
+    let data: Order | Payment | ChatMessage;
 
     if (colName === 'orders') {
+      const order = row as OrderModel;
       data = {
-        id: row.id,
-        customerId: row.customerId,
-        driverId: row.driverId ?? undefined,
-        status: row.status,
+        id: order.id,
+        customerId: order.customerId,
+        driverId: order.driverId ?? undefined,
+        status: order.status,
         // @json decorator auto-parse on read, use directly
-        items: row.itemsJson ?? [],
-        deliveryAddress: row.addressJson ?? {},
-        totalCents: row.totalCents,
-        currency: row.currency,
-        notes: row.notes ?? undefined,
-        cancelledBy: row.cancelledBy ?? undefined,
-        cancelReason: row.cancelReason ?? undefined,
-        version: row.serverVersion,
-        createdAt: new Date(row.createdAt).toISOString(),
-        updatedAt: new Date(row.updatedAt).toISOString(),
+        items: (order.itemsJson ?? []) as OrderItem[],
+        deliveryAddress: (order.addressJson ?? {}) as DeliveryAddress,
+        totalCents: order.totalCents,
+        currency: order.currency,
+        notes: order.notes ?? undefined,
+        cancelledBy: order.cancelledBy ?? undefined,
+        cancelReason: order.cancelReason ?? undefined,
+        version: order.serverVersion,
+        createdAt: new Date(order.createdAt).toISOString(),
+        updatedAt: new Date(order.updatedAt).toISOString(),
       };
     } else if (colName === 'payments') {
-      let idempotencyKey = row.idempotencyKey;
+      const payment = row as PaymentModel;
+      let idempotencyKey = payment.idempotencyKey;
       if (!idempotencyKey) {
         // Defensive: a payment row without idempotencyKey is a data integrity
         // issue (every COD row should have one from creation). Generate a
@@ -851,42 +867,43 @@ export class SyncCoordinator implements Coordinator {
         // re-trigger this fallback, which is acceptable for the recovery path.
         const fallbackKey = `cod:${reactNativeUUID.v4()}`;
         console.warn(
-          `[localRowToSyncRecord] payment row ${row.id} missing idempotencyKey, ` +
+          `[localRowToSyncRecord] payment row ${payment.id} missing idempotencyKey, ` +
           `generating fallback "${fallbackKey}". This indicates a data integrity ` +
           `issue (should have been set at create time).`
         );
         idempotencyKey = fallbackKey;
       }
       data = {
-        id: row.id,
-        orderId: row.orderId,
+        id: payment.id,
+        orderId: payment.orderId,
         idempotencyKey,
-        method: row.method,
-        status: row.status,
-        amountCents: row.amountCents,
-        currency: row.currency,
-        kind: row.kind,
-        externalRef: row.externalRef ?? undefined,
-        version: row.serverVersion,
-        createdAt: new Date(row.createdAt).toISOString(),
-        updatedAt: new Date(row.updatedAt).toISOString(),
+        method: payment.method,
+        status: payment.status,
+        amountCents: payment.amountCents,
+        currency: payment.currency,
+        kind: payment.kind,
+        externalRef: payment.externalRef ?? undefined,
+        version: payment.serverVersion,
+        createdAt: new Date(payment.createdAt).toISOString(),
+        updatedAt: new Date(payment.updatedAt).toISOString(),
       };
-    } else if (colName === 'chat_messages') {
+    } else {
+      const chat = row as ChatMessageModel;
       data = {
-        id: row.id,
-        roomId: row.roomId,
-        senderId: row.senderId,
-        body: row.body,
+        id: chat.id,
+        roomId: chat.roomId,
+        senderId: chat.senderId,
+        body: chat.body,
         // @json decorator auto-parse on read, use directly
-        attachment: row.attachmentJson ?? undefined,
-        status: row.status,
-        clientCreatedAt: new Date(row.clientCreatedAt).toISOString(),
-        serverCreatedAt: row.serverCreatedAt
-          ? new Date(row.serverCreatedAt).toISOString()
+        attachment: (chat.attachmentJson ?? undefined) as ChatMessage['attachment'],
+        status: chat.status,
+        clientCreatedAt: new Date(chat.clientCreatedAt).toISOString(),
+        serverCreatedAt: chat.serverCreatedAt
+          ? new Date(chat.serverCreatedAt).toISOString()
           : undefined,
-        version: row.serverVersion,
-        createdAt: new Date(row.createdAt).toISOString(),
-        updatedAt: new Date(row.updatedAt).toISOString(),
+        version: chat.serverVersion,
+        createdAt: new Date(chat.createdAt).toISOString(),
+        updatedAt: new Date(chat.updatedAt).toISOString(),
       };
     }
 
@@ -909,9 +926,9 @@ export class SyncCoordinator implements Coordinator {
    * ack was lost, second push gets existing-server-id as ack.id" case.
    */
   private async findLocalPaymentByAck(
-    collection: any,
+    collection: Collection<BarisSinkron>,
     ack: SyncPushResponse['acks'][number],
-  ): Promise<any | null> {
+  ): Promise<BarisSinkron | null> {
     // First try by ack.id (fast path)
     const byId = await collection.find(ack.id).catch(() => null);
     if (byId) return byId;
@@ -926,7 +943,7 @@ export class SyncCoordinator implements Coordinator {
         Q.where('_status', Q.notEq('synced')),
       )
       .fetch();
-    const matched = dirtyRows.find((r: any) => r.idempotencyKey === idempotencyKey);
+    const matched = dirtyRows.find((r) => (r as PaymentModel).idempotencyKey === idempotencyKey);
     if (matched) {
       console.log(
         `[resolveAcks] payment ack-id mismatch: server id=${ack.id}, ` +
@@ -968,7 +985,7 @@ export class SyncCoordinator implements Coordinator {
     acks: SyncPushResponse['acks'],
     db: Database,
   ): Promise<Model[]> {
-    const batch: any[] = [];
+    const batch: Model[] = [];
 
     for (const ack of acks) {
       if (ack.status === 'conflict' && ack.serverData) {
@@ -978,7 +995,7 @@ export class SyncCoordinator implements Coordinator {
 
         const existing = await this.findLocalPaymentByAck(collection, ack);
         if (existing) {
-          batch.push(existing.prepareUpdate((r: any) => {
+          batch.push(existing.prepareUpdate((r) => {
             r.serverVersion = ack.serverVersion;
             this.applyServerDataToLocalRow(r, {
               entityType: ack.entityType,
@@ -1001,7 +1018,7 @@ export class SyncCoordinator implements Coordinator {
             syncEvents.emit('orderConflict', {
               orderId: ack.id,
               reason: 'order-status-conflict',
-              serverStatus: (ack.serverData as any).status ?? 'unknown',
+              serverStatus: ack.serverData.status ?? 'unknown',
               serverChangedAt: ack.serverChangedAt ?? new Date().toISOString(),
             });
           }
@@ -1013,7 +1030,7 @@ export class SyncCoordinator implements Coordinator {
 
         const existing = await this.findLocalPaymentByAck(collection, ack);
         if (existing) {
-          batch.push(existing.prepareUpdate((r: any) => {
+          batch.push(existing.prepareUpdate((r) => {
             r.serverVersion = ack.serverVersion;
             // Flip domain status: chat_message jadi SENT, payment jadi CAPTURED
             // Ini fix C3, tanpa ini, pesan chat sync-path tampil 'mengirim...'
@@ -1022,7 +1039,7 @@ export class SyncCoordinator implements Coordinator {
               r.status = 'SENT';
             } else if (ack.entityType === 'payment') {
               // Use serverData status if available, fallback to CAPTURED
-              const serverStatus = (ack as any).serverData?.status;
+              const serverStatus = (ack.serverData as Payment | undefined)?.status;
               r.status = serverStatus ?? 'CAPTURED';
             }
             // Setter di atas menandai baris jadi kotor, jadi _status dan
@@ -1040,10 +1057,10 @@ export class SyncCoordinator implements Coordinator {
 
         const existing = await collection.find(ack.id).catch(() => null);
         if (existing) {
-          const currentAttempts = (existing as any).failedSyncAttempts ?? 0;
+          const currentAttempts = existing.failedSyncAttempts ?? 0;
           const nextAttempts = currentAttempts + 1;
 
-          batch.push(existing.prepareUpdate((r: any) => {
+          batch.push(existing.prepareUpdate((r) => {
             r.failedSyncAttempts = nextAttempts;
             // Order yang ditolak sampai batas diberi last_conflict_reason
             // 'sync-rejected' supaya driver melihat bannernya. _status dan
@@ -1056,7 +1073,7 @@ export class SyncCoordinator implements Coordinator {
             // For chat messages and payments, flip domain status to FAILED so UI can surface it
             // Orders do NOT have a FAILED domain status, no status flip for orders
             if ((ack.entityType === 'chat_message' || ack.entityType === 'payment') && nextAttempts >= MAX_SYNC_ATTEMPTS) {
-              (r as any).status = 'FAILED';
+              r.status = 'FAILED';
               console.error(
                 `[resolveAcks] Record permanently rejected after ${MAX_SYNC_ATTEMPTS} attempts, ${ack.entityType} id=${ack.id} marked FAILED. ` +
                 `User should be notified. Server reason: ${ack.reason ?? 'unknown'}`,

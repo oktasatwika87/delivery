@@ -12,9 +12,9 @@ export class ChatMessageModel extends Model {
   @json('attachment_json', sanitizeAttachment) attachmentJson!: unknown;
   @text('status') status!: ChatMessageStatus;
   @field('client_created_at') clientCreatedAt!: number;
-  @field('server_created_at') serverCreatedAt?: number;
+  @field('server_created_at') serverCreatedAt?: number | null;
   @field('server_version') serverVersion!: number;
-  @date('deleted_at') deletedAt?: Date;
+  @date('deleted_at') deletedAt?: Date | null;
   @field('failed_sync_attempts') failedSyncAttempts!: number;
 
   @readonly @date('created_at') createdAt!: Date;

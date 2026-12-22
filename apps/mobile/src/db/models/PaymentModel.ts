@@ -13,9 +13,9 @@ export class PaymentModel extends Model {
   @field('amount_cents') amountCents!: number;
   @text('currency') currency!: string;
   @text('kind') kind!: 'PAYMENT' | 'TIP' | 'REFUND';
-  @text('external_ref') externalRef?: string;
+  @text('external_ref') externalRef?: string | null;
   @field('server_version') serverVersion!: number;
-  @date('deleted_at') deletedAt?: Date;
+  @date('deleted_at') deletedAt?: Date | null;
   @field('failed_sync_attempts') failedSyncAttempts!: number;
 
   @readonly @date('created_at') createdAt!: Date;
