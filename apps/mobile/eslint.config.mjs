@@ -13,9 +13,15 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/**/*.{ts,tsx}', 'App.tsx', 'index.js'],
+    files: ['src/**/*.{ts,tsx}', 'App.tsx'],
     rules: {
-      // React Native punya pola async yang sering perlu any
+      '@typescript-eslint/no-explicit-any': 'error',
+    },
+  },
+  {
+    // Berkas tes dan tiruannya tetap boleh memakai any.
+    files: ['**/*.spec.{ts,tsx}', '**/__mocks__/**'],
+    rules: {
       '@typescript-eslint/no-explicit-any': 'off',
     },
   },
