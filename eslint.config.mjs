@@ -9,8 +9,8 @@ export default tseslint.config(
       '**/build/**',
       '**/coverage/**',
       '**/*.jsbundle',
-      'apps/mobile/android/**',
-      'apps/mobile/ios/**',
+      '**/android/**',
+      '**/ios/**',
     ],
   },
   {
@@ -19,6 +19,12 @@ export default tseslint.config(
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
+      // Aturan impor tipe perlu tahu dekorator dipakai. Tanpa ini, kelas yang disuntikkan NestJS
+      // dianggap tipe saja, dan --fix membuat injeksinya gagal saat backend dijalankan.
+      parserOptions: {
+        experimentalDecorators: true,
+        emitDecoratorMetadata: true,
+      },
       globals: {
         // Browser
         window: 'readonly',
