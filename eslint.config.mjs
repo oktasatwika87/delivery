@@ -45,10 +45,15 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/consistent-type-imports': [
         'error',
-        { prefer: 'type-imports', fixStyle: 'inline-type-imports' },
+        {
+          prefer: 'type-imports',
+          fixStyle: 'inline-type-imports',
+          disallowTypeAnnotations: false,
+        },
       ],
       'no-console': ['warn', { allow: ['warn', 'error', 'info'] }],
-      eqeqeq: ['error', 'always'],
+      // == null sengaja boleh: menangkap null dan undefined sekaligus.
+      eqeqeq: ['error', 'always', { null: 'ignore' }],
       'prefer-const': 'error',
     },
   },
@@ -58,6 +63,22 @@ export default tseslint.config(
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',
       'no-console': 'off',
+    },
+  },
+  {
+    // jest.mock dijalankan sebelum import, jadi isinya memakai require dan tiruannya memakai var.
+    // Berkas konfigurasi masih CommonJS.
+    files: [
+      '**/*.{test,spec}.{ts,tsx}',
+      '**/__mocks__/**/*.{ts,tsx}',
+      '**/jest.setup.js',
+      '**/*.config.js',
+    ],
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+      '@typescript-eslint/no-unsafe-function-type': 'off',
+      'no-var': 'off',
+      'prefer-spread': 'off',
     },
   },
 );
