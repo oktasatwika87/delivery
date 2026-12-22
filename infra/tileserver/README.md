@@ -51,7 +51,7 @@ URL tile di TileJSON dibangun tileserver-gl dari `Host` header request, jadi app
 
 ## Batasan
 
-- **Tanpa label jalan (glyphs)**: style `bali` tidak punya `glyphs`, jadi nama jalan tidak ditampilkan. Peta tetap menampilkan garis transportation untuk navigasi. Label nama jalan adalah peningkatan di masa depan.
+- **Gaya `bali` tanpa tulisan**: gaya ini hanya dipakai paket offline untuk tahu ubin mana yang diunduh. Nama jalan dan tempat digambar app dari ubin yang sama, hurufnya ikut di app (`apps/mobile/assets/huruf-peta`, dibuat dari Plus Jakarta Sans dengan `fontnik`).
 - **Tanpa sprite ikon**: style tidak punya `sprite`, jadi tidak ada ikon POI.
 - **Hanya Bali**: `bali.mbtiles` dipotong ke bbox `114.40,-8.90,115.75,-8.00`. Tidak termasuk Lombok atau Jawa.
 

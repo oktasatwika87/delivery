@@ -57,8 +57,9 @@ tiap nyambung daftar Tersedia diambil ulang. Pesan chat yang ditulis tanpa sinya
 biasa, pengirim dan waktunya ditentuin server.
 
 Peta pakai tile server sendiri (tileserver-gl, data OSM Bali dibikin pakai planetiler). Area
-Denpasar, Kuta, dan Ubud bisa diunduh buat dipakai tanpa sinyal. Rute dari GraphHopper, dihitung
-begitu order diterima lalu disimpan, jadi tetap ada tanpa sinyal walau peta belum sempat dibuka.
+Denpasar, Kuta, dan Ubud bisa diunduh buat dipakai tanpa sinyal. Huruf buat nama jalannya ikut
+di app, jadi tetap kebaca tanpa sinyal. Rute dari GraphHopper, dihitung begitu order diterima lalu
+disimpan, jadi tetap ada tanpa sinyal walau peta belum sempat dibuka.
 
 `packages/shared` isinya tipe dan kontrak event yang dipakai backend dan mobile.
 
@@ -145,8 +146,9 @@ dijalankan ke database yang datanya penting.
 - Wi-Fi putus baru ketahuan socket sekitar 45 detik. Chat yang dikirim di jeda itu nunggu sinkron
   berikutnya, tetap terkirim sekali.
 - Belum ada notifikasi chat di luar layar chat.
-- Peta tanpa nama jalan. Kadang ubin baru gagal dimuat setelah offline lalu online sampai app
-  ditutup, ubin yang udah tersimpan tetap tampil.
+- Banyak jalan kecil di luar kota nggak ada namanya di peta, soalnya di data OSM juga kosong.
+- Kadang ubin baru gagal dimuat setelah offline lalu online sampai app ditutup, ubin yang udah
+  tersimpan tetap tampil.
 - Order yang COD-nya udah tercatat lalu drivernya hilang tetap punya driver itu, nggak dibalikin
   ke Tersedia. Belum ada alat buat support nyelesaiin order kayak gitu.
 - Kalau ada COD yang terus ditolak server, HP itu nggak bisa dipakai akun lain sampai urusannya
