@@ -619,7 +619,7 @@ async function batchWritesThenDeletes(
 async function processReject(action: PendingActionModel, db: Database): Promise<ProcessResult> {
   try {
     const response = await rejectOrder(action.targetOrderId, action.expectedVersion);
-    console.log(`[outbox] Reject succeeded for order ${action.targetOrderId}:`, response);
+    console.log(`[outbox] Reject succeeded for order ${action.targetOrderId}:`, response.status);
 
     // Lookup order lokal lebih dulu (read-only, di luar transaction) supaya
     // bisa di-batch dengan delete pending_action di bawah. Kalau order tidak
@@ -818,7 +818,7 @@ async function processCancel(action: PendingActionModel, db: Database): Promise<
   try {
     const payload = action.payloadJson as CancelPayload | null;
     const response = await cancelOrder(action.targetOrderId, action.expectedVersion, payload?.reason);
-    console.log(`[outbox] Cancel succeeded for order ${action.targetOrderId}:`, response);
+    console.log(`[outbox] Cancel succeeded for order ${action.targetOrderId}:`, response.status);
 
     let orderRow: OrderModel | null = null;
     try {

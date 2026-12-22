@@ -1025,6 +1025,59 @@ describe('outbox', () => {
 
       expect(teks).not.toContain('menunggu kiriman sebelumnya');
     });
+
+    // Jawaban server memuat data pelanggan, jadi yang dicatat cukup id order dan status.
+    test.each(['reject', 'cancel'] as const)(
+      '%s sukses: log memuat id order dan status, tanpa data pelanggan',
+      async (jenis) => {
+        const action = makeRecord({ actionType: jenis, targetOrderId: 'order-log-data' });
+        mockState.records.set('aksi-log-data', action);
+        attachMethods(action);
+
+        const jawaban = {
+          ...makeOrderResponse({
+            id: 'order-log-data',
+            status: 'ASSIGNED',
+            items: [
+              { id: 'i-1', productId: 'p-1', name: 'Barang Uji', quantity: 1, unitPriceCents: 1 },
+            ],
+            deliveryAddress: {
+              recipientName: 'Penerima Uji',
+              phone: '081200001111',
+              street: 'Jalan Uji 7',
+              city: 'Denpasar',
+              postalCode: '80111',
+            },
+            notes: 'Catatan Uji',
+          }),
+        };
+        mockRejectOrder.mockResolvedValue(jawaban);
+        mockCancelOrder.mockResolvedValue(jawaban);
+
+        const catatan: string[] = [];
+        const daftarSpy = (['log', 'info', 'debug', 'warn', 'error'] as const).map((cara) =>
+          jest.spyOn(console, cara).mockImplementation((...isi: unknown[]) => {
+            catatan.push(JSON.stringify(isi));
+          }),
+        );
+        await drainPendingActions();
+        daftarSpy.forEach((spy) => spy.mockRestore());
+        const teks = catatan.join('\n');
+
+        expect(mockState.records.has('aksi-log-data')).toBe(false);
+        expect(teks).toMatch(/succeeded for order order-log-data:.*ASSIGNED/);
+        const dataPelanggan = [
+          'Penerima Uji',
+          '081200001111',
+          'Jalan Uji 7',
+          'Denpasar',
+          '80111',
+          'Barang Uji',
+          'Catatan Uji',
+        ];
+        expect(dataPelanggan.filter((data) => teks.includes(data))).toEqual([]);
+      },
+    );
   });
 
   // Temuan 1 (Skenario A): handleVersionConflict di outbox.ts menulis
