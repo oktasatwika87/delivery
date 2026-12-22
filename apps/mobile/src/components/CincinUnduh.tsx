@@ -209,7 +209,20 @@ export function CincinUnduh({ jenis, persen }: CincinUnduhProps): React.JSX.Elem
         easing: standardEasing,
       });
     }
-  }, [jenis, persen]);
+  }, [
+    jenis,
+    persen,
+    kurangiGerak,
+    tampilDiam,
+    tampilProgres,
+    tampilSelesai,
+    nilaiPersen,
+    opasitasAngka,
+    opasitasDiam,
+    opasitasProgres,
+    opasitasSelesai,
+    skalaSelesai,
+  ]);
 
   const gayaDiam = useAnimatedStyle(() => ({ opacity: opasitasDiam.value }));
   const gayaProgres = useAnimatedStyle(() => ({ opacity: opasitasProgres.value }));

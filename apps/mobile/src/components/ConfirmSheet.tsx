@@ -726,7 +726,7 @@ export function ConfirmSheet({
     if (sedangKeluar.current) return;
     sudahPilih.current = true;
     keluarTidak();
-  }, [visible, keluarTidak, opasitasLembar, bukaLembar]);
+  }, [visible, terpasang, keluarTidak, opasitasLembar, bukaLembar]);
 
   // Ukuran lembar diketahui dari pengukuran pertamanya, lalu geraknya mulai.
   const ukurLembar = useCallback(

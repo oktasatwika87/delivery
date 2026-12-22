@@ -85,17 +85,18 @@ const TextInput = React.forwardRef(function TextInput(
   props: Record<string, unknown>,
   ref: Ref<unknown>,
 ) {
+  const { onFocus, onBlur } = props;
   React.useImperativeHandle(
     ref,
     () => ({
       focus: () => {
-        if (typeof props.onFocus === 'function') props.onFocus();
+        if (typeof onFocus === 'function') onFocus();
       },
       blur: () => {
-        if (typeof props.onBlur === 'function') props.onBlur();
+        if (typeof onBlur === 'function') onBlur();
       },
     }),
-    [props.onFocus, props.onBlur],
+    [onFocus, onBlur],
   );
   return React.createElement('TextInput', props, props.children);
 });
