@@ -15,8 +15,7 @@ import type { Payment } from './payment.js';
 import type { ChatMessage } from './chat.js';
 
 /** Tipe entity yang dikenal sync layer. */
-export const SYNCABLE_ENTITY_TYPES = ['order', 'payment', 'chat_message'] as const;
-export type SyncableEntityType = (typeof SYNCABLE_ENTITY_TYPES)[number];
+export type SyncableEntityType = 'order' | 'payment' | 'chat_message';
 
 /** Satu record perubahan di client. */
 export interface SyncRecordPush {

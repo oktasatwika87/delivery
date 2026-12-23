@@ -166,10 +166,6 @@ export class OrdersService {
    * Setelah sukses: emit order:status_updated ke customer room (satu kali).
    * Tidak ada emitOrderUnavailable, dua transisi ini tidak pernah berasal
    * dari pool, jadi order tidak pernah "leaving pool".
-   *
-   * Daftar transisi disimpan lokal di sini (bukan pakai
-   * ORDER_ALLOWED_TRANSITIONS shared) karena tabel shared masih memetakan
-   * transisi lama yang dipakai endpoint lain (accept, cancel, dll).
    */
   private static readonly PATCH_STATUS_ALLOWED_TARGETS: readonly OrderStatus[] = [
     OrderStatus.OUT_FOR_DELIVERY,
@@ -179,7 +175,7 @@ export class OrdersService {
   /**
    * Untuk setiap target yang diizinkan, sumber yang diharapkan. Disimpan
    * sebagai Readonly<Partial<...>> karena OrderStatus union termasuk status
-   * yang tidak pernah jadi target PATCH (PENDING, PENDING, CONFIRMED, dll),
+   * yang tidak pernah jadi target PATCH (PENDING, CONFIRMED, dll),
    * Partial<T> memungkinkan Record tanpa harus isi semua key secara literal.
    */
   private static readonly PATCH_STATUS_EXPECTED_SOURCE: Readonly<

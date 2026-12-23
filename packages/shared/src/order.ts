@@ -99,14 +99,3 @@ export interface CreateOrderInput {
   deliveryAddress: DeliveryAddress;
   notes?: string;
 }
-
-/** Valid state transitions, dipakai oleh backend validator. */
-export const ORDER_ALLOWED_TRANSITIONS: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
-  PENDING: [OrderStatus.CONFIRMED, OrderStatus.CANCELLED],
-  CONFIRMED: [OrderStatus.ASSIGNED, OrderStatus.CANCELLED],
-  ASSIGNED: [OrderStatus.PREPARING, OrderStatus.CANCELLED],
-  PREPARING: [OrderStatus.OUT_FOR_DELIVERY, OrderStatus.CANCELLED],
-  OUT_FOR_DELIVERY: [OrderStatus.DELIVERED, OrderStatus.CANCELLED],
-  DELIVERED: [],
-  CANCELLED: [],
-};

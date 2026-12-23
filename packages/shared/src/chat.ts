@@ -46,13 +46,3 @@ export type ChatAttachment =
   | { kind: 'image'; url: string; width?: number; height?: number }
   | { kind: 'location'; lng: number; lat: number; label?: string }
   | { kind: 'file'; url: string; mimeType: string; sizeBytes: number };
-
-export interface SendChatMessageInput {
-  /** Optional client-generated UUID. Server uses this if provided (consistent ID across devices). */
-  id?: string;
-  roomId: string;
-  body: string;
-  attachment?: ChatAttachment;
-  /** Timestamp buatan client. Server memakainya kalau nilainya valid dan tidak di masa depan. */
-  clientCreatedAt?: string;
-}
