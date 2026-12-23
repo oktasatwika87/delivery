@@ -174,13 +174,10 @@ export class OrdersGateway implements OnGatewayInit, OnGatewayConnection {
   }
 
   /**
-   * Broadcast ke semua driver bahwa order X sudah tidak tersedia.
-   * Reason untuk analytics + future UX.
+   * Kabari semua driver bahwa order ini sudah diambil, jadi hilang dari
+   * daftar Tersedia.
    */
-  emitOrderUnavailable(
-    orderId: string,
-    reason: 'accepted' | 'rejected' | 'reassigned',
-  ): void {
+  emitOrderUnavailable(orderId: string, reason: OrderUnavailablePayload['reason']): void {
     const payload: OrderUnavailablePayload = { orderId, reason };
     this.server.to(OrdersGateway.DRIVERS_AVAILABLE_ROOM).emit('order:unavailable', payload);
   }

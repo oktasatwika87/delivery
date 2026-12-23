@@ -29,10 +29,10 @@ export interface OrderAvailablePayload {
   createdAt: string;
 }
 
-/** order:unavailable, driver-targeted. */
+/** order:unavailable, driver-targeted. Hanya dikirim saat order diterima driver. */
 export interface OrderUnavailablePayload {
   orderId: string;
-  reason: 'accepted' | 'rejected' | 'reassigned';
+  reason: 'accepted';
 }
 
 /**

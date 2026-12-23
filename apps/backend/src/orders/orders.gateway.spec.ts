@@ -12,7 +12,7 @@
  * 4. handleConnection - tanpa userId: socket diputus
  * 5. handleConnection - role tidak dikenal: socket diputus
  * 6. emitOrderAvailable - broadcasts to room with minimal payload
- * 7. emitOrderUnavailable - broadcasts with correct reason enum
+ * 7. emitOrderUnavailable - broadcasts with reason
  * 8. emitOrderCodCollected - broadcasts to customer, no status/version field
  */
 
@@ -196,24 +196,6 @@ describe('OrdersGateway', () => {
       expect(mockServer.emit).toHaveBeenCalledWith('order:unavailable', {
         orderId: 'order-123',
         reason: 'accepted',
-      });
-    });
-
-    test('broadcasts with reason = rejected', () => {
-      gateway.emitOrderUnavailable('order-456', 'rejected');
-
-      expect(mockServer.emit).toHaveBeenCalledWith('order:unavailable', {
-        orderId: 'order-456',
-        reason: 'rejected',
-      });
-    });
-
-    test('broadcasts with reason = reassigned', () => {
-      gateway.emitOrderUnavailable('order-789', 'reassigned');
-
-      expect(mockServer.emit).toHaveBeenCalledWith('order:unavailable', {
-        orderId: 'order-789',
-        reason: 'reassigned',
       });
     });
   });
