@@ -18,6 +18,7 @@ import {
   allActionsQuery,
   cashPaymentsQuery,
   driverOrdersQuery,
+  poolOrdersQuery,
 } from './driverQueries';
 
 function buatDatabase(): Database {
@@ -38,6 +39,7 @@ function buatDatabase(): Database {
 interface IsianOrder {
   id: string;
   driverId?: string | null;
+  status?: string;
   deletedAt?: number | null;
 }
 
@@ -60,7 +62,7 @@ async function seedOrder(db: Database, isi: IsianOrder): Promise<void> {
       _changed: '',
       customer_id: 'cust-1',
       driver_id: isi.driverId ?? null,
-      status: 'PREPARING',
+      status: isi.status ?? 'PREPARING',
       items_json: '[]',
       address_json: '{}',
       total_cents: 25000,
@@ -140,6 +142,21 @@ describe('kueri bersama driver', () => {
     const orders = await firstValueFrom(driverOrdersQuery(db, 'driver-1'));
 
     expect(orders.map((row) => row.id)).toEqual(['order-saya']);
+  });
+
+  it('pool hanya berisi order tanpa driver, ASSIGNED, dan belum dihapus', async () => {
+    await seedOrder(db, { id: 'order-pool', status: 'ASSIGNED' });
+    await seedOrder(db, { id: 'order-dipegang', status: 'ASSIGNED', driverId: 'driver-1' });
+    await seedOrder(db, { id: 'order-lepas', status: 'PREPARING' });
+    await seedOrder(db, {
+      id: 'order-dihapus',
+      status: 'ASSIGNED',
+      deletedAt: 1_700_000_000_000,
+    });
+
+    const orders = await poolOrdersQuery(db).fetch();
+
+    expect(orders.map((row) => row.id)).toEqual(['order-pool']);
   });
 
   it('payment tunai yang belum dihapus saja yang ikut', async () => {

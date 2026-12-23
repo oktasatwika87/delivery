@@ -575,6 +575,22 @@ describe('hook keadaan wilayah peta', () => {
     expect(baris(result.current.wilayah, 'denpasar').jenis).toBe('belum');
   });
 
+  test('hapus diabaikan kalau wilayahnya belum tersimpan', async () => {
+    jest
+      .mocked(offlineStorage.listPacks)
+      .mockResolvedValue([paket('denpasar', 'inactive', 40, 1024)]);
+
+    const { result } = renderHook(() => useWilayahPeta());
+    await waitFor(() => expect(result.current.wilayah).not.toBeNull());
+
+    await act(async () => {
+      result.current.hapus('denpasar');
+    });
+
+    expect(offlineStorage.deletePack).not.toHaveBeenCalled();
+    expect(baris(result.current.wilayah, 'denpasar').jenis).toBe('terputus');
+  });
+
   test('hapus gagal muncul galat hapus dan daftar dibaca ulang', async () => {
     jest
       .mocked(offlineStorage.listPacks)
