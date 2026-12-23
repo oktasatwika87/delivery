@@ -2257,7 +2257,7 @@ describe('Orders (e2e) - accept/reject', () => {
       await buatPayment(orderId, 'c03-lama', {
         method: 'CARD',
         status: 'PENDING',
-        createdAt: new Date(Date.now() - 60_000),
+        createdAt: new Date('2026-09-02T07:59:00.000Z'),
       });
       await buatPayment(orderId, 'c03-baru', {
         method: 'CASH',
