@@ -42,6 +42,7 @@ import { PrismaClient, OrderStatusDb } from '@prisma/client';
 
 import { OrdersService } from './orders.service';
 import { OrdersGateway } from './orders.gateway';
+import { ChatGateway } from '../chat/chat.gateway';
 
 describe('OrdersService', () => {
   let service: OrdersService;
@@ -69,6 +70,9 @@ describe('OrdersService', () => {
     emitOrderAvailable: jest.Mock;
     emitOrderUnavailable: jest.Mock;
     emitOrderStatusUpdated: jest.Mock;
+  };
+  let mockChatGateway: {
+    keluarkanSelainCustomer: jest.Mock;
   };
 
   // Test data
@@ -114,6 +118,10 @@ describe('OrdersService', () => {
       emitOrderStatusUpdated: jest.fn(),
     };
 
+    mockChatGateway = {
+      keluarkanSelainCustomer: jest.fn(),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         OrdersService,
@@ -124,6 +132,10 @@ describe('OrdersService', () => {
         {
           provide: OrdersGateway,
           useValue: mockGateway,
+        },
+        {
+          provide: ChatGateway,
+          useValue: mockChatGateway,
         },
       ],
     }).compile();
@@ -585,6 +597,12 @@ describe('OrdersService', () => {
           version: { increment: 1 },
         }),
       });
+      // Driver lama dikeluarkan dari ruang chat order ini
+      expect(mockChatGateway.keluarkanSelainCustomer).toHaveBeenCalledTimes(1);
+      expect(mockChatGateway.keluarkanSelainCustomer).toHaveBeenCalledWith(
+        orderId,
+        customerId,
+      );
     });
 
     test('gagal: driver bukan owner (403 Forbidden), termasuk order pool (driverId null)', async () => {
@@ -807,6 +825,12 @@ describe('OrdersService', () => {
           version: { increment: 1 },
         }),
       });
+      // Driver lama dikeluarkan dari ruang chat order ini
+      expect(mockChatGateway.keluarkanSelainCustomer).toHaveBeenCalledTimes(1);
+      expect(mockChatGateway.keluarkanSelainCustomer).toHaveBeenCalledWith(
+        orderId,
+        customerId,
+      );
     });
 
     test('berhasil cancel dari PREPARING dengan reason', async () => {
@@ -1201,6 +1225,33 @@ describe('OrdersService', () => {
       );
     });
 
+    // Driver lama masih nempel di room chat order, jadi harus dikeluarkan
+    // supaya tidak kebagian pesan customer untuk driver berikutnya.
+    test('sukses: driver lama dikeluarkan dari ruang chat, setelah update dan sebelum kabari pool', async () => {
+      const releasedOrder = {
+        ...mockAssignedOrder,
+        status: OrderStatusDb.ASSIGNED,
+        driverId: null,
+        version: version + 1,
+      };
+      mockPrisma.order.update.mockResolvedValue(releasedOrder);
+
+      await service.releaseToPool({ orderId, expectedVersion: version });
+
+      expect(mockChatGateway.keluarkanSelainCustomer).toHaveBeenCalledTimes(1);
+      expect(mockChatGateway.keluarkanSelainCustomer).toHaveBeenCalledWith(
+        orderId,
+        customerId,
+      );
+
+      // Urutannya: update order, keluarkan driver lama, baru kabari pool
+      const update = mockPrisma.order.update.mock.invocationCallOrder[0];
+      const keluar = mockChatGateway.keluarkanSelainCustomer.mock.invocationCallOrder[0];
+      const kabari = mockGateway.emitOrderAvailable.mock.invocationCallOrder[0];
+      expect(update).toBeLessThan(keluar);
+      expect(keluar).toBeLessThan(kabari);
+    });
+
     test('default cancelledBy/cancelReason jadi null saat tidak diberikan', async () => {
       const releasedOrder = {
         ...mockAssignedOrder,
@@ -1241,6 +1292,7 @@ describe('OrdersService', () => {
       expect(response).toMatchObject({ code: 'VERSION_CONFLICT' });
       // Tidak ada emit kalau update gagal
       expect(mockGateway.emitOrderAvailable).not.toHaveBeenCalled();
+      expect(mockChatGateway.keluarkanSelainCustomer).not.toHaveBeenCalled();
     });
 
     test('non-P2025 error -> rethrow apa adanya', async () => {
@@ -1279,6 +1331,7 @@ describe('OrdersService', () => {
       });
       expect(mockPrisma.order.update).not.toHaveBeenCalled();
       expect(mockGateway.emitOrderAvailable).not.toHaveBeenCalled();
+      expect(mockChatGateway.keluarkanSelainCustomer).not.toHaveBeenCalled();
     });
 
     // tanpa COD tercatat: baris order dikunci ($queryRaw) sebelum order.update.
@@ -1985,6 +2038,12 @@ describe('OrdersService', () => {
       expect(result.cancelledBy).toBe(customerId);
       expect(result.cancelReason).toBe('driver_unreachable');
       expect(result.version).toBe(version + 1);
+      // Driver lama dikeluarkan dari ruang chat order ini
+      expect(mockChatGateway.keluarkanSelainCustomer).toHaveBeenCalledTimes(1);
+      expect(mockChatGateway.keluarkanSelainCustomer).toHaveBeenCalledWith(
+        orderId,
+        customerId,
+      );
     });
 
     test('berhasil: driver belum pernah sync (lastSeenAt null) -> order balik ke pool', async () => {

@@ -18,6 +18,15 @@ import { SendChatMessageDto } from './chat.dto';
 import { createSocketAuthMiddleware } from '../auth/socket-auth';
 
 /**
+ * Ruang pribadi satu user. Setiap socket masuk ke ruang ini saat connect,
+ * jadi semua socket milik satu user bisa dikecualikan sekaligus waktu
+ * socket lain dikeluarkan dari ruang order.
+ */
+function ruangPribadi(userId: string): string {
+  return `user:${userId}`;
+}
+
+/**
  * WebSocket Gateway untuk chat real-time.
  *
  * Auth: JWT diverifikasi di middleware namespace (lihat socket-auth.ts)
@@ -52,6 +61,9 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       client.disconnect();
       return;
     }
+
+    // Dipakai keluarkanSelainCustomer untuk mengenali socket customer.
+    await client.join(ruangPribadi(userId));
   }
 
   /**
@@ -72,16 +84,39 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       return { success: false, error: 'Not authenticated' };
     }
 
+    let sudahJoin = false;
     try {
       // Ownership validation via ChatService (reuse logic dari REST endpoint)
       await this.chatService.validateRoomAccess(payload.roomId, userId);
 
       // Join Socket.IO room
-      client.join(payload.roomId);
+      await client.join(payload.roomId);
+      sudahJoin = true;
+
+      // Order bisa dilepas ke pool di antara cek pertama dan masuk ruang,
+      // jadi hak akses dicek sekali lagi setelah join.
+      await this.chatService.validateRoomAccess(payload.roomId, userId);
+
       return { success: true };
     } catch (err) {
+      // Cek kedua gagal: ruang sudah dimasuki, jadi socket dikeluarkan lagi
+      // supaya tidak tetap menerima pesan order yang bukan haknya.
+      if (sudahJoin) {
+        await client.leave(payload.roomId);
+      }
       return { success: false, error: (err as Error).message };
     }
+  }
+
+  /**
+   * Keluarkan semua socket di ruang order ini kecuali socket customer.
+   *
+   * Dipakai saat order dilepas ke pool: driver lama masih berada di ruang
+   * order itu, jadi tanpa dikeluarkan dia masih kebagian pesan customer
+   * untuk driver berikutnya.
+   */
+  keluarkanSelainCustomer(orderId: string, customerId: string): void {
+    this.server.in(orderId).except(ruangPribadi(customerId)).socketsLeave(orderId);
   }
 
   /**

@@ -15,6 +15,7 @@ import {
 import { OrdersGateway } from './orders.gateway';
 import { orderKeDomain } from './orders.mapper';
 import { driverUnreachableSince } from './driver-reachability';
+import { ChatGateway } from '../chat/chat.gateway';
 
 /**
  * Slim payload untuk GET /orders/available.
@@ -85,6 +86,7 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly ordersGateway: OrdersGateway,
+    private readonly chatGateway: ChatGateway,
   ) {}
 
   async findById(id: string, userId: string): Promise<Order> {
@@ -630,6 +632,10 @@ export class OrdersService {
    * bukan releaseToPool, karena ada payload spesifik per event (reason untuk
    * cancel, dll).
    *
+   * Sesudah transaksi selesai, soket selain customer dikeluarkan dari ruang
+   * chat order ini, supaya driver lama tidak kebagian pesan customer untuk
+   * driver berikutnya.
+   *
    * P2025 jadi ConflictException(VERSION_CONFLICT); rejectOrder, cancelOrder,
    * dan requestNewDriver meneruskannya sebagai HTTP 409.
    *
@@ -681,6 +687,9 @@ export class OrdersService {
         throw versiBentrokAtau(err);
       }
     });
+    // Driver lama dikeluarkan dari ruang chat order ini, supaya dia tidak
+    // kebagian pesan customer untuk driver berikutnya.
+    this.chatGateway.keluarkanSelainCustomer(updated.id, updated.customerId);
     // Kabari pool setelah transaksi selesai. Kalau dikirim lebih dulu lalu
     // transaksi gagal, pool sempat melihat order yang sebenarnya tidak lepas.
     this.ordersGateway.emitOrderAvailable(orderKeDomain(updated));

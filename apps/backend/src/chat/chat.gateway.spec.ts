@@ -3,7 +3,7 @@
  *
  * JWT diverifikasi di middleware namespace (lihat auth/socket-auth.ts)
  * yang dipasang lewat afterInit. handleConnection tinggal membaca
- * userId dari socket.data, lalu melacak socket per user.
+ * userId dari socket.data, lalu memasukkan socket ke ruang pribadi user.
  *
  * Field test untuk handleSendMessage menggunakan pendekatan DI mock NestJS.
  * Perilaku emitNewMessage (created=true) diuji di chat.controller.spec.ts
@@ -19,23 +19,37 @@ import { JwtService } from '@nestjs/jwt';
 describe('ChatGateway', () => {
   let gateway: ChatGateway;
   let mockSend: jest.Mock;
+  let mockValidateRoomAccess: jest.Mock;
   let emitNewMessageSpy: jest.SpyInstance;
   let toMock: jest.Mock;
   let emitMock: jest.Mock;
   let useMock: jest.Mock;
+  let inMock: jest.Mock;
+  let exceptMock: jest.Mock;
+  let socketsLeaveMock: jest.Mock;
 
   const orderId = '11111111-1111-4111-8111-111111111111';
   const userId = '22222222-2222-4222-8222-222222222222';
+  const customerId = '33333333-3333-4333-8333-333333333333';
 
   beforeEach(async () => {
     mockSend = jest.fn();
-    const mockChatService = { send: mockSend };
+    mockValidateRoomAccess = jest.fn();
+    const mockChatService = {
+      send: mockSend,
+      validateRoomAccess: mockValidateRoomAccess,
+    };
 
     // Mock server: to() mengembalikan objek dengan emit() mock
     emitMock = jest.fn();
     toMock = jest.fn().mockReturnValue({ emit: emitMock });
     useMock = jest.fn();
-    const mockServer = { to: toMock, use: useMock };
+    // in() mengembalikan objek dengan except(), except() mengembalikan objek
+    // dengan socketsLeave()
+    socketsLeaveMock = jest.fn();
+    exceptMock = jest.fn().mockReturnValue({ socketsLeave: socketsLeaveMock });
+    inMock = jest.fn().mockReturnValue({ except: exceptMock });
+    const mockServer = { to: toMock, use: useMock, in: inMock };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -73,11 +87,12 @@ describe('ChatGateway', () => {
   });
 
   describe('handleConnection', () => {
-    test('data.userId ada: socket tidak diputus', async () => {
+    test('data.userId ada: socket tidak diputus dan masuk ruang pribadi user', async () => {
       const mockClient = {
         id: 'socket-1',
         data: { userId },
         disconnect: jest.fn(),
+        join: jest.fn(),
       };
 
       await gateway.handleConnection(
@@ -85,13 +100,16 @@ describe('ChatGateway', () => {
       );
 
       expect(mockClient.disconnect).not.toHaveBeenCalled();
+      expect(mockClient.join).toHaveBeenCalledTimes(1);
+      expect(mockClient.join).toHaveBeenCalledWith(`user:${userId}`);
     });
 
-    test('tanpa data.userId: socket diputus', async () => {
+    test('tanpa data.userId: socket diputus dan tidak masuk ruang mana pun', async () => {
       const mockClient = {
         id: 'socket-2',
         data: {},
         disconnect: jest.fn(),
+        join: jest.fn(),
       };
 
       await gateway.handleConnection(
@@ -99,13 +117,15 @@ describe('ChatGateway', () => {
       );
 
       expect(mockClient.disconnect).toHaveBeenCalled();
+      expect(mockClient.join).not.toHaveBeenCalled();
     });
 
-    test('data.userId string kosong: socket diputus', async () => {
+    test('data.userId string kosong: socket diputus dan tidak masuk ruang mana pun', async () => {
       const mockClient = {
         id: 'socket-3',
         data: { userId: '' },
         disconnect: jest.fn(),
+        join: jest.fn(),
       };
 
       await gateway.handleConnection(
@@ -113,6 +133,91 @@ describe('ChatGateway', () => {
       );
 
       expect(mockClient.disconnect).toHaveBeenCalled();
+      expect(mockClient.join).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('handleJoinRoom', () => {
+    const roomId = '44444444-4444-4444-8444-444444444444';
+
+    function makeClient() {
+      return {
+        data: { userId },
+        join: jest.fn(),
+        leave: jest.fn(),
+      };
+    }
+
+    test('berhak di kedua cek: masuk room, balas sukses, tidak keluar', async () => {
+      mockValidateRoomAccess.mockResolvedValue(undefined);
+      const mockClient = makeClient();
+
+      const r = await gateway.handleJoinRoom(
+        mockClient as Parameters<typeof gateway.handleJoinRoom>[0],
+        { roomId },
+      );
+
+      expect(r).toEqual({ success: true });
+      expect(mockValidateRoomAccess).toHaveBeenCalledTimes(2);
+      expect(mockClient.join).toHaveBeenCalledTimes(1);
+      expect(mockClient.join).toHaveBeenCalledWith(roomId);
+      expect(mockClient.leave).not.toHaveBeenCalled();
+    });
+
+    test('cek pertama ditolak: join tidak dipanggil', async () => {
+      mockValidateRoomAccess.mockRejectedValue(new Error('Order ini bukan milik Anda'));
+      const mockClient = makeClient();
+
+      const r = await gateway.handleJoinRoom(
+        mockClient as Parameters<typeof gateway.handleJoinRoom>[0],
+        { roomId },
+      );
+
+      expect(r.success).toBe(false);
+      expect(r.error).toBe('Order ini bukan milik Anda');
+      expect(mockValidateRoomAccess).toHaveBeenCalledTimes(1);
+      expect(mockClient.join).not.toHaveBeenCalled();
+      expect(mockClient.leave).not.toHaveBeenCalled();
+    });
+
+    test('cek pertama lolos, cek kedua ditolak: keluar dari room lalu balas gagal', async () => {
+      mockValidateRoomAccess
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('Order ini bukan milik Anda'));
+      const mockClient = makeClient();
+
+      const r = await gateway.handleJoinRoom(
+        mockClient as Parameters<typeof gateway.handleJoinRoom>[0],
+        { roomId },
+      );
+
+      expect(r.success).toBe(false);
+      expect(r.error).toBe('Order ini bukan milik Anda');
+      expect(mockClient.join).toHaveBeenCalledWith(roomId);
+      expect(mockClient.leave).toHaveBeenCalledTimes(1);
+      expect(mockClient.leave).toHaveBeenCalledWith(roomId);
+
+      // Urutannya: cek pertama, join, cek kedua, leave
+      const cekPertama = mockValidateRoomAccess.mock.invocationCallOrder[0];
+      const join = mockClient.join.mock.invocationCallOrder[0];
+      const cekKedua = mockValidateRoomAccess.mock.invocationCallOrder[1];
+      const leave = mockClient.leave.mock.invocationCallOrder[0];
+      expect(cekPertama).toBeLessThan(join);
+      expect(join).toBeLessThan(cekKedua);
+      expect(cekKedua).toBeLessThan(leave);
+    });
+  });
+
+  describe('keluarkanSelainCustomer', () => {
+    test('in, except, dan socketsLeave dipanggil dengan nilai yang benar', () => {
+      gateway.keluarkanSelainCustomer(orderId, customerId);
+
+      expect(inMock).toHaveBeenCalledTimes(1);
+      expect(inMock).toHaveBeenCalledWith(orderId);
+      expect(exceptMock).toHaveBeenCalledTimes(1);
+      expect(exceptMock).toHaveBeenCalledWith(`user:${customerId}`);
+      expect(socketsLeaveMock).toHaveBeenCalledTimes(1);
+      expect(socketsLeaveMock).toHaveBeenCalledWith(orderId);
     });
   });
 
