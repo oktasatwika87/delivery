@@ -6,20 +6,9 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import reactNativeUUID from 'react-native-uuid';
 
 const DEVICE_ID_KEY = 'sync_device_id';
-
-/**
- * Generate UUID v4 simple (tanpa external dependency).
- * Acceptable untuk device ID karena tidak butuh cryptographic randomness.
- */
-function generateUUID(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
-}
 
 let cachedDeviceId: string | null = null;
 
@@ -39,7 +28,7 @@ export async function getDeviceId(): Promise<string> {
   }
 
   // Generate baru dan simpan
-  cachedDeviceId = generateUUID();
+  cachedDeviceId = reactNativeUUID.v4();
   await AsyncStorage.setItem(DEVICE_ID_KEY, cachedDeviceId);
 
   return cachedDeviceId;

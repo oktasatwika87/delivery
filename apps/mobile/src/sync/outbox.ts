@@ -37,6 +37,7 @@
 
 import { type Model, Q } from '@nozbe/watermelondb';
 import type { Database } from '@nozbe/watermelondb';
+import reactNativeUUID from 'react-native-uuid';
 import type { Payment } from '@delivery/shared';
 
 import { database } from '../db';
@@ -107,7 +108,7 @@ export async function enqueueReject(orderId: string, expectedVersion: number): P
     }
 
     // Generate UUID dulu, prepareCreateFromDirtyRaw butuh ID yang sudah jadi.
-    const pendingActionId = generateUUID();
+    const pendingActionId = reactNativeUUID.v4();
 
     await database.write(async () => {
       // Kunci HARUS nama kolom di schema.ts (snake_case). sanitizedRaw
@@ -163,7 +164,7 @@ export async function enqueueCancel(
     }
 
     const payload: CancelPayload = reason ? { reason } : {};
-    const pendingActionId = generateUUID();
+    const pendingActionId = reactNativeUUID.v4();
 
     await database.write(async () => {
       // Kunci snake_case (lihat catatan di enqueueReject). payload_json
@@ -218,7 +219,7 @@ export async function enqueueCollectCod(
     // Generate idempotency key NOW, must be stable across retries
     const idempotencyKey = await generateCodIdempotencyKey(orderId);
     const payload: CollectCodPayload = { amountCents };
-    const pendingActionId = generateUUID();
+    const pendingActionId = reactNativeUUID.v4();
 
     await database.write(async () => {
       // Kunci snake_case (lihat catatan di enqueueReject). payload_json
@@ -272,7 +273,7 @@ export async function enqueueUpdateStatus(
     const idempotencyKey = `status:${orderId}:${status}`;
     const payload: UpdateStatusPayload = { status };
 
-    const pendingActionId = generateUUID();
+    const pendingActionId = reactNativeUUID.v4();
 
     const enqueueResult = await database.write(async () => {
       // Cek aksi yang sama dan pembuatan aksi berada di database.write yang
@@ -1382,17 +1383,5 @@ async function resetActionForRetry(action: PendingActionModel, db: Database, err
     await action.update((row) => {
       row.status = 'pending';
     });
-  });
-}
-
-/**
- * Simple UUID generation (without external library).
- * For pending_action IDs which are local-only (not synced to server).
- */
-function generateUUID(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
   });
 }
