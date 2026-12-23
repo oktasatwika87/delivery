@@ -1,10 +1,6 @@
 /**
- * Aturan tampilan Order Saya: status yang tampil di kartu dan lencana
- * sinkronisasi.
- *
- * Aturan ini sama dengan yang dipakai OrderDetailScreen (lihat activeAction
- * sampai displayStatus di sana), supaya daftar Order dan detail order
- * selaras.
+ * Status order yang tampil dan lencana sinkronisasinya, dipakai bersama oleh
+ * kartu Order Saya, detail order, dan ringkasan hari ini.
  */
 
 import { type OrderStatus } from '@delivery/shared';

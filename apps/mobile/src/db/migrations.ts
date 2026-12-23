@@ -11,8 +11,7 @@ import { schemaMigrations, createTable, addColumns } from '@nozbe/watermelondb/S
  * v5 ke v6: Tambah cancelled_by & cancel_reason ke orders (cancel offline)
  * v6 ke v7: Tambah tabel pending_actions (offline-first driver actions outbox)
  * v7 ke v8: Tambah last_conflict_reason & last_conflict_at ke orders
- *           (Skenario A, persisted banner signal untuk cancel-offline
- *           conflict, survive app restart)
+ *           (alasan dan waktu banner konflik, tetap ada walau app ditutup)
  * v8 ke v9: Tambah distance_meters & duration_seconds ke route_snapshots
  *           (simpanan rute ikut menyimpan jarak dan waktu)
  */
@@ -146,12 +145,9 @@ export const watermelonMigrations = schemaMigrations({
         }),
       ],
     },
-    // v7 ke v8: last_conflict_reason & last_conflict_at, persisted UI signal
-    // untuk Skenario A (cancel-offline-vs-server-changed). Saat resolveAcks()
-    // dapat 'conflict' ack dari server untuk record dengan pre-overwrite
-    // status='CANCELLED', tulis reason + timestamp ke 2 field ini. BannerC
-    // di OrderDetailScreen render berdasarkan field ini, survive app restart,
-    // auto-expire 24 jam atau manual dismiss.
+    // v7 ke v8: last_conflict_reason & last_conflict_at, alasan dan waktu
+    // banner konflik di detail order. Tetap ada walau app ditutup, hilang
+    // sesudah 24 jam atau ditutup driver.
     {
       toVersion: 8,
       steps: [

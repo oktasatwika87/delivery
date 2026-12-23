@@ -1047,10 +1047,8 @@ describe('OrdersService', () => {
       ).rejects.toThrow('Order sudah diubah oleh permintaan lain');
     });
 
-    // Skenario A (Temuan 1): body response harus berisi machine-readable
-    // `code: 'VERSION_CONFLICT'` supaya mobile outbox.ts isVersionConflict()
-    // bisa deteksi tanpa parse pesan. Body object di-pass langsung ke
-    // ConflictException, Nest HTTP exception filter serialize as-is.
+    // Balasannya harus membawa code VERSION_CONFLICT, supaya app bisa
+    // memilahnya tanpa membaca teks pesan.
     test('OCC conflict: response body memuat code VERSION_CONFLICT', async () => {
       const mockOrder = makeOrderWithDriver(OrderStatusDb.ASSIGNED);
       mockPrisma.order.findUnique.mockResolvedValue(mockOrder);

@@ -18,11 +18,8 @@ const COD_UUID_REGEX =
   /^cod:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /**
- * Generate a fresh idempotency key for a COD collection. The `_orderId`
- * parameter is intentionally ignored, the UUID itself is unique enough
- * to distinguish between COD collections regardless of which order,
- * device, or timestamp. Keeping the parameter in the signature preserves
- * the existing call site at `OrderDetailScreen.tsx:219`.
+ * Buat kunci baru untuk satu penerimaan COD. Id order tidak ikut dipakai,
+ * karena UUID-nya sendiri sudah unik.
  */
 export async function generateCodIdempotencyKey(_orderId: string): Promise<string> {
   return `cod:${reactNativeUUID.v4()}`;

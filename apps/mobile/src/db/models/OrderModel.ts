@@ -20,7 +20,7 @@ export class OrderModel extends Model {
   @text('cancelled_by') cancelledBy?: string | null;
   @text('cancel_reason') cancelReason?: string | null;
 
-  // v8, Skenario A: persisted banner signal untuk cancel-offline conflict
+  // Alasan dan waktu banner konflik, tetap ada walau app ditutup.
   @text('last_conflict_reason') lastConflictReason?: string | null;
   @date('last_conflict_at') lastConflictAt?: Date | null;
 

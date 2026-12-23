@@ -507,7 +507,8 @@ export function OrdersScreenBase({
     };
   }, [database, fetchPool]);
 
-  // Listen for pool-refresh events (emitted by handleAccept on 409 conflict).
+  // Daftar Tersedia diambil ulang kalau ada order yang mungkin balik ke pool
+  // atau gagal diterima.
   useEffect(() => {
     const handler = () => {
       fetchPool();

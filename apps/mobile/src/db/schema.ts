@@ -36,7 +36,8 @@ export const schema = appSchema({
         { name: 'failed_sync_attempts', type: 'number' },
         { name: 'cancelled_by', type: 'string', isOptional: true },
         { name: 'cancel_reason', type: 'string', isOptional: true },
-        // v8, Skenario A: persisted banner signal untuk cancel-offline conflict
+        // Alasan dan waktu banner konflik, ditulis ke tabel supaya tetap ada
+        // walau app ditutup.
         { name: 'last_conflict_reason', type: 'string', isOptional: true },
         { name: 'last_conflict_at', type: 'number', isOptional: true, isIndexed: true },
         { name: 'created_at', type: 'number' },

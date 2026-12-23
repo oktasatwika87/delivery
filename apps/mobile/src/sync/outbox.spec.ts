@@ -1045,7 +1045,7 @@ describe('outbox', () => {
     );
   });
 
-  // Temuan 1 (Skenario A): handleVersionConflict di outbox.ts menulis
+  // handleVersionConflict di outbox.ts menulis
   // persisted banner signal (lastConflictReason + lastConflictAt) HANYA
   // untuk pending action bertipe 'cancel'. Aksi 'reject' / 'collect_cod'
   // TIDAK menulis field ini, diverifikasi via integration drain flow.
@@ -1183,7 +1183,7 @@ describe('outbox', () => {
   });
 
   // Integration test: processCancel dengan client yang melempar ApiError 409
-  // (kasus riil dari Skenario A, driver cancel offline, server sudah
+  // (driver cancel offline, server sudah
   // reassign/complete, mobile sync dapat 409). handleVersionConflict harus
   // terpanggil, pending_action terhapus, dan order lokal punya banner signal.
   describe('processCancel + ApiError 409, handleVersionConflict + banner signal', () => {

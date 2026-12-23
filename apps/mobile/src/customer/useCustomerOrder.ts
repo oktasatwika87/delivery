@@ -91,7 +91,7 @@ export function useCustomerOrder(orderId: string, terlihat: boolean): CustomerOr
   const orderIdRef = useRef(orderId);
   /** Socket tersambung terakhir yang diketahui, dilacak dari kejadian connect dan disconnect. */
   const socketTersambungRef = useRef(ordersSocket.isConnected);
-  /** Berapa kali socket putus, supaya takeover.putus di tengah ambil ulang bisa dikenali. */
+  /** Berapa kali socket putus, supaya putus di tengah ambil ulang bisa dikenali. */
   const putusCounterRef = useRef(0);
   /** Ada perubahan yang datang sebelum order pertama tampil, jadi perlu ambil ulang sekali. */
   const perluAmbilUlangRef = useRef(false);

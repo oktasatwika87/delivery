@@ -82,9 +82,8 @@ export type ErrorListener = (error: { message: string }) => void;
 // Constants
 
 export const DEFAULT_MIN_ZOOM = 10;
-/** z16 = level bangunan. Untuk kurir delivery cukup, tidak perlu z18+ zoom ekstrem. */
+/** Zoom 16 sudah sampai bangunan. Tiap zoom di atasnya butuh ruang simpan 4 kali lipat. */
 export const DEFAULT_MAX_ZOOM = 16;
-/** Tile terlalu kecil di z17+ (block-by-block), storage membengkak 4x per zoom. */
 const MAX_RETRY_ATTEMPTS = 3;
 const RETRY_BASE_DELAY_MS = 1_500;
 

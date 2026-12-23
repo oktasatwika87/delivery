@@ -2,7 +2,7 @@
  * Offline-first sync coordinator.
  *
  * - Batch push dirty records ke backend via flushNow().
- * - Pull incremental berdasarkan cursor (disimpan di AsyncStorage / MMKV).
+ * - Pull incremental berdasarkan cursor (disimpan di AsyncStorage).
  * - Periodic sync setiap 30 detik (flush + pull).
  *
  * Conflict resolution: kalau server return conflict, local row ditimpa
@@ -74,9 +74,8 @@ export class SyncCoordinator implements Coordinator {
   private lastNetworkStatus: 'online' | 'offline' | 'unknown' = 'unknown';
   /** Generation counter, dinaikkan setiap stop(). Pemanggil ambil
    * nomor ini sebelum request dikirim dan meneruskannya ke applyPull.
-   * Kalau generasi berubah saat penulis DB berjalan (mis. data lokal
-   * sudah dibersihkan untuk akun lain), tulisan tidak dijalankan
-   * tanpa menyentuh baris sesi lama. */
+   * Kalau generasi berubah sebelum tulisannya jalan (mis. data lokal
+   * sudah dibersihkan untuk akun lain), tulisan itu dibatalkan. */
   private generation = 0;
 
   async start(db: Database): Promise<void> {
@@ -188,10 +187,9 @@ export class SyncCoordinator implements Coordinator {
   }
 
   stop(): void {
-    // Naikkan generasi supaya applyPull yang sedang antre di write
-    // WatermelonDB tidak dijalankan tanpa menulis baris sesi lama.
-    // Penulisan WatermelonDB antre per-batch; pull sesi lama bisa baru
-    // berjalan setelah data lokal dibersihkan untuk akun lain.
+    // Naikkan generasi supaya tulisan applyPull yang masih antre batal.
+    // Tulisan WatermelonDB antre, jadi tarikan sesi lama bisa baru jalan
+    // setelah data lokal dibersihkan untuk akun lain.
     this.generation++;
     this.stopped = true;
     if (this.syncInterval) {
@@ -352,11 +350,9 @@ export class SyncCoordinator implements Coordinator {
 
     // find() dan penulisan batch berjalan di dalam SATU database.write.
     await database.write(async () => {
-      // Pemeriksaan generasi di dalam write supaya penulisan sesi lama
-      // yang baru jalan setelah stop() + start() + clearLocalData()
-      // tidak dijalankan tanpa menyentuh baris. Penulisan WatermelonDB
-      // antre, jadi penulisan sesi lama yang terlanjur masuk antrian
-      // write tidak dijalankan di sini, bukan sebelumnya.
+      // Generasi diperiksa di dalam write, bukan sebelumnya. Tulisan
+      // WatermelonDB antre, jadi tulisan sesi lama bisa baru dapat giliran
+      // setelah stop(), start(), dan clearLocalData().
       if (typeof generation === 'number' && generation !== this.generation) {
         console.warn('[SyncCoordinator] applyPull: stale generation, skipping write');
         writeApplied = false;
@@ -746,10 +742,8 @@ export class SyncCoordinator implements Coordinator {
       ).fetch();
 
       for (const row of dirty) {
-        // Skip rows yang sudah melewati retry cap, resolveAcks() sudah
-        // tandai mereka FAILED_SYNC dan increment failedSyncAttempts.
-        // Mereka tidak akan pernah disinkronkan ulang, menghindari
-        // silent retry storm.
+        // Baris yang sudah ditolak server sampai batas percobaan tidak
+        // dikirim lagi (lihat failedSyncAttempts di prepareAckWrites).
         const attempts = row.failedSyncAttempts ?? 0;
         if (attempts >= MAX_SYNC_ATTEMPTS) {
           console.warn(
@@ -995,9 +989,8 @@ export class SyncCoordinator implements Coordinator {
         if (existing) {
           batch.push(existing.prepareUpdate((r) => {
             r.serverVersion = ack.serverVersion;
-            // Flip domain status: chat_message jadi SENT, payment jadi CAPTURED
-            // Ini fix C3, tanpa ini, pesan chat sync-path tampil 'mengirim...'
-            // selamanya padahal sudah sukses terkirim ke server.
+            // Status ikut diganti: chat jadi SENT, payment jadi CAPTURED. Tanpa
+            // ini pesan yang terkirim lewat sinkron tetap tampil belum terkirim.
             if (ack.entityType === 'chat_message') {
               r.status = 'SENT';
             } else if (ack.entityType === 'payment') {
