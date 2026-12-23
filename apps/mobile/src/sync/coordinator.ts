@@ -386,9 +386,9 @@ export class SyncCoordinator implements Coordinator {
           releaseById.delete(record.id);
         }
       }
-      const rowsToRelease = new Set<string>();
-      // Aksi update_status/cancel/reject yang akan dihapus per order.
-      const actionsToDelete = new Map<string, string[]>();
+      const rowsToRelease: OrderModel[] = [];
+      // Aksi update_status/cancel/reject milik order yang dilepas.
+      const actionsToDelete: PendingActionModel[] = [];
 
       // pending_actions dibaca di dalam write yang sama dengan penulisan
       // records.
@@ -417,8 +417,7 @@ export class SyncCoordinator implements Coordinator {
           .fetch();
         if (blocking.length > 0) continue;
 
-        // Baris disiapkan sekali di bawah, setelah semua laporan dicek.
-        rowsToRelease.add(orderId);
+        rowsToRelease.push(existing);
 
         // Aksi update_status, cancel, dan reject order ini dihapus, status apa
         // pun, sama seperti writeRejectConflictAndDelete untuk 'reassigned'.
@@ -426,44 +425,28 @@ export class SyncCoordinator implements Coordinator {
         const allForOrder = await pendingActionsCollection
           .query(Q.where('target_order_id', orderId))
           .fetch();
-        const deleteIds: string[] = [];
         for (const action of allForOrder) {
-          const actionType = action._getRaw('action_type');
-          if (actionType === 'collect_cod') continue;
-          deleteIds.push(action.id);
-        }
-        if (deleteIds.length > 0) {
-          actionsToDelete.set(orderId, deleteIds);
+          if (action._getRaw('action_type') === 'collect_cod') continue;
+          actionsToDelete.push(action);
         }
       }
 
-      // Tandai baris lepas: satu prepareUpdate per order, dengan
-      // driver_id null, last_conflict_reason 'released', last_conflict_at,
-      // _status 'synced', _changed ''. Status, versi, dan kolom lain tidak
-      // diubah, karena driver lama tidak berhak tahu keadaan order sekarang.
-      for (const orderId of rowsToRelease) {
-        const row = await ordersCollection.find(orderId);
-        const op = row.prepareUpdate((r) => {
-          r._setRaw('driver_id', null);
-          r._setRaw('last_conflict_reason', 'released');
-          r._setRaw('last_conflict_at', Date.now());
-          tandaiTersinkron(r);
-        });
-        batch.push(op);
+      // Tandai baris lepas: driver_id null dan last_conflict_reason 'released'.
+      // Status, versi, dan kolom lain tidak diubah, karena driver lama tidak
+      // berhak tahu keadaan order sekarang.
+      for (const row of rowsToRelease) {
+        batch.push(
+          row.prepareUpdate((r) => {
+            r._setRaw('driver_id', null);
+            r._setRaw('last_conflict_reason', 'released');
+            r._setRaw('last_conflict_at', Date.now());
+            tandaiTersinkron(r);
+          }),
+        );
         releasedMarkedCount += 1;
       }
-
-      // Siapkan prepareDestroyPermanently untuk aksi-aksi yang akan dihapus.
-      for (const orderId of rowsToRelease) {
-        const deleteIds = actionsToDelete.get(orderId) ?? [];
-        if (deleteIds.length === 0) continue;
-        const actions = await pendingActionsCollection
-          .query(Q.where('target_order_id', orderId))
-          .fetch();
-        for (const action of actions) {
-          if (!deleteIds.includes(action.id)) continue;
-          batch.push(action.prepareDestroyPermanently());
-        }
+      for (const action of actionsToDelete) {
+        batch.push(action.prepareDestroyPermanently());
       }
 
       for (const record of pull.records) {
