@@ -1882,4 +1882,39 @@ describe('baris yang sudah ada diperbarui dari server', () => {
       expect(row._raw._changed).toBe('');
     }
   });
+
+  it('push yang dibalas tanpa pullDelta tidak menghapus kursor', async () => {
+    const cursor = jest.requireMock<{ saveCursor: jest.Mock }>('./cursor');
+    await seedSnakeCaseRow(db, 'chat_messages', CHAT_ID, {
+      ...CHAT_LAMA,
+      _status: 'created',
+      status: 'PENDING_SEND',
+      server_version: 0,
+    });
+    pullBatchMock.mockResolvedValue({
+      nextCursor: null,
+      records: [],
+      serverTime: '2026-01-20T10:00:00.000Z',
+    });
+    const pushResponse: SyncPushResponse = {
+      acks: [
+        {
+          id: CHAT_ID,
+          entityType: 'chat_message',
+          status: 'accepted',
+          serverVersion: 1,
+          serverChangedAt: '2026-02-01T00:00:00.000Z',
+        },
+      ],
+    };
+    pushBatchMock.mockReset();
+    pushBatchMock.mockResolvedValue(pushResponse);
+    await coordinator.start(db);
+    cursor.saveCursor.mockClear();
+
+    await coordinator.flushNow();
+
+    expect(pushBatchMock).toHaveBeenCalledTimes(1);
+    expect(cursor.saveCursor).not.toHaveBeenCalled();
+  });
 });

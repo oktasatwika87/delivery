@@ -256,10 +256,9 @@ export class SyncCoordinator implements Coordinator {
     // Events (orderConflict, orderRejected) di-emit di resolveAcks()
     await this.resolveAcks(resp.acks, this.db);
 
-    // Simpan cursor dari pullDelta (kalau ada). Generation diteruskan
-    // supaya applyPull di dalam pullDelta tidak dijalankan kalau
-    // sesi sudah berakhir.
-    await saveCursor(resp.pullDelta?.nextCursor ?? null);
+    // Kursor disimpan applyPull, jadi push tanpa pullDelta tidak mengubahnya.
+    // Generation diteruskan supaya applyPull di dalam pullDelta tidak
+    // dijalankan kalau sesi sudah berakhir.
     if (resp.pullDelta) await this.applyPull(resp.pullDelta, undefined, pullGen);
 
     return resp;
