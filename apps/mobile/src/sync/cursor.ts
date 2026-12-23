@@ -30,11 +30,3 @@ export async function saveCursor(next: string | null): Promise<void> {
   cachedCursor = next;
   await AsyncStorage.setItem(CURSOR_KEY, next ?? '');
 }
-
-/**
- * Synchronous accessor, dipakai di tempat yang sudah preload cursor.
- * Return null kalau belum di-init.
- */
-export function getCursorSync(): string | null {
-  return cachedCursor;
-}

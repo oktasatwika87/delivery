@@ -45,13 +45,4 @@ describe('cursor persistence', function() {
     var result = await cursor.loadCursor();
     expect(result).toBeNull();
   });
-
-  test('getCursorSync returns cached value after save, null before', async function() {
-    var cursor = require('./cursor');
-    // Before save, should be null
-    expect(cursor.getCursorSync()).toBeNull();
-    await cursor.saveCursor('sync-cursor');
-    // After save, should have cached value
-    expect(cursor.getCursorSync()).toBe('sync-cursor');
-  });
 });

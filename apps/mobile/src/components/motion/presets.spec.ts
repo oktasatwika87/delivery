@@ -23,7 +23,6 @@ import {
   naikDariBawah,
   pantulEasing,
   shift,
-  shrinkOut,
   staggerDelay,
   standardEasing,
   tandaBenarMasuk,
@@ -116,7 +115,6 @@ describe('pola gerak', () => {
     expect(exitUp()).toBeDefined();
     expect(fadeIn()).toBeDefined();
     expect(fadeOut()).toBeDefined();
-    expect(shrinkOut()).toBeDefined();
     expect(shift()).toBeDefined();
     expect(exitRight()).toBeDefined();
     expect(masukDariKanan()).toBeDefined();

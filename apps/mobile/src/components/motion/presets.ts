@@ -22,7 +22,6 @@ import {
   withDelay,
   withSequence,
   withTiming,
-  ZoomOut,
 } from 'react-native-reanimated';
 import type {
   EntryAnimationsValues,
@@ -333,13 +332,6 @@ export function tandaBenarMasuk(
       },
     };
   };
-}
-
-/**
- * Keluar sambil mengecil.
- */
-export function shrinkOut() {
-  return ZoomOut.duration(motion.duration.exit).easing(exitEasing);
 }
 
 /** Geser posisi saat tata letak berubah. */

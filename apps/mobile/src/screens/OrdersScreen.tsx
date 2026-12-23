@@ -272,7 +272,6 @@ export function OrdersScreenBase({
 }: Props): React.JSX.Element {
   // Reset ref setiap render agar tidak ada referensi stale dari render sebelumnya.
   handleAcceptRef.current = null;
-  fetchPoolRef.current = null;
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList, 'Orders'>>();
   const dalamJendela = useInitialWindow();
   const { name: namaTema, colors: warnaTema } = useTheme();
@@ -548,9 +547,6 @@ export function OrdersScreenBase({
       });
     }
   }, [runFetchPool]);
-
-  // Sinkronkan ref agar tes bisa memanggil langsung dari luar komponen.
-  fetchPoolRef.current = fetchPool;
 
   // Baca daftar pool dari database dulu, baru panggil fetchPool. Urutan ini
   // penting: kalau keduanya jalan bersamaan, bacaan awal bisa menimpa hasil
@@ -1351,14 +1347,9 @@ const gaya = perTema((c) =>
   }),
 );
 
-// Export handleAccept dan fetchPool untuk tes regresi.
+// Export handleAccept untuk tes regresi.
 // handleAcceptRef dijaga agar selalu merujuk ke callback handleAccept terbaru,
 // yang bisa dipanggil langsung dari tes tanpa harus render/tekan tombol.
-// Fungsi-fungsi ini sudah punya closure terhadap database, setPoolOrders, fetchPool,
-// lokasiRef, dan routeService saat dipanggil dari dalam OrdersScreenBase.
 export const handleAcceptRef: { current: ((order: OrderModel) => Promise<void>) | null } = {
-  current: null,
-};
-export const fetchPoolRef: { current: (() => Promise<void>) | null } = {
   current: null,
 };

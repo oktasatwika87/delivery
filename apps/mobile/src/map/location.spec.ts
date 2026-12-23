@@ -220,26 +220,6 @@ describe('locationService', () => {
     });
   });
 
-  describe('setMinDisplacement()', () => {
-    test('memanggil LocationManager.setMinDisplacement() dengan parameter yang benar', () => {
-      locationService.setMinDisplacement(10);
-
-      expect(LocationManager.setMinDisplacement).toHaveBeenCalledTimes(1);
-      expect(LocationManager.setMinDisplacement).toHaveBeenCalledWith(10);
-    });
-
-    test('setMinDisplacement bisa dipanggil multiple kali dengan nilai berbeda', () => {
-      locationService.setMinDisplacement(5);
-      locationService.setMinDisplacement(15);
-      locationService.setMinDisplacement(50);
-
-      expect(LocationManager.setMinDisplacement).toHaveBeenCalledTimes(3);
-      expect(LocationManager.setMinDisplacement).toHaveBeenNthCalledWith(1, 5);
-      expect(LocationManager.setMinDisplacement).toHaveBeenNthCalledWith(2, 15);
-      expect(LocationManager.setMinDisplacement).toHaveBeenNthCalledWith(3, 50);
-    });
-  });
-
   describe('requestPermission()', () => {
     test('mengembalikan granted dan set permissionStatus kalau permission granted', async () => {
       // Setup mock untuk test ini

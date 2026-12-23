@@ -33,10 +33,6 @@ export type { Location } from '@maplibre/maplibre-react-native';
 
 type Listener = (location: Location) => void;
 
-/** Minimum jarak (meter) antar-update, 0 = tiap fix. Default 5m untuk akurasi kurir. */
-const DEFAULT_DISPLACEMENT_METERS = 5;
-void DEFAULT_DISPLACEMENT_METERS; // TODO: wire to LocationManager.setMinDisplacement on init if needed
-
 export type PermissionStatus = 'granted' | 'denied' | 'blocked' | 'never_asked';
 
 interface LocationService {
@@ -47,8 +43,6 @@ interface LocationService {
   subscribe(listener: Listener): Promise<() => void>;
   /** Ambil location terakhir (kalau ada). */
   getLastKnown(): Promise<Location | null>;
-  /** Set minimum displacement. Default 5m (akurasi kurir). */
-  setMinDisplacement(meters: number): void;
   /**
    * Request lokasi permission secara eksplisit.
    * return 'granted' | 'denied' | 'blocked' | 'never_asked' | (platform lain: 'granted')
@@ -166,10 +160,6 @@ class LocationServiceImpl implements LocationService {
       console.warn('[location] getLastKnown failed:', err);
       return null;
     });
-  }
-
-  setMinDisplacement(meters: number): void {
-    LocationManager.setMinDisplacement(meters);
   }
 }
 

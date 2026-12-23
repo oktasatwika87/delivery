@@ -73,7 +73,6 @@ jest.mock('../map/networkMonitor', () => ({
 jest.mock('./cursor', () => ({
   loadCursor: jest.fn().mockResolvedValue(null),
   saveCursor: jest.fn().mockResolvedValue(undefined),
-  getCursorSync: jest.fn().mockReturnValue(null),
 }));
 
 // Adapter LokiJS sinkron di memori, dibuat baru per tes untuk isolasi.

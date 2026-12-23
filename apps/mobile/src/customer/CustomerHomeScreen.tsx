@@ -117,7 +117,7 @@ const JEDA_ILUSTRASI = 260;
 /** Jeda sebelum bilah bawah naik. */
 const JEDA_BILAH = 200;
 
-export function CustomerHomeScreenBase({
+function CustomerHomeScreenBase({
   myOrders = [],
   onLogout,
   navigation,

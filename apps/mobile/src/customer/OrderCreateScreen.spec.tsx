@@ -75,7 +75,6 @@ jest.mock('../map/location', () => ({
     getLastKnown: () => mockGetLastKnown(),
     subscribe: (pendengar: PendengarPosisi) => mockSubscribe(pendengar),
     hasPermission: () => true,
-    setMinDisplacement: () => {},
   },
 }));
 

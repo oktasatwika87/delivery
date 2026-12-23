@@ -192,7 +192,6 @@ const FadeOutLeft = buatRangkai();
 const FadeOutRight = buatRangkai();
 const SlideOutRight = buatRangkai();
 const LinearTransition = buatRangkai();
-const ZoomOut = buatRangkai();
 
 /** Easing dasar: mengembalikan nilai input apa adanya. */
 function fungsiEasing(t: number): number {
@@ -264,7 +263,6 @@ const isi = {
   LinearTransition,
   ReduceMotion,
   SlideOutRight,
-  ZoomOut,
   cancelAnimation,
   createAnimatedComponent: Animated.createAnimatedComponent,
   runOnJS,

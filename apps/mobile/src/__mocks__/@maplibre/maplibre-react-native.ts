@@ -142,7 +142,6 @@ const LocationManager = {
     });
   }),
 
-  setMinDisplacement: jest.fn(),
 
   // Test helpers
   _emitLocation: (location: MockLocation) => {
@@ -154,7 +153,6 @@ const LocationManager = {
     (LocationManager.addListener as jest.Mock).mockClear();
     (LocationManager.removeListener as jest.Mock).mockClear();
     (LocationManager.getLastKnownLocation as jest.Mock).mockClear();
-    (LocationManager.setMinDisplacement as jest.Mock).mockClear();
   },
 };
 
