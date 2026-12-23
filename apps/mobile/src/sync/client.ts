@@ -1,6 +1,5 @@
 /**
- * HTTP client ke backend.
- * Stub, tinggal pasang fetch + auth token dari secure-store.
+ * Klien HTTP ke backend. Token dibaca dari sesi tiap kali permintaan dikirim.
  */
 
 import Config from 'react-native-config';
@@ -11,6 +10,9 @@ import type { CreateOrderInput, Order, OrderStatus, Payment } from '@delivery/sh
 
 /** Base URL API dari .env (react-native-config) */
 const API_BASE = Config.API_BASE_URL;
+
+/** Lama menunggu jawaban server sebelum permintaan dibatalkan. */
+const BATAS_WAKTU_MS = 8_000;
 
 /**
  * Build fetch options dengan Authorization header jika ada token
@@ -43,34 +45,83 @@ function adalahBatal(err: unknown): boolean {
   return err instanceof Error && err.name === 'AbortError';
 }
 
-export async function pushBatch(payload: SyncPushPayload): Promise<SyncPushResponse> {
-  // AbortController: timeout 8 detik, fail fast kalau network unreachable
+/**
+ * Permintaan dengan batas waktu 8 detik, supaya app cepat tahu kalau server
+ * tidak bisa dihubungi.
+ *
+ * 401 dilempar sebagai UnauthorizedError. Habis waktu dicatat di log, lalu
+ * dilempar sebagai AbortError. Jawaban lain dikembalikan apa adanya, jadi
+ * status selain 2xx tetap diurus pemanggil.
+ */
+async function mintaBerbatasWaktu(
+  nama: string,
+  jalur: string,
+  opsi: RequestInit = {},
+  catatan = '',
+): Promise<Response> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8_000);
+  const timeoutId = setTimeout(() => controller.abort(), BATAS_WAKTU_MS);
 
   try {
-    const res = await fetchWithAuth(`${API_BASE}/sync/push`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
+    const res = await fetchWithAuth(`${API_BASE}${jalur}`, {
+      ...opsi,
       signal: controller.signal,
     });
-    clearTimeout(timeoutId);
     if (res.status === 401) {
       throw new UnauthorizedError();
     }
-    if (!res.ok) throw new Error(`pushBatch failed: ${res.status}`);
-    return res.json() as Promise<SyncPushResponse>;
+    return res;
   } catch (err: unknown) {
-    clearTimeout(timeoutId);
     if (adalahBatal(err)) {
-      console.warn('[pushBatch] Request aborted due to 8s timeout, offline-first continues');
-      // Return empty response so sync can retry later
+      console.warn(`[${nama}] Request aborted due to 8s timeout${catatan}`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+/**
+ * Kirim aksi order atau pembayaran berisi JSON. Status selain 2xx dilempar
+ * sebagai ApiError yang membawa status dan code dari server.
+ */
+async function kirimAksi<T>(
+  nama: string,
+  metode: 'POST' | 'PATCH',
+  jalur: string,
+  isi: object,
+): Promise<T> {
+  const res = await mintaBerbatasWaktu(nama, jalur, {
+    method: metode,
+    body: JSON.stringify(isi),
+  });
+  if (!res.ok) {
+    throw await buildApiError(nama, res);
+  }
+  return res.json() as Promise<T>;
+}
+
+/** Habis waktu dibalas acks kosong, supaya barisnya dikirim lagi nanti. */
+export async function pushBatch(payload: SyncPushPayload): Promise<SyncPushResponse> {
+  let res: Response;
+  try {
+    res = await mintaBerbatasWaktu(
+      'pushBatch',
+      '/sync/push',
+      { method: 'POST', body: JSON.stringify(payload) },
+      ', offline-first continues',
+    );
+  } catch (err: unknown) {
+    if (adalahBatal(err)) {
       return { acks: [], pullDelta: undefined };
     }
     throw err;
   }
+  if (!res.ok) throw new Error(`pushBatch failed: ${res.status}`);
+  return res.json() as Promise<SyncPushResponse>;
 }
 
+/** Habis waktu dibalas tarikan kosong, jadi sinkron lanjut tanpa data baru. */
 export async function pullBatch(
   deviceId: string,
   cursor: string | null,
@@ -86,30 +137,23 @@ export async function pullBatch(
   if (heldOrderIds.length > 0) {
     queryString += `&heldOrderIds=${encodeURIComponent(heldOrderIds.join(','))}`;
   }
-  const url = `${API_BASE}/sync/pull?${queryString}`;
 
-  // AbortController: timeout 8 detik, fail fast kalau network unreachable.
-  // Offline-first UX: tidak ada spinner 2 menit, langsung continue tanpa data.
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8_000);
-
+  let res: Response;
   try {
-    const res = await fetchWithAuth(url, { signal: controller.signal });
-    clearTimeout(timeoutId);
-    if (res.status === 401) {
-      throw new UnauthorizedError();
-    }
-    if (!res.ok) throw new Error(`pullBatch failed: ${res.status}`);
-    return res.json() as Promise<SyncPullResponse>;
+    res = await mintaBerbatasWaktu(
+      'pullBatch',
+      `/sync/pull?${queryString}`,
+      {},
+      ', offline-first continues',
+    );
   } catch (err: unknown) {
-    clearTimeout(timeoutId);
     if (adalahBatal(err)) {
-      console.warn('[pullBatch] Request aborted due to 8s timeout, offline-first continues');
-      // Return empty response so sync continues gracefully
       return { nextCursor: null, records: [], serverTime: new Date().toISOString() };
     }
     throw err;
   }
+  if (!res.ok) throw new Error(`pullBatch failed: ${res.status}`);
+  return res.json() as Promise<SyncPullResponse>;
 }
 
 // Auth
@@ -350,37 +394,16 @@ export interface FetchAvailableOrdersResult {
 
 /**
  * Ambil daftar order yang tersedia di driver pool.
- * AbortController 8 detik, fail fast kalau network unreachable.
  *
  * Timeout dilempar sebagai galat AbortError, bukan hasil kosong. Pemanggil
  * harus tahu kalau daftarnya tidak dapat diambil, supaya daftar pool yang
  * tersimpan tidak ikut terhapus.
  */
 export async function fetchAvailableOrders(take?: number): Promise<FetchAvailableOrdersResult> {
-  let url = `${API_BASE}/orders/available`;
-  if (take !== undefined) {
-    url += `?take=${String(take)}`;
-  }
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8_000);
-
-  try {
-    const res = await fetchWithAuth(url, { signal: controller.signal });
-    clearTimeout(timeoutId);
-    if (res.status === 401) {
-      throw new UnauthorizedError();
-    }
-    if (!res.ok) throw new Error(`fetchAvailableOrders failed: ${res.status}`);
-    const data = await res.json() as FetchAvailableOrdersResult;
-    return data;
-  } catch (err: unknown) {
-    clearTimeout(timeoutId);
-    if (adalahBatal(err)) {
-      console.warn('[fetchAvailableOrders] Request aborted due to 8s timeout');
-    }
-    throw err;
-  }
+  const saring = take === undefined ? '' : `?take=${String(take)}`;
+  const res = await mintaBerbatasWaktu('fetchAvailableOrders', `/orders/available${saring}`);
+  if (!res.ok) throw new Error(`fetchAvailableOrders failed: ${res.status}`);
+  return res.json() as Promise<FetchAvailableOrdersResult>;
 }
 
 // Chat
@@ -466,26 +489,9 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
  * yang baru saja create order wajib liat status aktualnya.
  */
 export async function getOrderById(orderId: string): Promise<Order> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8_000);
-
-  try {
-    const res = await fetchWithAuth(`${API_BASE}/orders/${orderId}`, {
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-    if (res.status === 401) {
-      throw new UnauthorizedError();
-    }
-    if (!res.ok) throw new Error(`getOrderById failed: ${res.status}`);
-    return res.json() as Promise<Order>;
-  } catch (err: unknown) {
-    clearTimeout(timeoutId);
-    if (adalahBatal(err)) {
-      console.warn('[getOrderById] Request aborted due to 8s timeout');
-    }
-    throw err;
-  }
+  const res = await mintaBerbatasWaktu('getOrderById', `/orders/${orderId}`);
+  if (!res.ok) throw new Error(`getOrderById failed: ${res.status}`);
+  return res.json() as Promise<Order>;
 }
 
 // Driver Actions
@@ -506,33 +512,7 @@ export interface DriverActionResponse {
  * Order must be in status ASSIGNED.
  */
 export async function rejectOrder(orderId: string, version: number): Promise<DriverActionResponse> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8_000);
-
-  try {
-    const res = await fetchWithAuth(`${API_BASE}/orders/${orderId}/reject`, {
-      method: 'POST',
-      body: JSON.stringify({ version }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-
-    if (res.status === 401) {
-      throw new UnauthorizedError();
-    }
-
-    if (!res.ok) {
-      throw await buildApiError('rejectOrder', res);
-    }
-
-    return res.json() as Promise<DriverActionResponse>;
-  } catch (err: unknown) {
-    clearTimeout(timeoutId);
-    if (adalahBatal(err)) {
-      console.warn('[rejectOrder] Request aborted due to 8s timeout');
-    }
-    throw err;
-  }
+  return kirimAksi('rejectOrder', 'POST', `/orders/${orderId}/reject`, { version });
 }
 
 /**
@@ -544,33 +524,7 @@ export async function cancelOrder(
   version: number,
   reason?: string
 ): Promise<DriverActionResponse> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8_000);
-
-  try {
-    const res = await fetchWithAuth(`${API_BASE}/orders/${orderId}/cancel`, {
-      method: 'POST',
-      body: JSON.stringify({ version, reason }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-
-    if (res.status === 401) {
-      throw new UnauthorizedError();
-    }
-
-    if (!res.ok) {
-      throw await buildApiError('cancelOrder', res);
-    }
-
-    return res.json() as Promise<DriverActionResponse>;
-  } catch (err: unknown) {
-    clearTimeout(timeoutId);
-    if (adalahBatal(err)) {
-      console.warn('[cancelOrder] Request aborted due to 8s timeout');
-    }
-    throw err;
-  }
+  return kirimAksi('cancelOrder', 'POST', `/orders/${orderId}/cancel`, { version, reason });
 }
 
 /**
@@ -579,33 +533,7 @@ export async function cancelOrder(
  * Returns the full order.
  */
 export async function acceptOrder(orderId: string, version: number): Promise<Order> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8_000);
-
-  try {
-    const res = await fetchWithAuth(`${API_BASE}/orders/${orderId}/accept`, {
-      method: 'POST',
-      body: JSON.stringify({ version }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-
-    if (res.status === 401) {
-      throw new UnauthorizedError();
-    }
-
-    if (!res.ok) {
-      throw await buildApiError('acceptOrder', res);
-    }
-
-    return res.json() as Promise<Order>;
-  } catch (err: unknown) {
-    clearTimeout(timeoutId);
-    if (adalahBatal(err)) {
-      console.warn('[acceptOrder] Request aborted due to 8s timeout');
-    }
-    throw err;
-  }
+  return kirimAksi('acceptOrder', 'POST', `/orders/${orderId}/accept`, { version });
 }
 
 /**
@@ -620,33 +548,9 @@ export async function requestNewDriver(
   orderId: string,
   version: number,
 ): Promise<Order> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8_000);
-
-  try {
-    const res = await fetchWithAuth(`${API_BASE}/orders/${orderId}/request-new-driver`, {
-      method: 'POST',
-      body: JSON.stringify({ version }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-
-    if (res.status === 401) {
-      throw new UnauthorizedError();
-    }
-
-    if (!res.ok) {
-      throw await buildApiError('requestNewDriver', res);
-    }
-
-    return res.json() as Promise<Order>;
-  } catch (err: unknown) {
-    clearTimeout(timeoutId);
-    if (adalahBatal(err)) {
-      console.warn('[requestNewDriver] Request aborted due to 8s timeout');
-    }
-    throw err;
-  }
+  return kirimAksi('requestNewDriver', 'POST', `/orders/${orderId}/request-new-driver`, {
+    version,
+  });
 }
 
 /**
@@ -658,33 +562,10 @@ export async function collectCodOrder(
   amountCents: number,
   idempotencyKey: string
 ): Promise<Payment> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8_000);
-
-  try {
-    const res = await fetchWithAuth(`${API_BASE}/payments/${orderId}/collect-cod`, {
-      method: 'POST',
-      body: JSON.stringify({ amountCents, idempotencyKey }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-
-    if (res.status === 401) {
-      throw new UnauthorizedError();
-    }
-
-    if (!res.ok) {
-      throw await buildApiError('collectCodOrder', res);
-    }
-
-    return res.json() as Promise<Payment>;
-  } catch (err: unknown) {
-    clearTimeout(timeoutId);
-    if (adalahBatal(err)) {
-      console.warn('[collectCodOrder] Request aborted due to 8s timeout');
-    }
-    throw err;
-  }
+  return kirimAksi('collectCodOrder', 'POST', `/payments/${orderId}/collect-cod`, {
+    amountCents,
+    idempotencyKey,
+  });
 }
 
 /**
@@ -697,36 +578,25 @@ export async function flagOrphanedCod(
   amountCents: number,
   idempotencyKey: string
 ): Promise<void> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8_000);
-
   try {
-    const res = await fetchWithAuth(`${API_BASE}/payments/${orderId}/flag-orphaned`, {
-      method: 'POST',
-      body: JSON.stringify({ amountCents, idempotencyKey }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-
-    if (res.status === 401) {
-      throw new UnauthorizedError();
-    }
-
+    const res = await mintaBerbatasWaktu(
+      'flagOrphanedCod',
+      `/payments/${orderId}/flag-orphaned`,
+      { method: 'POST', body: JSON.stringify({ amountCents, idempotencyKey }) },
+      ', non-fatal',
+    );
     if (!res.ok) {
       const body = await res.text();
       console.warn(`[flagOrphanedCod] Server rejected: status=${res.status}, body=${body}`);
-      // Non-fatal, local orphan status is the fallback
+      // Tidak fatal, status yatim di HP tetap jadi pegangan.
     } else {
       console.log(`[flagOrphanedCod] Orphan flagged for order ${orderId}`);
     }
   } catch (err: unknown) {
-    clearTimeout(timeoutId);
-    if (adalahBatal(err)) {
-      console.warn('[flagOrphanedCod] Request aborted due to 8s timeout, non-fatal');
-    } else {
+    // Sengaja tidak dilempar lagi. Habis waktu sudah dicatat di atas.
+    if (!adalahBatal(err)) {
       console.warn('[flagOrphanedCod] Network error, non-fatal, local orphan status preserved:', err instanceof Error ? err.message : err);
     }
-    // Fire-and-forget: throw is intentionally suppressed
   }
 }
 
@@ -739,31 +609,5 @@ export async function updateOrderStatus(
   status: OrderStatus,
   version: number,
 ): Promise<Order> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8_000);
-
-  try {
-    const res = await fetchWithAuth(`${API_BASE}/orders/${orderId}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status, version }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-
-    if (res.status === 401) {
-      throw new UnauthorizedError();
-    }
-
-    if (!res.ok) {
-      throw await buildApiError('updateOrderStatus', res);
-    }
-
-    return res.json() as Promise<Order>;
-  } catch (err: unknown) {
-    clearTimeout(timeoutId);
-    if (adalahBatal(err)) {
-      console.warn('[updateOrderStatus] Request aborted due to 8s timeout');
-    }
-    throw err;
-  }
+  return kirimAksi('updateOrderStatus', 'PATCH', `/orders/${orderId}/status`, { status, version });
 }
