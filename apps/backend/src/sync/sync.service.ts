@@ -3,7 +3,6 @@ import { PrismaClient } from '@prisma/client';
 
 import type {
   ChatMessage,
-  Order,
   Payment,
   ReleasedOrder,
   SyncPullResponse,
@@ -14,7 +13,9 @@ import type {
 } from '@delivery/shared';
 
 import { ChatGateway } from '../chat/chat.gateway';
+import { chatKeDomain } from '../chat/chat.mapper';
 import { ChatService } from '../chat/chat.service';
+import { orderKeDomain } from '../orders/orders.mapper';
 
 /** Bentuk UUID, huruf besar atau kecil, sama dengan id di seluruh backend. */
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -145,7 +146,7 @@ export class SyncService {
         deleted: !!o.deletedAt,
         serverChangedAt: o.updatedAt.toISOString(),
         serverVersion: o.version,
-        data: this.orderToDomain(o),
+        data: orderKeDomain(o),
       })),
       ...payments.map((p) => ({
         entityType: 'payment' as const,
@@ -161,7 +162,7 @@ export class SyncService {
         deleted: !!c.deletedAt,
         serverChangedAt: c.updatedAt.toISOString(),
         serverVersion: c.version,
-        data: this.chatToDomain(c),
+        data: chatKeDomain(c),
       })),
     ];
 
@@ -242,7 +243,7 @@ export class SyncService {
           reason: `Version mismatch: base=${baseVersion}, server=${row.version}`,
           serverVersion: row.version,
           serverChangedAt: row.updatedAt.toISOString(),
-          serverData: this.orderToDomain(row),
+          serverData: orderKeDomain(row),
         };
       }
       return this.nack(id, entityType, 'rejected',
@@ -333,7 +334,7 @@ export class SyncService {
         reason: `Version mismatch: base=${baseVersion}, server=${row.version}`,
         serverVersion: row.version,
         serverChangedAt: row.updatedAt.toISOString(),
-        serverData: this.chatToDomain(row),
+        serverData: chatKeDomain(row),
       };
     }
     // Setelah OCC pass, cek sender
@@ -385,43 +386,6 @@ export class SyncService {
     return { id, entityType: entityType as SyncRecordAck['entityType'], status, reason, serverVersion, serverChangedAt: now };
   }
 
-  private orderToDomain(row: {
-    id: string;
-    customerId: string;
-    driverId: string | null;
-    status: string;
-    itemsJson: unknown;
-    addressJson: unknown;
-    totalCents: number;
-    currency: string;
-    notes: string | null;
-    version: number;
-    createdAt: Date;
-    updatedAt: Date;
-    // Kolom pembatalan: null jadi undefined sama seperti toDomain di
-    // OrdersService (orders.service.ts:446-447) supaya shape konsisten
-    // antara pull REST dan respons endpoint order.
-    cancelledBy: string | null;
-    cancelReason: string | null;
-  }): Order {
-    return {
-      id: row.id,
-      customerId: row.customerId,
-      driverId: row.driverId ?? undefined,
-      status: row.status as Order['status'],
-      items: row.itemsJson as Order['items'],
-      deliveryAddress: row.addressJson as Order['deliveryAddress'],
-      totalCents: row.totalCents,
-      currency: row.currency,
-      notes: row.notes ?? undefined,
-      cancelledBy: row.cancelledBy ?? undefined,
-      cancelReason: row.cancelReason ?? undefined,
-      version: row.version,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    };
-  }
-
   private paymentToDomain(row: {
     id: string;
     orderId: string;
@@ -446,34 +410,6 @@ export class SyncService {
       kind: row.kind as Payment['kind'],
       idempotencyKey: row.idempotencyKey,
       externalRef: row.externalRef ?? undefined,
-      version: row.version,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    };
-  }
-
-  private chatToDomain(row: {
-    id: string;
-    roomId: string;
-    senderId: string;
-    body: string;
-    attachmentJson: unknown;
-    status: string;
-    clientCreatedAt: Date;
-    serverCreatedAt: Date | null;
-    version: number;
-    createdAt: Date;
-    updatedAt: Date;
-  }): ChatMessage {
-    return {
-      id: row.id,
-      roomId: row.roomId,
-      senderId: row.senderId,
-      body: row.body,
-      attachment: (row.attachmentJson as ChatMessage['attachment']) ?? undefined,
-      status: row.status as ChatMessage['status'],
-      clientCreatedAt: row.clientCreatedAt.toISOString(),
-      serverCreatedAt: row.serverCreatedAt?.toISOString(),
       version: row.version,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),

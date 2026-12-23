@@ -13,6 +13,7 @@ import {
 } from '@delivery/shared';
 
 import { OrdersGateway } from './orders.gateway';
+import { orderKeDomain } from './orders.mapper';
 import { driverUnreachableSince } from './driver-reachability';
 
 /**
@@ -60,14 +61,14 @@ export class OrdersService {
       const unreachableSince = await this.unreachableSince(row);
       const payment = await this.ringkasanPayment(row.id);
       return {
-        ...this.toDomain(row),
+        ...orderKeDomain(row),
         driverUnreachableSince: unreachableSince
           ? unreachableSince.toISOString()
           : null,
         payment,
       };
     }
-    return this.toDomain(row);
+    return orderKeDomain(row);
   }
 
   async create(input: CreateOrderInput, userId: string): Promise<Order> {
@@ -92,8 +93,8 @@ export class OrdersService {
         driverId: null,
       },
     });
-    this.ordersGateway.emitOrderAvailable(this.toDomain(row));
-    return this.toDomain(row);
+    this.ordersGateway.emitOrderAvailable(orderKeDomain(row));
+    return orderKeDomain(row);
   }
 
   /**
@@ -195,7 +196,7 @@ export class OrdersService {
     // order apa adanya, tanpa menulis dan tanpa event. expectedVersion
     // sengaja tidak dicek di sini (alasannya di komentar fungsi).
     if (current.status === nextStatus) {
-      return this.toDomain(current);
+      return orderKeDomain(current);
     }
 
     // Cek 5: sumber tidak cocok dengan target jadi 409 INVALID_TRANSITION
@@ -247,7 +248,7 @@ export class OrdersService {
         updatedAt: updated.updatedAt.toISOString(),
       });
 
-      return this.toDomain(updated);
+      return orderKeDomain(updated);
     } catch (err) {
       // Cek 7: OCC conflict jadi 409 VERSION_CONFLICT (pola sama dengan
       // releaseToPool/acceptOrder).
@@ -279,7 +280,7 @@ export class OrdersService {
     // respons pertama hilang di jalan: order sudah miliknya, jadi dibalas
     // apa adanya tanpa menulis dan tanpa event baru.
     if (current.driverId === driverId && current.status === OrderStatusDb.PREPARING) {
-      return this.toDomain(current);
+      return orderKeDomain(current);
     }
 
     // Role check: harus DRIVER (dipastikan di controller via @CurrentUser('role'))
@@ -326,7 +327,7 @@ export class OrdersService {
       // Broadcast ke drivers:available bahwa order sudah taken
       this.ordersGateway.emitOrderUnavailable(id, 'accepted');
 
-      return this.toDomain(updated);
+      return orderKeDomain(updated);
     } catch (err) {
       // OCC conflict: version mismatch jadi 409 VERSION_CONFLICT.
       // Body object di-pass langsung ke ConflictException supaya Nest HTTP
@@ -458,7 +459,7 @@ export class OrdersService {
         current.cancelledBy === driverId &&
         current.version === expectedVersion + 1
       ) {
-        return this.toDomain(current);
+        return orderKeDomain(current);
       }
       // 2b: versi beda -> 409 ORDER_REASSIGNED.
       if (current.version !== expectedVersion) {
@@ -710,8 +711,8 @@ export class OrdersService {
     });
     // Kabari pool setelah transaksi selesai. Kalau dikirim lebih dulu lalu
     // transaksi gagal, pool sempat melihat order yang sebenarnya tidak lepas.
-    this.ordersGateway.emitOrderAvailable(this.toDomain(updated));
-    return this.toDomain(updated);
+    this.ordersGateway.emitOrderAvailable(orderKeDomain(updated));
+    return orderKeDomain(updated);
   }
 
   /**
@@ -778,40 +779,6 @@ export class OrdersService {
       city: address?.city,
       createdAt: row.createdAt.toISOString(),
       version: row.version,
-    };
-  }
-
-  private toDomain(row: {
-    id: string;
-    customerId: string;
-    driverId: string | null;
-    status: OrderStatusDb;
-    itemsJson: unknown;
-    addressJson: unknown;
-    totalCents: number;
-    currency: string;
-    notes: string | null;
-    version: number;
-    createdAt: Date;
-    updatedAt: Date;
-    cancelledBy: string | null;
-    cancelReason: string | null;
-  }): Order {
-    return {
-      id: row.id,
-      customerId: row.customerId,
-      driverId: row.driverId ?? undefined,
-      status: row.status as unknown as OrderStatus,
-      items: row.itemsJson as Order['items'],
-      deliveryAddress: row.addressJson as Order['deliveryAddress'],
-      totalCents: row.totalCents,
-      currency: row.currency,
-      notes: row.notes ?? undefined,
-      cancelledBy: row.cancelledBy ?? undefined,
-      cancelReason: row.cancelReason ?? undefined,
-      version: row.version,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
     };
   }
 }

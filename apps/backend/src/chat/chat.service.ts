@@ -3,6 +3,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 
 import type { ChatMessage } from '@delivery/shared';
 
+import { chatKeDomain } from './chat.mapper';
 import { SendChatMessageDto } from './chat.dto';
 
 /**
@@ -54,7 +55,7 @@ export class ChatService {
       where: { roomId, deletedAt: null },
       orderBy: { createdAt: 'asc' },
     });
-    return rows.map(this.toDomain);
+    return rows.map(chatKeDomain);
   }
 
   /**
@@ -95,7 +96,7 @@ export class ChatService {
           throw new ForbiddenException('Pesan ini bukan milik Anda di room ini');
         }
         // Idempoten: kembalikan baris yang ada tanpa mengubah apa pun
-        return { message: this.toDomain(existing), created: false };
+        return { message: chatKeDomain(existing), created: false };
       }
     }
 
@@ -113,7 +114,7 @@ export class ChatService {
           serverCreatedAt: now,
         },
       });
-      return { message: this.toDomain(row), created: true };
+      return { message: chatKeDomain(row), created: true };
     } catch (err: unknown) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         const existing = await this.prisma.chatMessage.findUnique({
@@ -126,35 +127,9 @@ export class ChatService {
         if (existing.senderId !== senderId || existing.roomId !== input.roomId) {
           throw new ForbiddenException('Pesan ini bukan milik Anda di room ini');
         }
-        return { message: this.toDomain(existing), created: false };
+        return { message: chatKeDomain(existing), created: false };
       }
       throw err;
     }
   }
-
-  private toDomain = (row: {
-    id: string;
-    roomId: string;
-    senderId: string;
-    body: string;
-    attachmentJson: unknown;
-    status: string;
-    clientCreatedAt: Date;
-    serverCreatedAt: Date | null;
-    version: number;
-    createdAt: Date;
-    updatedAt: Date;
-  }): ChatMessage => ({
-    id: row.id,
-    roomId: row.roomId,
-    senderId: row.senderId,
-    body: row.body,
-    attachment: (row.attachmentJson as ChatMessage['attachment']) ?? undefined,
-    status: row.status as ChatMessage['status'],
-    clientCreatedAt: row.clientCreatedAt.toISOString(),
-    serverCreatedAt: row.serverCreatedAt?.toISOString(),
-    version: row.version,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  });
 }
