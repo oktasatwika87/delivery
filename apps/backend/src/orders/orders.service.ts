@@ -42,6 +42,44 @@ export interface FindAvailableResult {
   hasMore: boolean;
 }
 
+/** Galat 409: order sudah diubah permintaan lain sejak dibaca app. */
+function galatVersiBentrok(): ConflictException {
+  return new ConflictException({
+    code: 'VERSION_CONFLICT',
+    message: 'Order sudah diubah oleh permintaan lain. Muat ulang lalu coba lagi.',
+  });
+}
+
+/**
+ * Update dengan syarat versi yang tidak menemukan baris (P2025) berarti versinya
+ * sudah beda. Galat lain dikembalikan apa adanya.
+ */
+function versiBentrokAtau(err: unknown): unknown {
+  const { code } = err as { code?: string };
+  return code === 'P2025' ? galatVersiBentrok() : err;
+}
+
+/**
+ * Galat untuk driver yang bukan pemegang order. Versi beda berarti order sudah
+ * berpindah sejak dibaca app (409), versi sama berarti memang bukan miliknya
+ * (403).
+ */
+function galatBukanPemegang(
+  versi: number,
+  versiKiriman: number,
+): ConflictException | ForbiddenException {
+  if (versi !== versiKiriman) {
+    return new ConflictException({
+      code: 'ORDER_REASSIGNED',
+      message: 'Order ini sudah dipindahkan ke driver lain.',
+    });
+  }
+  return new ForbiddenException({
+    code: 'ORDER_NOT_ASSIGNED',
+    message: 'Order ini tidak ditugaskan ke Anda',
+  });
+}
+
 @Injectable()
 export class OrdersService {
   constructor(
@@ -167,21 +205,9 @@ export class OrdersService {
     const current = await this.prisma.order.findUnique({ where: { id } });
     if (!current) throw new NotFoundException(`Order ${id} tidak ditemukan`);
 
-    // Cek 2: driver order bukan pemanggil. Versi beda berarti order sudah
-    // berpindah ke driver lain sejak aplikasi membacanya (409). Versi sama
-    // berarti order memang bukan milik pemanggil (403). Pola sama dengan
-    // cabang yang sama di cancelOrder di file ini.
+    // Cek 2: driver order bukan pemanggil.
     if (current.driverId !== userId) {
-      if (current.version !== expectedVersion) {
-        throw new ConflictException({
-          code: 'ORDER_REASSIGNED',
-          message: 'Order ini sudah dipindahkan ke driver lain.',
-        });
-      }
-      throw new ForbiddenException({
-        code: 'ORDER_NOT_ASSIGNED',
-        message: 'Order ini tidak ditugaskan ke Anda',
-      });
+      throw galatBukanPemegang(current.version, expectedVersion);
     }
 
     // Cek 3: target bukan OUT_FOR_DELIVERY atau DELIVERED jadi 403
@@ -250,16 +276,8 @@ export class OrdersService {
 
       return orderKeDomain(updated);
     } catch (err) {
-      // Cek 7: OCC conflict jadi 409 VERSION_CONFLICT (pola sama dengan
-      // releaseToPool/acceptOrder).
-      const error = err as { code?: string };
-      if (error.code === 'P2025') {
-        throw new ConflictException({
-          code: 'VERSION_CONFLICT',
-          message: 'Order sudah diubah oleh permintaan lain. Muat ulang lalu coba lagi.',
-        });
-      }
-      throw err;
+      // Cek 7: versi beda jadi 409 VERSION_CONFLICT.
+      throw versiBentrokAtau(err);
     }
   }
 
@@ -329,18 +347,7 @@ export class OrdersService {
 
       return orderKeDomain(updated);
     } catch (err) {
-      // OCC conflict: version mismatch jadi 409 VERSION_CONFLICT.
-      // Body object di-pass langsung ke ConflictException supaya Nest HTTP
-      // exception filter serialize { code, message } as-is, pola sama
-      // dengan cancelOrder/rejectOrder.
-      const error = err as { code?: string };
-      if (error.code === 'P2025') {
-        throw new ConflictException({
-          code: 'VERSION_CONFLICT',
-          message: 'Order sudah diubah oleh permintaan lain. Muat ulang lalu coba lagi.',
-        });
-      }
-      throw err;
+      throw versiBentrokAtau(err);
     }
   }
 
@@ -370,20 +377,9 @@ export class OrdersService {
     const current = await this.prisma.order.findUnique({ where: { id } });
     if (!current) throw new NotFoundException(`Order ${id} tidak ditemukan`);
 
-    // Cek 2: pemilik dulu. Versi beda berarti order sudah berpindah sejak
-    // aplikasi membacanya (409, aplikasi berhenti mengirim ulang). Versi sama
-    // berarti order memang bukan milik pemanggil (403).
+    // Cek 2: pemilik dulu.
     if (current.driverId !== driverId) {
-      if (current.version !== expectedVersion) {
-        throw new ConflictException({
-          code: 'ORDER_REASSIGNED',
-          message: 'Order ini sudah dipindahkan ke driver lain.',
-        });
-      }
-      throw new ForbiddenException({
-        code: 'ORDER_NOT_ASSIGNED',
-        message: 'Order ini tidak ditugaskan ke Anda',
-      });
+      throw galatBukanPemegang(current.version, expectedVersion);
     }
 
     // Cek 3: status bukan ASSIGNED -> 409.
@@ -461,18 +457,8 @@ export class OrdersService {
       ) {
         return orderKeDomain(current);
       }
-      // 2b: versi beda -> 409 ORDER_REASSIGNED.
-      if (current.version !== expectedVersion) {
-        throw new ConflictException({
-          code: 'ORDER_REASSIGNED',
-          message: 'Order ini sudah dipindahkan ke driver lain.',
-        });
-      }
-      // 2c: driver lain dengan versi sama -> 403.
-      throw new ForbiddenException({
-        code: 'ORDER_NOT_ASSIGNED',
-        message: 'Order ini tidak ditugaskan ke Anda',
-      });
+      // 2b dan 2c.
+      throw galatBukanPemegang(current.version, expectedVersion);
     }
 
     // Cek 3: status yang bisa dibatalkan.
@@ -542,10 +528,7 @@ export class OrdersService {
     }
 
     if (current.version !== expectedVersion) {
-      throw new ConflictException({
-        code: 'VERSION_CONFLICT',
-        message: 'Order sudah diubah oleh permintaan lain. Muat ulang lalu coba lagi.',
-      });
+      throw galatVersiBentrok();
     }
 
     if (current.status !== OrderStatusDb.PREPARING || current.driverId === null) {
@@ -699,14 +682,7 @@ export class OrdersService {
           },
         });
       } catch (err) {
-        const error = err as { code?: string };
-        if (error.code === 'P2025') {
-          throw new ConflictException({
-            code: 'VERSION_CONFLICT',
-            message: 'Order sudah diubah oleh permintaan lain. Muat ulang lalu coba lagi.',
-          });
-        }
-        throw err;
+        throw versiBentrokAtau(err);
       }
     });
     // Kabari pool setelah transaksi selesai. Kalau dikirim lebih dulu lalu
