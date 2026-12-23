@@ -11,11 +11,9 @@
  * 3. handleConnection - CUSTOMER sah: join room id sendiri, bukan drivers:available
  * 4. handleConnection - tanpa userId: socket diputus
  * 5. handleConnection - role tidak dikenal: socket diputus
- * 6. handleDisconnect - cleanup userSockets map
- * 7. handleDisconnect - last socket deleted -> remove map entry
- * 8. emitOrderAvailable - broadcasts to room with minimal payload
- * 9. emitOrderUnavailable - broadcasts with correct reason enum
- * 10. emitOrderCodCollected - broadcasts to customer, no status/version field
+ * 6. emitOrderAvailable - broadcasts to room with minimal payload
+ * 7. emitOrderUnavailable - broadcasts with correct reason enum
+ * 8. emitOrderCodCollected - broadcasts to customer, no status/version field
  */
 
 import { type JwtService } from '@nestjs/jwt';
@@ -133,44 +131,6 @@ describe('OrdersGateway', () => {
 
       expect(socket.disconnect).toHaveBeenCalled();
       expect(socket.join).not.toHaveBeenCalled();
-    });
-  });
-
-  // ===== handleDisconnect tests =====
-
-  describe('handleDisconnect', () => {
-    test('cleanup userSockets map - removes socket from set', async () => {
-      const socket = makeMockSocket();
-      socket.data['userId'] = 'driver-uuid';
-
-      // Pre-populate: driver has 2 sockets
-      (gateway as any).userSockets.set('driver-uuid', new Set(['socket-999', 'socket-123']));
-
-      gateway.handleDisconnect(socket);
-
-      const sockets = (gateway as any).userSockets.get('driver-uuid');
-      expect(sockets?.has('socket-123')).toBe(false);
-      expect(sockets?.has('socket-999')).toBe(true);
-    });
-
-    test('last socket deleted -> remove map entry', async () => {
-      const socket = makeMockSocket();
-      socket.data['userId'] = 'driver-uuid';
-
-      // Pre-populate: driver has only this socket
-      (gateway as any).userSockets.set('driver-uuid', new Set(['socket-123']));
-
-      gateway.handleDisconnect(socket);
-
-      expect((gateway as any).userSockets.has('driver-uuid')).toBe(false);
-    });
-
-    test('no userId on socket jadi no-op', () => {
-      const socket = makeMockSocket();
-      // socket.data['userId'] is undefined
-
-      expect(() => gateway.handleDisconnect(socket)).not.toThrow();
-      expect((gateway as any).userSockets.size).toBe(0);
     });
   });
 

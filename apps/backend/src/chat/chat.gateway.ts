@@ -4,7 +4,6 @@ import {
   SubscribeMessage,
   OnGatewayInit,
   OnGatewayConnection,
-  OnGatewayDisconnect,
   ConnectedSocket,
   MessageBody,
 } from '@nestjs/websockets';
@@ -22,17 +21,14 @@ import { createSocketAuthMiddleware } from '../auth/socket-auth';
  * WebSocket Gateway untuk chat real-time.
  *
  * Auth: JWT diverifikasi di middleware namespace (lihat socket-auth.ts)
- * yang dipasang lewat afterInit. handleConnection tinggal membaca userId
- * dari socket.data, lalu melacak socket per user.
+ * yang dipasang lewat afterInit. handleConnection tinggal memastikan userId
+ * ada di socket.data.
  * roomId = orderId kontrak yang sama dengan ChatService.
  * Ownership validasi dilakukan via ChatService.validateRoomAccess().
  */
 @WebSocketGateway({ namespace: '/chat', cors: true })
-export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
+export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
   @WebSocketServer() server!: Server;
-
-  // Track client sockets per user untuk cleanup saat disconnect
-  private userSockets = new Map<string, Set<string>>();
 
   constructor(
     private readonly chatService: ChatService,
@@ -55,27 +51,6 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     if (typeof userId !== 'string' || userId.length === 0) {
       client.disconnect();
       return;
-    }
-
-    // Track socket per user
-    const existing = this.userSockets.get(userId);
-    if (existing) {
-      existing.add(client.id);
-    } else {
-      this.userSockets.set(userId, new Set([client.id]));
-    }
-  }
-
-  /**
-   * Cleanup state saat client disconnect.
-   */
-  handleDisconnect(client: Socket): void {
-    const userId = client.data['userId'] as string | undefined;
-    if (userId) {
-      this.userSockets.get(userId)?.delete(client.id);
-      if (this.userSockets.get(userId)?.size === 0) {
-        this.userSockets.delete(userId);
-      }
     }
   }
 

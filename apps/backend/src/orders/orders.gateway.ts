@@ -3,7 +3,6 @@ import {
   WebSocketServer,
   OnGatewayInit,
   OnGatewayConnection,
-  OnGatewayDisconnect,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
@@ -37,11 +36,10 @@ import { createSocketAuthMiddleware, isUserRole } from '../auth/socket-auth';
  * tidak sah sebelum klien sempat melihat connect).
  */
 @WebSocketGateway({ namespace: '/orders', cors: true })
-export class OrdersGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
+export class OrdersGateway implements OnGatewayInit, OnGatewayConnection {
   @WebSocketServer() server!: Server;
 
   private static readonly DRIVERS_AVAILABLE_ROOM = 'drivers:available';
-  private readonly userSockets = new Map<string, Set<string>>();
 
   constructor(private readonly jwtService: JwtService) {}
 
@@ -62,11 +60,6 @@ export class OrdersGateway implements OnGatewayInit, OnGatewayConnection, OnGate
       return;
     }
 
-    // Track per-user (cleanup on disconnect)
-    const existing = this.userSockets.get(userId) ?? new Set<string>();
-    existing.add(client.id);
-    this.userSockets.set(userId, existing);
-
     // Driver joins global pool room (untuk order:available/unavailable events)
     if (role === UserRole.DRIVER) {
       client.join(OrdersGateway.DRIVERS_AVAILABLE_ROOM);
@@ -79,16 +72,6 @@ export class OrdersGateway implements OnGatewayInit, OnGatewayConnection, OnGate
     // room apapun, jadi emit-nya nyasar.
     if (role === UserRole.CUSTOMER) {
       client.join(userId);
-    }
-  }
-
-  handleDisconnect(client: Socket): void {
-    const userId = client.data['userId'] as string | undefined;
-    if (userId) {
-      this.userSockets.get(userId)?.delete(client.id);
-      if (this.userSockets.get(userId)?.size === 0) {
-        this.userSockets.delete(userId);
-      }
     }
   }
 
