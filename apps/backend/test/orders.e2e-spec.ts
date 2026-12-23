@@ -23,7 +23,7 @@ import { PrismaClient, OrderStatusDb } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
 import { AppModule } from '../src/app.module';
-import { UserRole, OrderStatus, type ReleasedOrder } from '@delivery/shared';
+import { UserRole, OrderStatus, type ReleasedOrder, type SyncRecordPull } from '@delivery/shared';
 
 describe('Orders (e2e) - accept/reject', () => {
   let app: INestApplication;
@@ -1806,6 +1806,93 @@ describe('Orders (e2e) - accept/reject', () => {
         .expect(200);
 
       expect(resp.body.releasedOrders).toEqual([]);
+    });
+  });
+
+  // Chat order yang pindah driver. Driver2 sudah pernah sinkron, dan kursornya
+  // lebih baru dari chat order itu karena ia memegang order lain sesudahnya.
+  describe('GET /sync/pull: chat order yang baru dipegang driver', () => {
+    const deviceId = 'e2e-device-chat-pindah';
+    const orderPindahId = 'e2e00000-0000-0000-0000-0000000004a1';
+    const orderLainId = 'e2e00000-0000-0000-0000-0000000004b1';
+    const chatPindahId = 'e2e00000-0000-0000-0000-0000000004c1';
+    const chatLainId = 'e2e00000-0000-0000-0000-0000000004c2';
+    const satuJamLalu = new Date(Date.now() - 60 * 60_000);
+    const setengahJamLalu = new Date(Date.now() - 30 * 60_000);
+
+    async function buatOrder(id: string, status: OrderStatusDb, driverId: string | null, waktu: Date) {
+      await prisma.order.create({
+        data: {
+          id,
+          customerId: customerUserId,
+          driverId,
+          status,
+          itemsJson: [],
+          addressJson: { street: 'Test', city: 'Denpasar' },
+          totalCents: 50000,
+          currency: 'IDR',
+          updatedAt: waktu,
+        },
+      });
+    }
+
+    async function buatChat(id: string, roomId: string) {
+      await prisma.chatMessage.create({
+        data: {
+          id,
+          roomId,
+          senderId: customerUserId,
+          body: 'Pagar warna hijau',
+          status: 'SENT',
+          clientCreatedAt: satuJamLalu,
+          serverCreatedAt: satuJamLalu,
+          updatedAt: satuJamLalu,
+        },
+      });
+    }
+
+    async function tarik(since?: string) {
+      const kueri = since ? `&since=${encodeURIComponent(since)}` : '';
+      const resp = await request(app.getHttpServer())
+        .get(`/sync/pull?deviceId=${deviceId}${kueri}`)
+        .set('Authorization', `Bearer ${driver2Token}`)
+        .expect(200);
+      const records: SyncRecordPull[] = resp.body.records;
+      const kursor: string = resp.body.nextCursor;
+      return { ids: records.map((r) => r.id), kursor };
+    }
+
+    afterAll(async () => {
+      await prisma.syncCursor.deleteMany({ where: { deviceId } });
+      await prisma.chatMessage.deleteMany({ where: { id: { in: [chatPindahId, chatLainId] } } });
+      await cleanupOrder(orderPindahId);
+      await cleanupOrder(orderLainId);
+    });
+
+    test('chat lama ikut sekali saat order diterima, chat order lain tidak ikut lagi', async () => {
+      await buatOrder(orderPindahId, OrderStatusDb.ASSIGNED, null, satuJamLalu);
+      await buatChat(chatPindahId, orderPindahId);
+      await buatOrder(orderLainId, OrderStatusDb.DELIVERED, driver2UserId, setengahJamLalu);
+      await buatChat(chatLainId, orderLainId);
+
+      const awal = await tarik();
+      expect(awal.ids).toContain(chatLainId);
+      expect(awal.ids).not.toContain(chatPindahId);
+      expect(awal.kursor).toBe(setengahJamLalu.toISOString());
+
+      await request(app.getHttpServer())
+        .post(`/orders/${orderPindahId}/accept`)
+        .set('Authorization', `Bearer ${driver2Token}`)
+        .send({ version: 1 })
+        .expect(200);
+
+      const sesudahTerima = await tarik(awal.kursor);
+      expect(sesudahTerima.ids).toContain(orderPindahId);
+      expect(sesudahTerima.ids).toContain(chatPindahId);
+      expect(sesudahTerima.ids).not.toContain(chatLainId);
+
+      const berikutnya = await tarik(sesudahTerima.kursor);
+      expect(berikutnya.ids).toEqual([]);
     });
   });
 

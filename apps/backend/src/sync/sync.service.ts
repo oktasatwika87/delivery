@@ -104,6 +104,24 @@ export class SyncService {
       }),
     ]);
 
+    // Order yang baru dipegang driver bisa sudah punya chat dari sebelumnya,
+    // dan chat itu lebih tua dari kursornya. Menerima order mengubah
+    // updatedAt order, jadi chat lamanya dikirim bersama order yang berubah.
+    // Batas lte membuat pesan yang sudah terambil di atas tidak dikirim dua
+    // kali, dan kursor tidak ikut bergeser.
+    const orderDriverBerubah = since
+      ? orders.filter((o) => o.driverId === userId).map((o) => o.id)
+      : [];
+    const chatLama =
+      orderDriverBerubah.length > 0
+        ? await this.prisma.chatMessage.findMany({
+            where: {
+              updatedAt: { lte: sinceDate },
+              roomId: { in: orderDriverBerubah },
+            },
+          })
+        : [];
+
     // Order yang menurut HP masih dipegang pemanggil tapi di server sudah
     // bukan miliknya. Hanya id dan versi yang dikirim, karena pemanggil
     // sudah tidak berhak melihat data order itu. Disaring di kode, bukan
@@ -137,7 +155,7 @@ export class SyncService {
         serverVersion: p.version,
         data: this.paymentToDomain(p),
       })),
-      ...chats.map((c) => ({
+      ...[...chatLama, ...chats].map((c) => ({
         entityType: 'chat_message' as const,
         id: c.id,
         deleted: !!c.deletedAt,

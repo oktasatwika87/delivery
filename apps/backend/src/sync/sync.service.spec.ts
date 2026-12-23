@@ -1663,6 +1663,124 @@ describe('SyncService.pullSince', () => {
   });
 });
 
+// Order yang baru dipegang driver bisa sudah punya chat dari sebelumnya. Chat
+// itu lebih tua dari kursor driver, jadi harus ikut dikirim bersama ordernya.
+describe('SyncService.pullSince: chat lama order yang berubah', () => {
+  const driver = 'driver-uuid';
+  const customer = 'customer-uuid';
+  const kursor = new Date('2026-12-01T10:00:00.000Z');
+  const sebelumKursor = new Date('2026-12-01T09:00:00.000Z');
+  const sesudahKursor = new Date('2026-12-01T11:00:00.000Z');
+
+  interface SyaratChat {
+    roomId: { in: string[] };
+    updatedAt: { gt?: Date; lte?: Date };
+  }
+
+  function buatOrder(id: string, updatedAt: Date) {
+    return {
+      id,
+      customerId: customer,
+      driverId: driver,
+      status: 'PREPARING',
+      itemsJson: [],
+      addressJson: { recipientName: 'A', phone: '0812', street: 'Jl A', city: 'Denpasar', postalCode: '80111' },
+      totalCents: 50000,
+      currency: 'IDR',
+      notes: null,
+      version: 2,
+      createdAt: sebelumKursor,
+      updatedAt,
+      deletedAt: null,
+    };
+  }
+
+  function buatChat(id: string, roomId: string, updatedAt: Date) {
+    return {
+      id,
+      roomId,
+      senderId: customer,
+      body: 'Pagar warna hijau',
+      attachmentJson: null,
+      status: 'SENT',
+      clientCreatedAt: updatedAt,
+      serverCreatedAt: updatedAt,
+      version: 1,
+      createdAt: updatedAt,
+      updatedAt,
+      deletedAt: null,
+    };
+  }
+
+  const orderBaru = buatOrder('order-baru', sesudahKursor);
+  const orderDiam = buatOrder('order-diam', sebelumKursor);
+  const semuaChat = [
+    buatChat('chat-baru-lama', 'order-baru', sebelumKursor),
+    buatChat('chat-baru-tepat', 'order-baru', kursor),
+    buatChat('chat-baru-segar', 'order-baru', sesudahKursor),
+    buatChat('chat-diam-lama', 'order-diam', sebelumKursor),
+  ];
+
+  // Tiruan chat menyaring sungguhan menurut syarat waktu dan ruang, jadi yang
+  // diperiksa isi balasannya, bukan bentuk kuerinya.
+  async function tarik(userId: string, since: string | null) {
+    const cariChat = jest.fn(({ where }: { where: SyaratChat }) =>
+      Promise.resolve(
+        semuaChat.filter((c) => {
+          const { gt, lte } = where.updatedAt;
+          if (gt && !(c.updatedAt > gt)) return false;
+          if (lte && !(c.updatedAt <= lte)) return false;
+          return where.roomId.in.includes(c.roomId);
+        }),
+      ),
+    );
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        SyncService,
+        {
+          provide: PrismaClient,
+          useValue: {
+            order: {
+              findMany: jest
+                .fn()
+                .mockResolvedValueOnce([orderBaru, orderDiam])
+                .mockResolvedValueOnce(since ? [orderBaru] : [orderBaru, orderDiam]),
+            },
+            payment: { findMany: jest.fn().mockResolvedValue([]) },
+            chatMessage: { findMany: cariChat },
+            syncCursor: { upsert: jest.fn() },
+            user: { updateMany: jest.fn() },
+          },
+        },
+        { provide: ChatService, useValue: { send: jest.fn() } },
+        { provide: ChatGateway, useValue: { emitNewMessage: jest.fn() } },
+      ],
+    }).compile();
+    const hasil = await module.get(SyncService).pullSince('device-a', userId, since);
+    const chat = hasil.records.filter((r) => r.entityType === 'chat_message').map((r) => r.id);
+    return { chat: chat.sort(), kursor: hasil.nextCursor };
+  }
+
+  it('driver menerima chat lama order yang berubah, masing-masing sekali', async () => {
+    const { chat, kursor: berikutnya } = await tarik(driver, kursor.toISOString());
+
+    expect(chat).toEqual(['chat-baru-lama', 'chat-baru-segar', 'chat-baru-tepat']);
+    expect(berikutnya).toBe(sesudahKursor.toISOString());
+  });
+
+  it('customer hanya menerima chat sesudah kursor, karena ia pemilik order sejak awal', async () => {
+    const { chat } = await tarik(customer, kursor.toISOString());
+
+    expect(chat).toEqual(['chat-baru-segar']);
+  });
+
+  it('tarikan pertama tanpa kursor tidak mengirim chat dua kali', async () => {
+    const { chat } = await tarik(driver, null);
+
+    expect(chat).toEqual(['chat-baru-lama', 'chat-baru-segar', 'chat-baru-tepat', 'chat-diam-lama']);
+  });
+});
+
 // parseHeldOrderIds: fungsi murni untuk pull. Mengubah query `heldOrderIds`
 // (id dipisah koma) jadi daftar id yang sah, tanpa pernah melempar galat.
 describe('parseHeldOrderIds', () => {
