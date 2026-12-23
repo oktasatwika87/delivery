@@ -21,7 +21,8 @@
 
 import { LocationManager } from '@maplibre/maplibre-react-native';
 import type { Location } from '@maplibre/maplibre-react-native';
-import { PermissionsAndroid } from 'react-native';
+import { AppState, PermissionsAndroid } from 'react-native';
+import type { AppStateStatus } from 'react-native';
 import { locationService } from './location';
 
 type LocationListener = (location: Location) => void;
@@ -282,6 +283,148 @@ describe('locationService', () => {
       (locationService as any).permissionStatus = 'never_asked';
 
       expect(locationService.hasPermission()).toBe(false);
+    });
+  });
+
+  describe('izin diberikan setelah sempat ditolak', () => {
+    type PendengarAppState = (status: AppStateStatus) => void;
+
+    const pendengarAppState = new Set<PendengarAppState>();
+
+    // Kirim status app ke semua pendengar AppState yang terpasang.
+    const ubahStatusApp = (status: AppStateStatus): void => {
+      pendengarAppState.forEach((pendengar) => pendengar(status));
+    };
+
+    // Tunggu antrean promise selesai.
+    const tungguSelesai = (): Promise<void> =>
+      new Promise<void>((selesai) => setImmediate(() => selesai()));
+
+    beforeEach(() => {
+      jest.mocked(PermissionsAndroid.request).mockReset();
+      jest.mocked(PermissionsAndroid.check).mockReset();
+      jest.mocked(AppState.addEventListener).mockReset();
+      pendengarAppState.clear();
+
+      jest.mocked(AppState.addEventListener).mockImplementation((_tipe, pendengar) => {
+        pendengarAppState.add(pendengar);
+        return {
+          remove: () => {
+            pendengarAppState.delete(pendengar);
+          },
+        };
+      });
+
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    test('izin dari layar lain menyalakan GPS untuk semua pendengar', async () => {
+      jest.mocked(PermissionsAndroid.request)
+        .mockResolvedValueOnce('denied')
+        .mockResolvedValueOnce('granted');
+
+      const posisiA: Location[] = [];
+      const posisiB: Location[] = [];
+
+      const lepasA = await subscribe((loc) => posisiA.push(loc));
+      expect(LocationManager.addListener).not.toHaveBeenCalled();
+
+      const lepasB = await subscribe((loc) => posisiB.push(loc));
+      expect(LocationManager.addListener).toHaveBeenCalledTimes(1);
+
+      const bridgeListener = jest.mocked(LocationManager.addListener).mock.calls[0][0];
+      bridgeListener(makeLocation(-6.175, 106.827));
+
+      expect(posisiA).toHaveLength(1);
+      expect(posisiB).toHaveLength(1);
+      expect(pendengarAppState.size).toBe(0);
+
+      lepasA();
+      lepasB();
+    });
+
+    test('izin dari Pengaturan menyalakan GPS waktu app kembali ke depan', async () => {
+      jest.mocked(PermissionsAndroid.request).mockResolvedValue('never_ask_again');
+      jest.mocked(PermissionsAndroid.check).mockResolvedValue(true);
+
+      const posisi: Location[] = [];
+      const lepas = await subscribe((loc) => posisi.push(loc));
+
+      ubahStatusApp('background');
+      expect(PermissionsAndroid.check).not.toHaveBeenCalled();
+
+      ubahStatusApp('active');
+      await tungguSelesai();
+
+      expect(PermissionsAndroid.check).toHaveBeenCalledTimes(1);
+      expect(LocationManager.addListener).toHaveBeenCalledTimes(1);
+
+      const bridgeListener = jest.mocked(LocationManager.addListener).mock.calls[0][0];
+      bridgeListener(makeLocation(-6.2, 106.85));
+      expect(posisi).toHaveLength(1);
+
+      expect(PermissionsAndroid.request).toHaveBeenCalledTimes(1);
+      expect(pendengarAppState.size).toBe(0);
+
+      lepas();
+    });
+
+    test('izin yang belum ada tidak menyalakan GPS dan dialog tidak muncul lagi', async () => {
+      jest.mocked(PermissionsAndroid.request).mockResolvedValue('never_ask_again');
+      jest.mocked(PermissionsAndroid.check).mockResolvedValue(false);
+
+      const lepas = await subscribe(() => {});
+
+      ubahStatusApp('active');
+      await tungguSelesai();
+
+      expect(PermissionsAndroid.check).toHaveBeenCalledTimes(1);
+      expect(LocationManager.addListener).not.toHaveBeenCalled();
+      expect(PermissionsAndroid.request).toHaveBeenCalledTimes(1);
+      expect(pendengarAppState.size).toBe(1);
+
+      lepas();
+      expect(pendengarAppState.size).toBe(0);
+    });
+
+    test('GPS mati setelah semua lepas, termasuk yang mendaftar waktu ditolak', async () => {
+      jest.mocked(PermissionsAndroid.request)
+        .mockResolvedValueOnce('denied')
+        .mockResolvedValueOnce('granted');
+
+      const lepasA = await subscribe(() => {});
+      const lepasB = await subscribe(() => {});
+
+      expect(LocationManager.addListener).toHaveBeenCalledTimes(1);
+
+      lepasB();
+      expect(LocationManager.removeListener).not.toHaveBeenCalled();
+
+      lepasA();
+      expect(LocationManager.removeListener).toHaveBeenCalledTimes(1);
+    });
+
+    test('pendengar yang lepas waktu izin sedang dicek tidak menyalakan GPS', async () => {
+      jest.mocked(PermissionsAndroid.request).mockResolvedValue('denied');
+
+      let selesaikanCheck: (nilai: boolean) => void = () => {};
+      const janjiCheck = new Promise<boolean>((selesai) => {
+        selesaikanCheck = selesai;
+      });
+      jest.mocked(PermissionsAndroid.check).mockReturnValue(janjiCheck);
+
+      const lepas = await subscribe(() => {});
+
+      ubahStatusApp('active');
+      expect(PermissionsAndroid.check).toHaveBeenCalledTimes(1);
+
+      lepas();
+
+      selesaikanCheck(true);
+      await tungguSelesai();
+
+      expect(LocationManager.addListener).not.toHaveBeenCalled();
     });
   });
 

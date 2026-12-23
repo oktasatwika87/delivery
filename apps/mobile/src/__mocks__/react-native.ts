@@ -346,6 +346,9 @@ const PermissionsAndroid = {
     NEVER_ASK_AGAIN: 'never_ask_again',
   },
   request: jest.fn().mockResolvedValue('granted'),
+  // check dipakai saat app kembali ke depan, buat tahu izin lokasi sudah
+  // diberikan lewat Pengaturan atau belum.
+  check: jest.fn().mockResolvedValue(false),
 };
 
 // AppState stub: dipakai hook yang perlu tahu app di depan atau di latar.

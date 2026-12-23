@@ -13,9 +13,9 @@
  *   - Android API 23+ mewajibkan runtime permission request via PermissionsAndroid
  *     SEBELUM LocationManager.addListener() dipanggil.
  *   - Fallback-nya: request permission di dalam subscribe(), baru aktifkan listener.
- *   - Kalau permission denied, subscriber tetap ditambahkan tapi tidak akan dapat
- *     update (silent, caller bisa panggil requestPermission() sendiri untuk
- *     menangani UI explainer).
+ *   - Kalau permission ditolak, pendengar tetap ditambahkan lalu menunggu.
+ *     Begitu izinnya diberikan, dari layar lain atau dari Pengaturan, semua
+ *     pendengar mulai menerima posisi tanpa app perlu dibuka ulang.
  *
  * Catatan:
  *   - Lokasi TIDAK dikirim lewat socket.io chat, dua concern ini independen.
@@ -27,7 +27,8 @@
 
 import { LocationManager } from '@maplibre/maplibre-react-native';
 import type { Location } from '@maplibre/maplibre-react-native';
-import { Platform, PermissionsAndroid } from 'react-native';
+import { AppState, Platform, PermissionsAndroid } from 'react-native';
+import type { NativeEventSubscription } from 'react-native';
 
 export type { Location } from '@maplibre/maplibre-react-native';
 
@@ -62,6 +63,7 @@ class LocationServiceImpl implements LocationService {
   private readonly bridgeListener: Listener;
   private permissionStatus: PermissionStatus = 'never_asked';
   private isListening = false;
+  private langgananAppState: NativeEventSubscription | null = null;
 
   constructor() {
     this.bridgeListener = (location) => {
@@ -112,47 +114,102 @@ class LocationServiceImpl implements LocationService {
   }
 
   async subscribe(listener: Listener): Promise<() => void> {
-    // Request permission if not yet granted
     if (this.permissionStatus !== 'granted') {
       const status = await this.requestPermission();
       if (status !== 'granted') {
-        // Permission denied, add listener anyway (no-op) but don't crash
-        console.warn('[location] subscribe without permission, listener added but will not receive updates');
-        this.listeners.add(listener);
-        return () => {
-          this.listeners.delete(listener);
-        };
-      }
-    }
-
-    // Start native listener on first subscriber
-    if (this.listeners.size === 0 && !this.isListening) {
-      try {
-        LocationManager.addListener(this.bridgeListener);
-        this.isListening = true;
-      } catch (err) {
-        console.error('[location] Failed to add location listener:', err);
-        // Don't add listener to set if native add fails
-        this.listeners.add(listener);
-        return () => {
-          this.listeners.delete(listener);
-        };
+        console.warn('[location] izin lokasi belum ada, posisi dikirim setelah izinnya diberikan');
       }
     }
 
     this.listeners.add(listener);
+    this.sesuaikanGps();
+
     return () => {
       this.listeners.delete(listener);
-      if (this.listeners.size === 0 && this.isListening) {
-        // Last subscriber left, stop native listener
-        try {
-          LocationManager.removeListener(this.bridgeListener);
-          this.isListening = false;
-        } catch (err) {
-          console.error('[location] Failed to remove location listener:', err);
-        }
-      }
+      this.sesuaikanGps();
     };
+  }
+
+  // Cocokkan GPS dengan keadaan sekarang: ada pendengar atau tidak, dan izinnya
+  // sudah ada atau belum.
+  private sesuaikanGps(): void {
+    if (this.listeners.size === 0) {
+      this.berhentiMenunggu();
+      this.matikanGps();
+      return;
+    }
+
+    if (!this.isListening && this.permissionStatus === 'granted') {
+      this.nyalakanGps();
+    }
+
+    if (this.isListening) {
+      this.berhentiMenunggu();
+    } else {
+      this.tungguAppKeDepan();
+    }
+  }
+
+  private nyalakanGps(): void {
+    try {
+      LocationManager.addListener(this.bridgeListener);
+      this.isListening = true;
+    } catch (err) {
+      console.error('[location] Failed to add location listener:', err);
+    }
+  }
+
+  private matikanGps(): void {
+    if (!this.isListening) {
+      return;
+    }
+    try {
+      LocationManager.removeListener(this.bridgeListener);
+      this.isListening = false;
+    } catch (err) {
+      console.error('[location] Failed to remove location listener:', err);
+    }
+  }
+
+  // Tunggu app kembali ke depan, izin lokasi bisa saja sudah diberikan lewat
+  // Pengaturan sementara app ada di belakang.
+  private tungguAppKeDepan(): void {
+    if (this.langgananAppState) {
+      return;
+    }
+    this.langgananAppState = AppState.addEventListener('change', (status) => {
+      if (status === 'active') {
+        void this.cekIzinLagi();
+      }
+    });
+  }
+
+  private berhentiMenunggu(): void {
+    if (!this.langgananAppState) {
+      return;
+    }
+    this.langgananAppState.remove();
+    this.langgananAppState = null;
+  }
+
+  // Cek izin lokasi tanpa memunculkan dialog, dipakai waktu app kembali ke depan.
+  private async cekIzinLagi(): Promise<void> {
+    if (this.permissionStatus !== 'granted') {
+      try {
+        const sudahAda = await PermissionsAndroid.check(
+          PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+        );
+        if (!sudahAda) {
+          return;
+        }
+        this.permissionStatus = 'granted';
+      } catch (err) {
+        console.warn('[location] gagal cek izin lokasi:', err);
+        return;
+      }
+    }
+
+    this.sesuaikanGps();
   }
 
   getLastKnown(): Promise<Location | null> {
