@@ -378,11 +378,9 @@ export function useWilayahPeta(): UseWilayahPeta {
     [bersihkanGalat, naikkanNomor, nomorSekarang, terimaGalat, terimaProgres, tulis],
   );
 
-  /** Batalkan unduhan yang sedang jalan. */
-  const batal = useCallback(
+  /** Hapus paket wilayah dari HP, barisnya langsung balik ke belum. */
+  const buangPaket = useCallback(
     (nama: string) => {
-      const baris = barisRef.current.get(nama);
-      if (!baris || !baris.bisaBatal) return;
       bersihkanGalat(nama);
       naikkanNomor(nama);
       dipantauRef.current.delete(nama);
@@ -402,28 +400,20 @@ export function useWilayahPeta(): UseWilayahPeta {
     [bersihkanGalat, muatUlang, naikkanNomor, tulis],
   );
 
+  /** Batalkan unduhan yang sedang jalan. */
+  const batal = useCallback(
+    (nama: string) => {
+      if (barisRef.current.get(nama)?.bisaBatal) buangPaket(nama);
+    },
+    [buangPaket],
+  );
+
   /** Hapus wilayah yang sudah tersimpan. */
   const hapus = useCallback(
     (nama: string) => {
-      const baris = barisRef.current.get(nama);
-      if (!baris || baris.jenis !== 'tersimpan') return;
-      bersihkanGalat(nama);
-      naikkanNomor(nama);
-      dipantauRef.current.delete(nama);
-      tulis(nama, (lama) => ({
-        ...lama,
-        jenis: 'belum',
-        persen: 0,
-        tersendat: false,
-        bisaBatal: false,
-      }));
-      void offlineStorage.deletePack(nama).catch(() => {
-        if (!hidupRef.current) return;
-        setGalat({ jenis: 'hapus', nama });
-        muatUlang();
-      });
+      if (barisRef.current.get(nama)?.jenis === 'tersimpan') buangPaket(nama);
     },
-    [bersihkanGalat, muatUlang, naikkanNomor, tulis],
+    [buangPaket],
   );
 
   /** Lanjutkan unduhan yang terputus. */
