@@ -317,75 +317,8 @@ export async function enqueueUpdateStatus(
   }
 }
 
-/**
- * Check if an order has any pending actions in the outbox.
- * Used by UI to show a badge/indicator.
- */
-export async function hasPendingAction(orderId: string): Promise<boolean> {
-  const pending = await database
-    .get<PendingActionModel>('pending_actions')
-    .query(
-      Q.where('target_order_id', orderId),
-      Q.where('status', Q.oneOf(['pending', 'syncing']))
-    )
-    .fetch();
-  return pending.length > 0;
-}
-
-/**
- * Get all pending actions for an order.
- */
-export async function getPendingActionsForOrder(orderId: string): Promise<PendingActionModel[]> {
-  return database
-    .get<PendingActionModel>('pending_actions')
-    .query(Q.where('target_order_id', orderId))
-    .fetch();
-}
-
-/**
- * Threshold in milliseconds after which a pending action is considered "stale".
- * 60 minutes.
- */
+/** Lama antre sampai aksi dianggap basi, 60 menit. */
 export const STALE_THRESHOLD_MS = 60 * 60 * 1000;
-
-/**
- * Get the age of a pending action in milliseconds.
- * Returns 0 if action is null or has no createdAt.
- * Handles both Date objects and numeric timestamps.
- */
-export function getPendingActionAgeMs(action: PendingActionModel | null): number {
-  if (!action?.createdAt) return 0;
-  const createdAt = action.createdAt;
-  // Support both Date objects and numeric timestamps
-  const timestamp = typeof createdAt.getTime === 'function' ? createdAt.getTime() : Number(createdAt);
-  if (!timestamp) return 0;
-  return Date.now() - timestamp;
-}
-
-/**
- * Check if a pending action is stale (older than STALE_THRESHOLD_MS).
- * Stale actions indicate the driver has been offline for a while, UI
- * should show a more prominent warning.
- */
-export function isPendingActionStale(action: PendingActionModel | null): boolean {
-  return getPendingActionAgeMs(action) > STALE_THRESHOLD_MS;
-}
-
-/**
- * Check if an order has any STALE pending actions.
- * Used by UI to show warning styling for orders with old pending actions.
- */
-export async function hasStalePendingAction(orderId: string): Promise<boolean> {
-  const pending = await database
-    .get<PendingActionModel>('pending_actions')
-    .query(
-      Q.where('target_order_id', orderId),
-      Q.where('status', Q.oneOf(['pending', 'syncing']))
-    )
-    .fetch();
-
-  return pending.some(isPendingActionStale);
-}
 
 /**
  * Kirim semua aksi di outbox, urut created_at (yang lama dulu).
@@ -1273,31 +1206,6 @@ async function deleteActionAndWritePayment(
     const deletes: Model[] = [action.prepareDestroyPermanently()];
     await batchWritesThenDeletes(db, writes, deletes);
   });
-}
-
-/**
- * Check if an error indicates a version conflict.
- *
- * Cek field terstruktur dulu: `status === 409`, `statusCode === 409`,
- * atau `code === 'VERSION_CONFLICT'`. Backward compat string check untuk
- * error lama yang pesan-nya generic ("version mismatch" dll).
- *
- * Catatan: clause `\b409\b` regex terhadap String(err) sudah dihapus,
- * redundant (ApiError dari client.ts selalu punya `err.status === 409`
- * duluan) DAN false-positive prone (body apapun yang memuat angka 409,
- * mis. `{"amount":409}`, akan lolos).
- */
-export function isVersionConflict(err: unknown): boolean {
-  if (!err) return false;
-  const msg = String(err).toLowerCase();
-  const galat: { status?: unknown; statusCode?: unknown; code?: unknown } =
-    typeof err === 'object' ? err : {};
-  return (
-    galat.status === 409 ||
-    galat.statusCode === 409 ||
-    galat.code === 'VERSION_CONFLICT' ||
-    (msg.includes('version') && (msg.includes('conflict') || msg.includes('mismatch') || msg.includes('stale')))
-  );
 }
 
 /**

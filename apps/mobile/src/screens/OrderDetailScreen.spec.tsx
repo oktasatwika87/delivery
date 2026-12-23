@@ -93,13 +93,10 @@ jest.mock('../sync/session', () => ({
 const mockEnqueueCancel = jest.fn();
 const mockEnqueueCollectCod = jest.fn();
 const mockEnqueueUpdateStatus = jest.fn();
-const mockHasPendingAction = jest.fn();
 const mockDrainPendingActions = jest.fn();
-const mockGetPendingActionsForOrder = jest.fn();
 const mockRetryFailedAction = jest.fn();
 const mockDiscardFailedAction = jest.fn();
-// Inline implementasi isPendingActionStale (sama dengan outbox.ts) supaya tes stale akurat
-// tanpa perlu jest.requireActual yang bisa gagal karena native module.
+// Lama antre sampai aksi dianggap basi, sama dengan outbox.ts.
 const STALE_THRESHOLD_MS = 60 * 60 * 1000;
 // Minimal shape pending action buat test mock, hanya field yang dipakai tes.
 interface MockPendingAction {
@@ -111,14 +108,6 @@ interface MockPendingAction {
   /** Pembaca kolom mentah, seperti model aslinya. */
   _getRaw?: (kolom: string) => unknown;
 }
-function computeIsPendingActionStale(action: MockPendingAction | null | undefined): boolean {
-  if (!action?.createdAt) return false;
-  const createdAt = action.createdAt;
-  const timestamp = createdAt instanceof Date ? createdAt.getTime() : Number(createdAt);
-  if (!timestamp) return false;
-  return Date.now() - timestamp > STALE_THRESHOLD_MS;
-}
-const mockIsPendingActionStale = jest.fn().mockImplementation(computeIsPendingActionStale);
 
 // NOTE: __esModule: true is required here, OrderDetailScreen.tsx uses a
 // dynamic `await import('../sync/outbox')` for drainPendingActions (to avoid
@@ -131,10 +120,7 @@ jest.mock('../sync/outbox', () => ({
   enqueueCancel: (...args: unknown[]) => mockEnqueueCancel(...args),
   enqueueCollectCod: (...args: unknown[]) => mockEnqueueCollectCod(...args),
   enqueueUpdateStatus: (...args: unknown[]) => mockEnqueueUpdateStatus(...args),
-  hasPendingAction: (...args: unknown[]) => mockHasPendingAction(...args),
   drainPendingActions: (...args: unknown[]) => mockDrainPendingActions(...args),
-  getPendingActionsForOrder: (...args: unknown[]) => mockGetPendingActionsForOrder(...args),
-  isPendingActionStale: (...args: unknown[]) => mockIsPendingActionStale(...args),
   retryFailedAction: (...args: unknown[]) => mockRetryFailedAction(...args),
   discardFailedAction: (...args: unknown[]) => mockDiscardFailedAction(...args),
   STALE_THRESHOLD_MS: 60 * 60 * 1000,
@@ -473,7 +459,6 @@ describe('cancel button behavior (outbox wiring)', () => {
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     mockGetCurrentUserId.mockResolvedValue('driver-456');
     Object.assign(mockOrder, { status: OrderStatus.ASSIGNED, driverId: 'driver-456', serverVersion: 1 });
-    mockHasPendingAction.mockResolvedValue(false);
     mockEnqueueCancel.mockResolvedValue({ success: true, pendingActionId: 'pending-123' });
     mockDrainPendingActions.mockResolvedValue([]);
   });
@@ -620,7 +605,6 @@ describe('COD button visibility', () => {
     jest.clearAllMocks();
     mockGetCurrentUserId.mockResolvedValue('driver-456');
     mockPayments.length = 0; // reset payments
-    mockHasPendingAction.mockResolvedValue(false);
   });
 
   test('appears for OUT_FOR_DELIVERY status with matching driver when no COD exists', async () => {
@@ -692,7 +676,6 @@ describe('COD button behavior (outbox wiring)', () => {
     mockGetCurrentUserId.mockResolvedValue('driver-456');
     mockPayments.length = 0; // reset payments
     Object.assign(mockOrder, { status: OrderStatus.OUT_FOR_DELIVERY, driverId: 'driver-456' });
-    mockHasPendingAction.mockResolvedValue(false);
     mockEnqueueCollectCod.mockResolvedValue({ success: true, pendingActionId: 'cod-pending-123' });
     mockDrainPendingActions.mockResolvedValue([]);
   });
@@ -822,7 +805,6 @@ describe('Failed Payment Banner', () => {
     mockPayments.length = 0; // reset payments
     paymentsSubscriptionCallback = null; // reset subscription
     mockPaymentsQuery = null; // reset query mock
-    mockHasPendingAction.mockResolvedValue(false);
   });
 
   test('shows banner when payment status is FAILED', async () => {
@@ -998,7 +980,6 @@ describe('Double-tap prevention', () => {
     paymentsSubscriptionCallback = null;
     mockPaymentsQuery = null;
     Object.assign(mockOrder, { status: OrderStatus.OUT_FOR_DELIVERY, driverId: 'driver-456' });
-    mockHasPendingAction.mockResolvedValue(false);
     mockEnqueueCollectCod.mockResolvedValue({ success: true, pendingActionId: 'cod-pending-123' });
     mockDrainPendingActions.mockResolvedValue([]);
   });
@@ -1183,7 +1164,6 @@ describe('Item price display', () => {
     jest.clearAllMocks();
     mockOrder.itemsJson = []; // reset items each test
     mockGetCurrentUserId.mockResolvedValue('driver-456');
-    mockHasPendingAction.mockResolvedValue(false);
   });
 
   test('unitPriceCents 23000 * quantity 1 tampil Rp 23.000 (bukan 230)', async () => {
@@ -1806,7 +1786,6 @@ describe('syarat tombol mengikuti payment CAPTURED', () => {
     mockPendingActions.length = 0;
     paymentsSubscriptionCallback = null;
     pendingActionsSubscriptionCallback = null;
-    mockHasPendingAction.mockResolvedValue(false);
   });
 
   // COD yang masih antre belum punya baris payment, tapi tombol COD tetap tidak
@@ -1880,7 +1859,6 @@ describe('banner aksi gagal dan banner COD yatim', () => {
     mockPendingActions.length = 0;
     paymentsSubscriptionCallback = null;
     pendingActionsSubscriptionCallback = null;
-    mockHasPendingAction.mockResolvedValue(false);
     mockRetryFailedAction.mockReset();
     mockRetryFailedAction.mockResolvedValue(undefined);
     mockDiscardFailedAction.mockReset();
@@ -1993,7 +1971,6 @@ describe('LastConflictBanner menampilkan teks per alasan', () => {
     mockPendingActions.length = 0;
     pendingActionsSubscriptionCallback = null;
     paymentsSubscriptionCallback = null;
-    mockHasPendingAction.mockResolvedValue(false);
   });
 
   function setLastConflict(reason: string, at: number = Date.now()): void {
@@ -2126,7 +2103,6 @@ describe('syarat tombol mengikuti aksi berstatus apa pun', () => {
     mockPendingActions.length = 0;
     paymentsSubscriptionCallback = null;
     pendingActionsSubscriptionCallback = null;
-    mockHasPendingAction.mockResolvedValue(false);
   });
 
   test('aksi cancel failed pada OUT_FOR_DELIVERY: Batalkan dan COD tidak tampil', async () => {
@@ -2190,7 +2166,6 @@ describe('beberapa banner gagal / yatim', () => {
     mockPendingActions.length = 0;
     paymentsSubscriptionCallback = null;
     pendingActionsSubscriptionCallback = null;
-    mockHasPendingAction.mockResolvedValue(false);
     mockRetryFailedAction.mockReset();
     mockRetryFailedAction.mockResolvedValue(undefined);
     mockDiscardFailedAction.mockReset();
@@ -2961,7 +2936,6 @@ describe('banner detail order', () => {
     mockPendingActions.length = 0;
     paymentsSubscriptionCallback = null;
     pendingActionsSubscriptionCallback = null;
-    mockHasPendingAction.mockResolvedValue(false);
     mockRetryFailedAction.mockReset();
     mockRetryFailedAction.mockResolvedValue(undefined);
     mockDiscardFailedAction.mockReset();
@@ -3591,7 +3565,6 @@ describe('lembar konfirmasi Mulai antar', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGetCurrentUserId.mockResolvedValue('driver-456');
-    mockHasPendingAction.mockResolvedValue(false);
     mockEnqueueUpdateStatus.mockReset();
     mockDrainPendingActions.mockReset();
     mockDrainPendingActions.mockResolvedValue([]);
@@ -3738,7 +3711,6 @@ describe('lembar konfirmasi Terima tunai', () => {
     jest.clearAllMocks();
     jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     mockGetCurrentUserId.mockResolvedValue('driver-456');
-    mockHasPendingAction.mockResolvedValue(false);
     mockEnqueueCollectCod.mockReset();
     mockEnqueueCollectCod.mockResolvedValue({ success: true, pendingActionId: 'cod-lembar-1' });
     mockDrainPendingActions.mockReset();
@@ -3873,7 +3845,6 @@ describe('lembar konfirmasi Batalkan order', () => {
     jest.clearAllMocks();
     jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     mockGetCurrentUserId.mockResolvedValue('driver-456');
-    mockHasPendingAction.mockResolvedValue(false);
     mockEnqueueCancel.mockReset();
     mockEnqueueCancel.mockResolvedValue({ success: true, pendingActionId: 'batal-lembar-1' });
     mockDrainPendingActions.mockReset();

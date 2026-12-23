@@ -31,8 +31,7 @@ function readCreatedAt(action: PendingActionModel): number {
 }
 
 // Umur aksi dalam milidetik. Aksi tanpa waktu pembuatan (0 atau bukan angka)
-// dihitung umur 0, sama seperti getPendingActionAgeMs di outbox.ts, jadi
-// tidak dianggap basi.
+// dihitung umur 0, jadi tidak dianggap basi.
 function readActionAgeMs(action: PendingActionModel, now: number): number {
   const createdAt = readCreatedAt(action);
   if (!createdAt) return 0;

@@ -129,8 +129,8 @@ jest.mock('./session', () => ({
 }));
 
 jest.mock('./client', () => {
-  // requireActual untuk preserve class identity, dipakai test isVersionConflict
-  // untuk instantiate ApiError langsung. rejectOrder/cancelOrder/collectCodOrder
+  // requireActual untuk preserve class identity, dipakai tes yang membuat
+  // ApiError langsung. rejectOrder/cancelOrder/collectCodOrder
   // /flagOrphanedCod/updateOrderStatus diganti jest.fn() karena outbox.ts
   // hanya butuh panggilan dan hasilnya, bukan isi fungsinya.
   const actual = jest.requireActual('./client');
@@ -445,16 +445,9 @@ import {
   enqueueReject,
   enqueueCancel,
   enqueueCollectCod,
-  hasPendingAction,
   drainPendingActions,
-  getPendingActionsForOrder,
-  isPendingActionStale,
-  getPendingActionAgeMs,
-  hasStalePendingAction,
-  isVersionConflict,
   retryFailedAction,
   discardFailedAction,
-  STALE_THRESHOLD_MS,
 } from './outbox';
 import { rejectOrder, cancelOrder, collectCodOrder, updateOrderStatus, ApiError, UnauthorizedError } from './client';
 import { syncEvents } from './syncEvents';
@@ -641,34 +634,6 @@ describe('outbox', () => {
 
       expect(result.success).toBe(true);
       expect(result.pendingActionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
-    });
-  });
-
-  describe('hasPendingAction()', () => {
-    test('returns true when pending actions exist', async () => {
-      mockState.records.set('pending-1', makeRecord({ targetOrderId: 'order-pending', status: 'pending' }));
-      const result = await hasPendingAction('order-pending');
-      expect(result).toBe(true);
-    });
-
-    test('returns false when no pending actions', async () => {
-      const result = await hasPendingAction('order-none');
-      expect(result).toBe(false);
-    });
-
-    test('returns false for orphaned_needs_review actions', async () => {
-      mockState.records.set('orphaned-action', makeRecord({ targetOrderId: 'order-orphaned', status: 'orphaned_needs_review' }));
-      const result = await hasPendingAction('order-orphaned');
-      expect(result).toBe(false);
-    });
-  });
-
-  describe('getPendingActionsForOrder()', () => {
-    test('returns all pending actions for an order', async () => {
-      mockState.records.set('multi-1', makeRecord({ actionType: 'reject', targetOrderId: 'order-multi' }));
-      mockState.records.set('multi-2', makeRecord({ actionType: 'cancel', targetOrderId: 'order-multi' }));
-      const actions = await getPendingActionsForOrder('order-multi');
-      expect(actions).toHaveLength(2);
     });
   });
 
@@ -1217,133 +1182,6 @@ describe('outbox', () => {
     });
   });
 
-  describe('stale tracking', () => {
-    const STALE_MS = STALE_THRESHOLD_MS;
-
-    test('isPendingActionStale: returns false for recent action', () => {
-      const recentAction = { createdAt: new Date() } as any;
-      expect(isPendingActionStale(recentAction)).toBe(false);
-    });
-
-    test('isPendingActionStale: returns true for action older than 60 minutes', () => {
-      const staleAction = { createdAt: new Date(Date.now() - STALE_MS - 1000) } as any;
-      expect(isPendingActionStale(staleAction)).toBe(true);
-    });
-
-    test('isPendingActionStale: returns false for null', () => {
-      expect(isPendingActionStale(null)).toBe(false);
-    });
-
-    test('getPendingActionAgeMs: returns 0 for null', () => {
-      expect(getPendingActionAgeMs(null)).toBe(0);
-    });
-
-    test('getPendingActionAgeMs: returns correct age in ms', () => {
-      const oldDate = new Date(Date.now() - 300000); // 5 minutes ago
-      const action = { createdAt: oldDate } as any;
-      const age = getPendingActionAgeMs(action);
-      expect(age).toBeGreaterThanOrEqual(300000);
-      expect(age).toBeLessThan(310000);
-    });
-
-    test('hasStalePendingAction: returns true for order with stale pending action', async () => {
-      const staleAction = makeRecord({
-        targetOrderId: 'order-stale',
-        status: 'pending',
-        createdAt: Date.now() - STALE_MS - 1000,
-      });
-      mockState.records.set('stale-action', staleAction);
-      const result = await hasStalePendingAction('order-stale');
-      expect(result).toBe(true);
-    });
-
-    test('hasStalePendingAction: returns false for order with fresh pending action', async () => {
-      const freshAction = makeRecord({
-        targetOrderId: 'order-fresh',
-        status: 'pending',
-        createdAt: Date.now(),
-      });
-      mockState.records.set('fresh-action', freshAction);
-      const result = await hasStalePendingAction('order-fresh');
-      expect(result).toBe(false);
-    });
-
-    test('hasStalePendingAction: returns false for order with no pending actions', async () => {
-      const result = await hasStalePendingAction('order-none');
-      expect(result).toBe(false);
-    });
-  });
-
-  // Unit test isVersionConflict, kontrak typed error ApiError dari client.ts
-  // memungkinkan deteksi 409 tanpa parse pesan. Tests ini verifikasi:
-  // (a) status === 409 di ApiError cukup, walaupun pesan tidak memuat 'version'
-  //     (kasus yang dulu gagal dengan regex parse);
-  // (b) ApiError non-409 tidak match;
-  // (c) error network biasa tidak match.
-  describe('isVersionConflict()', () => {
-    test('ApiError 409 tanpa kata "version" di pesan, true', () => {
-      // Persis pola backend baru: status 409, code VERSION_CONFLICT,
-      // message "Order was modified by another request..." (TIDAK ada
-      // kata "version" atau "conflict" di pesan, itulah yang dulu
-      // bikin handleVersionConflict tidak terpanggil).
-      const err = new ApiError(
-        'cancelOrder failed: 409 - {"code":"VERSION_CONFLICT","message":"Order was modified by another request. Please refresh and try again."}',
-        409,
-        'VERSION_CONFLICT',
-        { code: 'VERSION_CONFLICT', message: 'Order was modified by another request. Please refresh and try again.' },
-      );
-      expect(isVersionConflict(err)).toBe(true);
-    });
-
-    test('ApiError 409 dengan code undefined, tetap true via status', () => {
-      // Defensive: kalau backend somehow tidak kirim `code` field, status 409
-      // saja sudah cukup untuk trigger handleVersionConflict.
-      const err = new ApiError('cancelOrder failed: 409 - some body', 409);
-      expect(isVersionConflict(err)).toBe(true);
-    });
-
-    test('ApiError 403, false (bukan version conflict, itu ownership check)', () => {
-      const err = new ApiError(
-        'rejectOrder failed: 403 - {"code":"ORDER_NOT_ASSIGNED","message":"You are not assigned to this order"}',
-        403,
-        'ORDER_NOT_ASSIGNED',
-        { code: 'ORDER_NOT_ASSIGNED', message: 'You are not assigned to this order' },
-      );
-      expect(isVersionConflict(err)).toBe(false);
-    });
-
-    test('Error network biasa (status undefined, code undefined), false', () => {
-      const err = new Error('Network request failed');
-      expect(isVersionConflict(err)).toBe(false);
-    });
-
-    test('Error dengan pesan "version mismatch", true (backward compat string check)', () => {
-      // Backward compat, error lama dengan pesan generic masih ke-detect.
-      const err = new Error('version mismatch detected');
-      expect(isVersionConflict(err)).toBe(true);
-    });
-
-    test('Error null/undefined, false', () => {
-      expect(isVersionConflict(null)).toBe(false);
-      expect(isVersionConflict(undefined)).toBe(false);
-    });
-
-    // Regression lock: clause regex `\b409\b` pernah ada di isVersionConflict
-    // tapi rentan false-positive, body response apapun yang memuat angka 409
-    // berdiri sendiri (mis. `{"amount":409}` dari endpoint yang tidak terkait)
-    // akan lolos sebagai version conflict. Setelah clause dihapus,
-    // ApiError 403 dengan body mengandung "409" HARUS return false.
-    test('ApiError 403 dengan body yang memuat angka 409, false (lock: jangan parse pesan untuk 409)', () => {
-      const err = new ApiError(
-        'cancelOrder failed: 403 - {"code":"ORDER_NOT_ASSIGNED","message":"You are not assigned to this order","debug":{"requestId":409}}',
-        403,
-        'ORDER_NOT_ASSIGNED',
-        { code: 'ORDER_NOT_ASSIGNED', message: 'You are not assigned to this order', debug: { requestId: 409 } },
-      );
-      expect(isVersionConflict(err)).toBe(false);
-    });
-  });
-
   // Integration test: processCancel dengan client yang melempar ApiError 409
   // (kasus riil dari Skenario A, driver cancel offline, server sudah
   // reassign/complete, mobile sync dapat 409). handleVersionConflict harus
@@ -1371,8 +1209,8 @@ describe('outbox', () => {
 
       // Mock cancelOrder, reject dengan ApiError 409 (real instance, sama
       // dengan yang akan dilempar client.ts setelah fix). Pesan TIDAK
-      // memuat 'version' atau 'conflict', sehingga isVersionConflict
-      // hanya match via status === 409 atau code === 'VERSION_CONFLICT'.
+      // memuat 'version' atau 'conflict', jadi pemilahannya harus lewat
+      // status dan code, bukan teks pesan.
       mockCancelOrder.mockRejectedValue(
         new ApiError(
           'cancelOrder failed: 409 - {"code":"VERSION_CONFLICT","message":"Order was modified by another request. Please refresh and try again."}',

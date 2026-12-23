@@ -189,6 +189,19 @@ describe('deriveOrderSyncView', () => {
     expect(view.syncState).toBe('stale');
   });
 
+  it('umur tepat 60 menit belum basi, lewat 1 milidetik basi', async () => {
+    const aksi = {
+      actionType: 'collect_cod',
+      targetOrderId: 'order-1',
+      status: 'pending',
+    };
+    await seedAksi(db, { ...aksi, id: 'pa-tepat', createdAt: SEKARANG - SEJAM });
+    expect(deriveOrderSyncView('PREPARING', await ambilAksi(db)).syncState).toBe('pending');
+
+    await seedAksi(db, { ...aksi, id: 'pa-lewat', createdAt: SEKARANG - SEJAM - 1 });
+    expect(deriveOrderSyncView('PREPARING', await ambilAksi(db)).syncState).toBe('stale');
+  });
+
   it('aksi aktif tanpa waktu buat: lencana bukan basi', async () => {
     await seedAksi(db, {
       id: 'pa-tanpa-waktu',

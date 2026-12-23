@@ -111,8 +111,6 @@ jest.mock('../sync/syncEvents', () => ({
 jest.mock('../db', () => ({ database: {} })); // adapter SQLite tidak bisa dimuat di Jest.
 jest.mock('../sync/outbox', () => ({
   ...jest.requireActual('../sync/outbox'),
-  hasPendingAction: jest.fn().mockResolvedValue(false),
-  hasStalePendingAction: jest.fn().mockResolvedValue(false),
 }));
 
 // session: getCurrentUserId diimpor walau tidak dipanggil di tes ini (myOrders kosong). Ditiru supaya token-storage tidak ikut termuat.
@@ -1081,13 +1079,11 @@ describe('fetchPool - terima serentak tidak menghapus atau menimpa order', () =>
 describe('fetchPool - baris lepas (driver_id null, last_conflict_reason terisi) jadi baris pool', () => {
   let db: Database;
   let releaseClient: { fetchAvailableOrders: jest.Mock };
-  let releaseOutbox: { hasPendingAction: jest.Mock };
 
   beforeEach(() => {
     db = buildTestDatabase();
     jest.spyOn(Date, 'now').mockReturnValue(FIXED_NOW_MS);
     releaseClient = jest.requireMock('../sync/client') as { fetchAvailableOrders: jest.Mock };
-    releaseOutbox = jest.requireMock('../sync/outbox') as { hasPendingAction: jest.Mock };
   });
 
   afterEach(() => {
@@ -1148,7 +1144,6 @@ describe('fetchPool - baris lepas (driver_id null, last_conflict_reason terisi) 
       updated_at: 1_600_000_000_000,
     });
 
-    releaseOutbox.hasPendingAction.mockResolvedValue(false);
     releaseClient.fetchAvailableOrders.mockResolvedValue({
       items: [
         {
@@ -1219,7 +1214,6 @@ describe('fetchPool - baris lepas (driver_id null, last_conflict_reason terisi) 
       updated_at: 1700000000000,
     });
 
-    releaseOutbox.hasPendingAction.mockResolvedValue(false);
     releaseClient.fetchAvailableOrders.mockResolvedValue({
       items: [
         {
@@ -1283,7 +1277,6 @@ describe('fetchPool - baris lepas (driver_id null, last_conflict_reason terisi) 
       updated_at: 1700000000000,
     });
 
-    releaseOutbox.hasPendingAction.mockResolvedValue(false);
     releaseClient.fetchAvailableOrders.mockResolvedValue({
       items: [
         {
@@ -1340,7 +1333,6 @@ describe('fetchPool - baris lepas (driver_id null, last_conflict_reason terisi) 
       await db.batch(prepared);
     });
 
-    releaseOutbox.hasPendingAction.mockResolvedValue(false);
     releaseClient.fetchAvailableOrders.mockResolvedValue({
       items: [
         {
@@ -1393,7 +1385,6 @@ describe('fetchPool - baris lepas (driver_id null, last_conflict_reason terisi) 
       updated_at: 1_700_000_000_000,
     });
 
-    releaseOutbox.hasPendingAction.mockResolvedValue(false);
     releaseClient.fetchAvailableOrders.mockResolvedValue({
       items: [
         {
@@ -1445,7 +1436,6 @@ describe('fetchPool - baris lepas (driver_id null, last_conflict_reason terisi) 
       updated_at: 1_500_000_000_000,
     });
 
-    releaseOutbox.hasPendingAction.mockResolvedValue(false);
     releaseClient.fetchAvailableOrders.mockResolvedValue({
       items: [],
       hasMore: false,
