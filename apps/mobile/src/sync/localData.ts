@@ -13,27 +13,19 @@
  *   disimpan, sesi aktif.
  *
  * Aksi 'orphaned_needs_review' dan pesan chat yang sudah mencapai batas
- * percobaan tidak dihitung; mereka tidak akan pernah terkirim lagi
- * otomatis. Batas 5 sama dengan MAX_SYNC_ATTEMPTS di coordinator.ts;
- * dengan sinkron berkala tiap 30 detik, batas itu tercapai sekitar
- * 2,5 menit.
+ * percobaan (MAX_SYNC_ATTEMPTS) tidak dihitung; mereka tidak akan pernah
+ * terkirim lagi otomatis. Dengan sinkron berkala tiap 30 detik, batas itu
+ * tercapai sekitar 2,5 menit.
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Q } from '@nozbe/watermelondb';
 import type { Database, Model } from '@nozbe/watermelondb';
+import { MAX_SYNC_ATTEMPTS } from './batasPercobaan';
 import { saveCursor } from './cursor';
 import { saveToken } from './token-storage';
 
 const OWNER_KEY = 'local_data_owner';
-
-/**
- * Batas jumlah percobaan sync sebelum pesan chat ditandai dan tidak lagi
- * dihitung untuk blokir login. Dicerminkan dari MAX_SYNC_ATTEMPTS di
- * coordinator.ts (5). Konstanta ditulis ulang di sini agar modul ini
- * tidak mengimpor coordinator.ts.
- */
-const MAX_FAILED_SYNC_ATTEMPTS = 5;
 
 export async function getLocalDataOwner(): Promise<string | null> {
   const stored = await AsyncStorage.getItem(OWNER_KEY);
@@ -54,13 +46,13 @@ export async function setLocalDataOwner(userId: string | null): Promise<void> {
  * Dihitung:
  * - pending_actions berstatus 'pending', 'syncing', atau 'failed'
  * - chat_messages dengan _status 'created' atau 'updated' dan
- *   failed_sync_attempts < MAX_FAILED_SYNC_ATTEMPTS
+ *   failed_sync_attempts < MAX_SYNC_ATTEMPTS
  *
  * Tidak dihitung:
  * - pending_actions berstatus 'orphaned_needs_review' (sudah mencapai
  *   batas percobaan, tidak akan terkirim otomatis)
  * - chat_messages dengan _status 'created'/'updated' tapi sudah
- *   gagal >= MAX_FAILED_SYNC_ATTEMPTS kali
+ *   gagal >= MAX_SYNC_ATTEMPTS kali
  * - chat_messages dengan _status 'synced' (sudah terkirim)
  * - order/payment kotor (push order/payment dari app selalu ditolak
  *   server, sehingga tidak relevan untuk pemblokiran login)
@@ -77,7 +69,7 @@ export async function countUnsentData(db: Database): Promise<number> {
   const chatCount = await chatCollection
     .query(
       Q.where('_status', Q.oneOf(['created', 'updated'])),
-      Q.where('failed_sync_attempts', Q.lt(MAX_FAILED_SYNC_ATTEMPTS)),
+      Q.where('failed_sync_attempts', Q.lt(MAX_SYNC_ATTEMPTS)),
     )
     .fetchCount();
 

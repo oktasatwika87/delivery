@@ -25,6 +25,7 @@ import type {
   SyncPushResponse,
 } from '@delivery/shared';
 
+import { MAX_SYNC_ATTEMPTS } from './batasPercobaan';
 import { pushBatch, pullBatch } from './client';
 import { loadCursor, saveCursor } from './cursor';
 import { getDeviceId } from './device';
@@ -37,13 +38,6 @@ import { type OrderModel } from '../db/models/OrderModel';
 import { type PaymentModel } from '../db/models/PaymentModel';
 import { type PendingActionModel } from '../db/models/PendingActionModel';
 import { tandaiTersinkron } from '../db/tersinkron';
-
-/**
- * Batas ack 'rejected' berturut-turut untuk satu baris. Setelah batas ini
- * baris tidak dikirim lagi, dan pesan chat atau payment ditandai FAILED.
- * Push yang habis waktu dan galat jaringan tidak dihitung.
- */
-const MAX_SYNC_ATTEMPTS = 5;
 
 /** Baris lokal yang ikut disinkronkan lewat push dan pull. */
 type BarisSinkron = OrderModel | PaymentModel | ChatMessageModel;
