@@ -26,18 +26,8 @@ import {
   type OfflinePackStatus,
   type OfflinePack,
 } from '@maplibre/maplibre-react-native';
-import Config from 'react-native-config';
 
-/**
- * HTTP URL for the offline-pack style JSON.
- *
- * Served by tileserver-gl at /styles/bali/style.json.
- * Reaches tile server via TILE_BASE_URL (http://10.0.2.2:8080 on Android emulator).
- *
- * Note: OfflineManager.createPack() requires an HTTP(S) URL, file:// and
- * asset:// schemes are rejected by maplibre-native's offline download system.
- */
-const OFFLINE_STYLE_URL = `${Config.TILE_BASE_URL}/styles/bali/style.json`;
+import { TILE_STYLE_URL } from './assets/style';
 
 // Types
 
@@ -234,7 +224,7 @@ class OfflineStorageServiceImpl implements OfflineStorageService {
         await OfflineManager.createPack(
           {
             name: input.name,
-            styleURL: OFFLINE_STYLE_URL,
+            styleURL: TILE_STYLE_URL,
             bounds: input.bounds,
             minZoom,
             maxZoom,
