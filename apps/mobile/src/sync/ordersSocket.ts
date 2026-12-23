@@ -47,6 +47,7 @@ import type {
   OrderStatusUpdatedPayload,
 } from '@delivery/shared';
 
+import { PemancarAcara, type PendengarAcara } from './pemancarAcara';
 import { getCurrentToken } from './session';
 import { syncEvents, type AuthExpiredEvent } from './syncEvents';
 
@@ -87,12 +88,9 @@ export type OrdersSocketEvent =
   | 'disconnect'
   | 'connect_error';
 
-/** Callback type untuk event listener */
-type EventCallback<T = unknown> = (data: T) => void;
-
 class OrdersSocketManager {
   private socket: Socket | null = null;
-  private listeners = new Map<OrdersSocketEvent, Set<EventCallback>>();
+  private pemancar = new PemancarAcara<OrdersSocketEvent>();
   private connectPromise: Promise<void> | null = null;
   private connectResolve: (() => void) | null = null;
   private connectReject: ((err: Error) => void) | null = null;
@@ -336,15 +334,8 @@ class OrdersSocketManager {
   /**
    * Subscribe ke event.
    */
-  on<T = unknown>(event: OrdersSocketEvent, callback: EventCallback<T>): () => void {
-    if (!this.listeners.has(event)) {
-      this.listeners.set(event, new Set());
-    }
-    this.listeners.get(event)!.add(callback as EventCallback);
-
-    return () => {
-      this.listeners.get(event)?.delete(callback as EventCallback);
-    };
+  on<T = unknown>(event: OrdersSocketEvent, callback: PendengarAcara<T>): () => void {
+    return this.pemancar.on(event, callback);
   }
 
   /**
@@ -412,9 +403,7 @@ class OrdersSocketManager {
    * Emit event ke listener internal (dipakai oleh connect() untuk forward events).
    */
   private emit(event: OrdersSocketEvent, data?: unknown): void {
-    const callbacks = this.listeners.get(event);
-    if (!callbacks) return;
-    callbacks.forEach((cb) => cb(data));
+    this.pemancar.emit(event, data);
   }
 
   /** Apakah socket sedang connected */

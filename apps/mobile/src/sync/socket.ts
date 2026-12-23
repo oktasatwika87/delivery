@@ -39,6 +39,7 @@ import { io, type Socket } from 'socket.io-client';
 import Config from 'react-native-config';
 import type { ChatMessage } from '@delivery/shared';
 
+import { PemancarAcara, type PendengarAcara } from './pemancarAcara';
 import { getCurrentToken } from './session';
 import { syncEvents, type AuthExpiredEvent } from './syncEvents';
 
@@ -51,12 +52,9 @@ const CHAT_NAMESPACE = '/chat';
 /** Event yang bisa di-listen */
 export type ChatSocketEvent = 'new_message' | 'connect' | 'disconnect' | 'connect_error';
 
-/** Callback type untuk event listener */
-type EventCallback<T = unknown> = (data: T) => void;
-
 class ChatSocketManager {
   private socket: Socket | null = null;
-  private listeners = new Map<ChatSocketEvent, Set<EventCallback>>();
+  private pemancar = new PemancarAcara<ChatSocketEvent>();
   private connectPromise: Promise<void> | null = null;
   private connectResolve: (() => void) | null = null;
   private connectReject: ((err: Error) => void) | null = null;
@@ -183,12 +181,6 @@ class ChatSocketManager {
       socket.on('disconnect', (reason) => {
         console.warn('[ChatSocket] disconnected:', reason);
         this.emit('disconnect', reason);
-
-        // Clear any pending connect promise on unexpected disconnect
-        // (intentional disconnect via .disconnect() won't trigger this because we null socket first)
-        if (this.connectReject && reason !== 'io client disconnect') {
-          // Don't reject - let reconnection handle it
-        }
       });
 
       socket.on('connect_error', (err) => {
@@ -273,24 +265,15 @@ class ChatSocketManager {
   /**
    * Subscribe ke event.
    */
-  on<T = unknown>(event: ChatSocketEvent, callback: EventCallback<T>): () => void {
-    if (!this.listeners.has(event)) {
-      this.listeners.set(event, new Set());
-    }
-    this.listeners.get(event)!.add(callback as EventCallback);
-
-    return () => {
-      this.listeners.get(event)?.delete(callback as EventCallback);
-    };
+  on<T = unknown>(event: ChatSocketEvent, callback: PendengarAcara<T>): () => void {
+    return this.pemancar.on(event, callback);
   }
 
   /**
    * Emit event ke listener internal (dipakai oleh connect() untuk forward events).
    */
   private emit(event: ChatSocketEvent, data?: unknown): void {
-    const callbacks = this.listeners.get(event);
-    if (!callbacks) return;
-    callbacks.forEach((cb) => cb(data));
+    this.pemancar.emit(event, data);
   }
 
   /**
