@@ -12,6 +12,7 @@ import reactNativeUUID from 'react-native-uuid';
 import type { ChatMessage } from '@delivery/shared';
 
 import { type ChatMessageModel } from '../db/models/ChatMessageModel';
+import { type OrderModel } from '../db/models/OrderModel';
 import { getCurrentUserId } from '../sync/session';
 import { sendChatMessage } from '../sync/client';
 import { chatSocket } from '../sync/socket';
@@ -52,15 +53,48 @@ interface BarisPesan {
   waktuMs: number;
 }
 
+/**
+ * Baca id customer order ini dari basis data lokal.
+ *
+ * Hasilnya null kalau baris ordernya tidak ada di HP ini, atau customernya
+ * belum terisi.
+ */
+async function bacaCustomerId(
+  database: Database,
+  orderId: string,
+): Promise<string | null> {
+  try {
+    const order = await database.get<OrderModel>('orders').find(orderId);
+    return order.customerId || null;
+  } catch {
+    return null;
+  }
+}
+
 export function useRuangChat(database: Database, roomId: string): RuangChat {
   const [baris, setBaris] = useState<BarisPesan[]>([]);
   const [sudahAdaData, setSudahAdaData] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
+  // Null selama belum dibaca, jadi pesan tidak sempat tampil dengan nama
+  // pengirim yang salah.
+  const [order, setOrder] = useState<{ customerId: string | null } | null>(null);
   const [tersambung, setTersambung] = useState(() => chatSocket.isConnected);
 
   useEffect(() => {
     getCurrentUserId().then(setUserId);
   }, []);
+
+  // Id ruang chat sama dengan id ordernya. Customer order tidak pernah
+  // berganti, jadi cukup dibaca sekali.
+  useEffect(() => {
+    let cancelled = false;
+    void bacaCustomerId(database, roomId).then((customerId) => {
+      if (!cancelled) setOrder({ customerId });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [database, roomId]);
 
   // Baca pesan dari basis data lokal.
   useEffect(() => {
@@ -392,15 +426,20 @@ export function useRuangChat(database: Database, roomId: string): RuangChat {
   );
 
   const pesan = useMemo<PesanChat[] | null>(() => {
-    if (!sudahAdaData || userId === null) return null;
+    if (!sudahAdaData || userId === null || order === null) return null;
+    const { customerId } = order;
+    // Di HP customer semua pesan lawan memang dari driver, jadi tidak dipilah.
+    const pilahDriver = customerId !== null && customerId !== userId;
     return baris.map((item) => ({
       id: item.id,
       isi: item.isi,
       milikSendiri: item.senderId === userId,
+      dariDriverSebelumnya:
+        pilahDriver && item.senderId !== userId && item.senderId !== customerId,
       keadaan: item.keadaan,
       waktuMs: item.waktuMs,
     }));
-  }, [baris, sudahAdaData, userId]);
+  }, [baris, order, sudahAdaData, userId]);
 
   return { pesan, tersambung, kirim };
 }

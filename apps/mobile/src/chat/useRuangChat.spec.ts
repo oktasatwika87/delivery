@@ -10,6 +10,7 @@ import { Database, appSchema, tableSchema } from '@nozbe/watermelondb';
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
 
 import { ChatMessageModel } from '../db/models/ChatMessageModel';
+import { OrderModel } from '../db/models/OrderModel';
 import type { ChatMessageStatus } from '@delivery/shared';
 
 // --- Mock WatermelonDB asli dipakai semua ---
@@ -197,6 +198,11 @@ const schemaChat = appSchema({
         { name: 'updated_at', type: 'number' },
       ],
     }),
+    // Cukup kolom yang dibaca hook.
+    tableSchema({
+      name: 'orders',
+      columns: [{ name: 'customer_id', type: 'string', isIndexed: true }],
+    }),
   ],
 });
 
@@ -207,7 +213,7 @@ function buatDatabase(): Database {
     useIncrementalIndexedDB: true,
     dbName: 'tes-ruang-chat',
   });
-  return new Database({ adapter, modelClasses: [ChatMessageModel] });
+  return new Database({ adapter, modelClasses: [ChatMessageModel, OrderModel] });
 }
 
 async function simpanPesan(
@@ -229,6 +235,20 @@ async function simpanPesan(
       m.clientCreatedAt = isi.waktuMs;
       m.serverVersion = 0;
     });
+  });
+}
+
+/** Simpan order yang punya ruang chat ini. */
+async function simpanOrder(db: Database, customerId: string): Promise<void> {
+  await db.write(async () => {
+    await db.batch(
+      db.get<OrderModel>('orders').prepareCreateFromDirtyRaw({
+        id: 'room-abc',
+        _status: 'synced',
+        _changed: '',
+        customer_id: customerId,
+      }),
+    );
   });
 }
 
@@ -284,6 +304,122 @@ describe('useRuangChat', () => {
     });
     expect(result.current.pesan?.[0].milikSendiri).toBe(true);
     expect(result.current.pesan?.[1].milikSendiri).toBe(false);
+  });
+
+  test('di HP driver baru, pesan driver sebelumnya ditandai', async () => {
+    await simpanOrder(db, 'user-customer-9');
+    await simpanPesan(db, {
+      id: 'a',
+      senderId: 'user-driver-2',
+      body: 'saya di jalan',
+      status: 'SENT',
+      waktuMs: 1000,
+    });
+    await simpanPesan(db, {
+      id: 'b',
+      senderId: 'user-customer-9',
+      body: 'baik',
+      status: 'SENT',
+      waktuMs: 2000,
+    });
+    await simpanPesan(db, {
+      id: 'c',
+      senderId: 'user-driver-1',
+      body: 'halo',
+      status: 'SENT',
+      waktuMs: 3000,
+    });
+
+    const { result } = renderHook(() => useRuangChat(db, 'room-abc'));
+
+    await waitFor(() => {
+      expect(result.current.pesan).toHaveLength(3);
+    });
+    expect(
+      result.current.pesan?.map((item) => [item.isi, item.dariDriverSebelumnya]),
+    ).toEqual([
+      ['saya di jalan', true],
+      ['baik', false],
+      ['halo', false],
+    ]);
+  });
+
+  test('pesan belum tampil selama customer order belum terbaca', async () => {
+    await simpanOrder(db, 'user-customer-9');
+    await simpanPesan(db, {
+      id: 'a',
+      senderId: 'user-driver-2',
+      body: 'saya di jalan',
+      status: 'SENT',
+      waktuMs: 1000,
+    });
+    const orders = db.get<OrderModel>('orders');
+    const order = await orders.find('room-abc');
+    let selesaiBaca: ((baris: OrderModel) => void) | null = null;
+    jest.spyOn(orders, 'find').mockReturnValue(
+      new Promise<OrderModel>((resolve) => {
+        selesaiBaca = resolve;
+      }),
+    );
+
+    const { result } = renderHook(() => useRuangChat(db, 'room-abc'));
+    await waitFor(() => {
+      expect(mockPullNow).toHaveBeenCalledTimes(1);
+    });
+    // Beri waktu pesan dan id pengguna terbaca lebih dulu.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(result.current.pesan).toBeNull();
+
+    await act(async () => {
+      selesaiBaca?.(order);
+    });
+    expect(result.current.pesan?.[0].dariDriverSebelumnya).toBe(true);
+  });
+
+  test('di HP customer, pesan driver tidak ditandai', async () => {
+    userIdTersedia = 'user-customer-9';
+    await simpanOrder(db, 'user-customer-9');
+    await simpanPesan(db, {
+      id: 'a',
+      senderId: 'user-driver-2',
+      body: 'saya di jalan',
+      status: 'SENT',
+      waktuMs: 1000,
+    });
+
+    const { result } = renderHook(() => useRuangChat(db, 'room-abc'));
+
+    await waitFor(() => {
+      expect(result.current.pesan).toHaveLength(1);
+    });
+    expect(result.current.pesan?.[0].dariDriverSebelumnya).toBe(false);
+  });
+
+  test('customer order belum diketahui: pesan lawan tidak ditandai', async () => {
+    // Baris order bisa belum ada di HP, atau ada dengan customer kosong.
+    await simpanPesan(db, {
+      id: 'a',
+      senderId: 'user-customer-9',
+      body: 'hai',
+      status: 'SENT',
+      waktuMs: 1000,
+    });
+
+    const tanpaOrder = renderHook(() => useRuangChat(db, 'room-abc'));
+    await waitFor(() => {
+      expect(tanpaOrder.result.current.pesan).toHaveLength(1);
+    });
+    expect(tanpaOrder.result.current.pesan?.[0].dariDriverSebelumnya).toBe(false);
+    tanpaOrder.unmount();
+
+    await simpanOrder(db, '');
+    const customerKosong = renderHook(() => useRuangChat(db, 'room-abc'));
+    await waitFor(() => {
+      expect(customerKosong.result.current.pesan).toHaveLength(1);
+    });
+    expect(customerKosong.result.current.pesan?.[0].dariDriverSebelumnya).toBe(false);
   });
 
   test('ack socket membuat baris synced dengan changed kosong', async () => {

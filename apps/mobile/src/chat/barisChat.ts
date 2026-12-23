@@ -25,6 +25,12 @@ export interface PesanChat {
   isi: string;
   /** True kalau pesan ini dikirim oleh pengguna yang sedang memakai layar. */
   milikSendiri: boolean;
+  /**
+   * True kalau pesan ini dari driver yang dulu memegang order ini.
+   *
+   * Hanya dipakai di HP driver. Di HP customer selalu false.
+   */
+  dariDriverSebelumnya: boolean;
   keadaan: KeadaanPesan;
   /** Waktu pesan dibuat, dalam milidetik. */
   waktuMs: number;

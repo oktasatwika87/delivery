@@ -4,7 +4,8 @@
  * Satu pesan digambar di dalam gelembung. Pesan yang dikirim sendiri
  * diletakkan di kanan dan digaris putus selama belum terkirim, lalu
  * isinya terisi penuh begitu terkirim. Pesan lawan diletakkan di kiri
- * dengan latar terang.
+ * dengan latar terang. Pesan dari driver sebelumnya juga di kiri, tapi
+ * diberi nama di atas isinya supaya tidak dikira pesan customer.
  */
 
 import React, { useRef } from 'react';
@@ -30,6 +31,8 @@ const TEBAL_CENTANG = 1.9;
 const SISI_CENTANG = 14;
 /** Lamanya opasitas lapisan dan warna teks bergerak, dalam milidetik. */
 const DURASI_WARNA_MS = 220;
+/** Nama pengirim untuk pesan dari driver yang dulu memegang order ini. */
+const NAMA_DRIVER_SEBELUMNYA = 'Driver sebelumnya';
 /** Sudut bawah gelembung di sisi pengirimnya, dalam dp. */
 const SUDUT_BAWAH = 6;
 
@@ -78,6 +81,10 @@ const gaya = StyleSheet.create({
   },
   lapisSendiri: {
     borderBottomRightRadius: SUDUT_BAWAH,
+  },
+  pengirim: {
+    ...type.labelSm,
+    marginBottom: 2,
   },
   isi: {
     ...type.bodyMd,
@@ -208,6 +215,11 @@ export function GelembungPesan({
             />
           </>
         ) : null}
+        {pesan.dariDriverSebelumnya ? (
+          <Text style={[gaya.pengirim, { color: colors.textMuted }]}>
+            {NAMA_DRIVER_SEBELUMNYA}
+          </Text>
+        ) : null}
         <Animated.Text style={[gaya.isi, sendiri ? gayaTeks : { color: colors.text }]}>
           {pesan.isi}
         </Animated.Text>
@@ -300,7 +312,8 @@ function labelPembaca(
   keadaan: 'menunggu' | 'terkirim' | 'gagal',
 ): string {
   if (!pesan.milikSendiri) {
-    return `${lawan}, ${jam}: ${pesan.isi}`;
+    const pengirim = pesan.dariDriverSebelumnya ? NAMA_DRIVER_SEBELUMNYA : lawan;
+    return `${pengirim}, ${jam}: ${pesan.isi}`;
   }
 
   let status = 'terkirim';

@@ -15,6 +15,7 @@ function pesan(isi: Partial<PesanChat> & { id: string; waktuMs: number }): Pesan
   return {
     isi: 'halo',
     milikSendiri: false,
+    dariDriverSebelumnya: false,
     keadaan: 'terkirim',
     ...isi,
   };

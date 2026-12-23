@@ -47,13 +47,19 @@ interface Opsi {
   milikSendiri?: boolean;
   tanpaSinyal?: boolean;
   lawan?: 'Driver' | 'Customer';
+  dariDriverSebelumnya?: boolean;
 }
 
-function buatPesan(keadaan: KeadaanPesan, milikSendiri: boolean): PesanChat {
+function buatPesan(
+  keadaan: KeadaanPesan,
+  milikSendiri: boolean,
+  dariDriverSebelumnya = false,
+): PesanChat {
   return {
     id: 'pesan-1',
     isi: 'Halo',
     milikSendiri,
+    dariDriverSebelumnya,
     keadaan,
     waktuMs: 1700000000000,
   };
@@ -63,7 +69,7 @@ function renderGelembung(opsi: Opsi) {
   const milikSendiri = opsi.milikSendiri ?? true;
   return render(
     <GelembungPesan
-      pesan={buatPesan(opsi.keadaan, milikSendiri)}
+      pesan={buatPesan(opsi.keadaan, milikSendiri, opsi.dariDriverSebelumnya)}
       jam="10:30"
       urutanAntre={0}
       tanpaSinyal={opsi.tanpaSinyal ?? false}
@@ -238,5 +244,20 @@ describe('gelembung pesan', () => {
     });
 
     expect(pohon.getByLabelText('Customer, 10:30: Halo')).toBeTruthy();
+    expect(pohon.queryByText('Driver sebelumnya')).toBeNull();
+  });
+
+  it('pesan driver sebelumnya diberi nama di kotak dan di pembaca layar', () => {
+    const pohon = renderGelembung({
+      keadaan: 'terkirim',
+      milikSendiri: false,
+      lawan: 'Customer',
+      dariDriverSebelumnya: true,
+    });
+
+    expect(
+      within(pohon.getByTestId('kotak-pesan')).getByText('Driver sebelumnya'),
+    ).toBeTruthy();
+    expect(pohon.getByLabelText('Driver sebelumnya, 10:30: Halo')).toBeTruthy();
   });
 });
