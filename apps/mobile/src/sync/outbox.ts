@@ -545,30 +545,68 @@ async function batchWritesThenDeletes(
 }
 
 /**
+ * Baca baris order lokal, atau null kalau tidak ada di HP ini. `keperluan`
+ * hanya dipakai di log.
+ */
+async function cariOrderLokal(
+  db: Database,
+  orderId: string,
+  keperluan: string,
+): Promise<OrderModel | null> {
+  try {
+    return await db.get<OrderModel>('orders').find(orderId);
+  } catch (err) {
+    console.warn(`[outbox] Order ${orderId} not found locally for ${keperluan}:`, err);
+    return null;
+  }
+}
+
+/**
+ * Siapkan penghapusan aksi update_status, cancel, dan reject lain untuk order
+ * yang sama, status apa pun. Aksi collect_cod tidak ikut, karena uangnya sudah
+ * diterima driver.
+ *
+ * Harus dipanggil di dalam db.write yang sama dengan batch-nya, supaya tulisan
+ * lain (misalnya Coba lagi dari layar) tidak mengubah baris itu di antaranya.
+ */
+async function siapkanHapusAksiLain(
+  db: Database,
+  action: PendingActionModel,
+): Promise<Model[]> {
+  const seOrder = await db
+    .get<PendingActionModel>('pending_actions')
+    .query(Q.where('target_order_id', action.targetOrderId))
+    .fetch();
+  return seOrder
+    .filter(
+      (lain) =>
+        lain.id !== action.id &&
+        (lain.actionType === 'update_status' ||
+          lain.actionType === 'cancel' ||
+          lain.actionType === 'reject'),
+    )
+    .map((lain) => lain.prepareDestroyPermanently());
+}
+
+/** 408, 429, dan 5xx: gangguan sementara, aksinya boleh dicoba lagi. */
+function adalahGangguanSementara(status: number): boolean {
+  return status === 408 || status === 429 || (status >= 500 && status < 600);
+}
+
+/**
  * Kirim aksi reject.
  *
  * Sukses: baris order lokal ditulis dari respons dan aksi dihapus dalam satu
  * batch, supaya order itu kembali terbaca sebagai order pool. Galat dipilah di
- * classifyAndHandleRejectError.
+ * classifyAndHandleReleaseError.
  */
 async function processReject(action: PendingActionModel, db: Database): Promise<ProcessResult> {
   try {
     const response = await rejectOrder(action.targetOrderId, action.expectedVersion);
     console.log(`[outbox] Reject succeeded for order ${action.targetOrderId}:`, response.status);
 
-    // Lookup order lokal lebih dulu (read-only, di luar transaction) supaya
-    // bisa di-batch dengan delete pending_action di bawah. Kalau order tidak
-    // ada di lokal (sangat jarang, biasanya server data sudah di-pull
-    // sebelum sync berikutnya), skip update, delete pending_action saja.
-    let orderRow: OrderModel | null = null;
-    try {
-      orderRow = await db.get<OrderModel>('orders').find(action.targetOrderId);
-    } catch (err) {
-      console.warn(
-        `[outbox] Order ${action.targetOrderId} not found locally for reject write:`,
-        err,
-      );
-    }
+    // Dibaca sebelum write supaya bisa satu batch dengan penghapusan aksi.
+    const orderRow = await cariOrderLokal(db, action.targetOrderId, 'reject write');
 
     // Satu batch: baris order lokal ditulis dulu, lalu aksi dihapus.
     await db.write(async () => {
@@ -597,14 +635,14 @@ async function processReject(action: PendingActionModel, db: Database): Promise<
 
     return { pendingActionId: action.id, status: 'success' };
   } catch (err) {
-    return await classifyAndHandleRejectError(action, db, err);
+    return await classifyAndHandleReleaseError(action, db, err);
   }
 }
 
 /**
- * Pilah galat reject. Aturannya ada di komentar kepala file ini.
+ * Pilah galat reject dan cancel. Aturannya sama, ada di komentar kepala file ini.
  */
-async function classifyAndHandleRejectError(
+async function classifyAndHandleReleaseError(
   action: PendingActionModel,
   db: Database,
   err: unknown,
@@ -612,7 +650,7 @@ async function classifyAndHandleRejectError(
   // 401: sesi berakhir. Aksi kembali 'pending' dan putaran berhenti, supaya aksi
   // lain tidak ikut dikirim sebelum login ulang.
   if (err instanceof UnauthorizedError) {
-    console.warn(`[outbox] Unauthorized reject ${action.id}: ${err.message}`);
+    console.warn(`[outbox] Unauthorized ${action.actionType} ${action.id}: ${err.message}`);
     await resetActionForRetry(action, db, err.message);
     return { pendingActionId: action.id, status: 'failed', error: err.message, stopDrain: true };
   }
@@ -626,28 +664,28 @@ async function classifyAndHandleRejectError(
     }
 
     if (status === 409 && code === 'COD_ALREADY_CAPTURED') {
-      console.warn(`[outbox] Reject after COD captured: ${action.targetOrderId}`);
+      console.warn(`[outbox] ${action.actionType} after COD captured: ${action.targetOrderId}`);
       return await writeRejectConflictAndDelete(action, db, 'cancel-cod-captured');
     }
 
     // 409 lain (VERSION_CONFLICT, ORDER_NOT_CANCELLABLE, atau tanpa code).
     if (status === 409) {
-      console.warn(`[outbox] 409 on reject for ${action.targetOrderId} (code=${code ?? 'none'})`);
+      console.warn(`[outbox] 409 on ${action.actionType} for ${action.targetOrderId} (code=${code ?? 'none'})`);
       await handleVersionConflict(action, db, 'Order sudah berubah di server');
       return { pendingActionId: action.id, status: 'conflict', error: 'Order conflict' };
     }
 
     // 408, 429, 5xx: gangguan sementara, aksi kembali 'pending' dan putaran
     // lanjut.
-    if (status === 408 || status === 429 || (status >= 500 && status < 600)) {
-      console.warn(`[outbox] Transient ${status} on reject ${action.id}: ${err.message}`);
+    if (adalahGangguanSementara(status)) {
+      console.warn(`[outbox] Transient ${status} on ${action.actionType} ${action.id}: ${err.message}`);
       await resetActionForRetry(action, db, err.message);
       return { pendingActionId: action.id, status: 'failed', error: err.message };
     }
 
     // 4xx lain: aksi menjadi 'failed' dan tidak dikirim lagi sampai driver
     // memilih Coba lagi.
-    console.warn(`[outbox] Reject rejected with ${status} (${code ?? 'no code'})`);
+    console.warn(`[outbox] ${action.actionType} rejected with ${status} (${code ?? 'no code'})`);
     await markActionFailed(action, db, err.message);
     return { pendingActionId: action.id, status: 'failed', error: err.message };
   }
@@ -655,7 +693,7 @@ async function classifyAndHandleRejectError(
   // Selain itu dianggap galat jaringan atau batas waktu: aksi kembali 'pending'
   // dan putaran berhenti.
   const msg = err instanceof Error ? err.message : String(err);
-  console.warn(`[outbox] Unexpected reject error for ${action.id}: ${msg}`);
+  console.warn(`[outbox] Unexpected ${action.actionType} error for ${action.id}: ${msg}`);
   await resetActionForRetry(action, db, msg);
   return { pendingActionId: action.id, status: 'failed', error: msg, stopDrain: true };
 }
@@ -685,37 +723,13 @@ async function writeRejectConflictAndDelete(
   db: Database,
   reason: 'reassigned' | 'cancel-cod-captured',
 ): Promise<ProcessResult> {
-  let orderRow: OrderModel | null = null;
-  try {
-    orderRow = await db.get<OrderModel>('orders').find(action.targetOrderId);
-  } catch (err) {
-    console.warn(`[outbox] Order ${action.targetOrderId} not found locally for ${reason} write:`, err);
-  }
+  const orderRow = await cariOrderLokal(db, action.targetOrderId, `${reason} write`);
 
   await db.write(async () => {
     const writes: Model[] = [];
     const deletes: Model[] = [action.prepareDestroyPermanently()];
     if (reason === 'reassigned') {
-      // Untuk 'reassigned', hapus semua update_status/cancel/reject untuk order
-      // itu (status aksi apa pun: pending, syncing, failed). Aksi collect_cod
-      // tetap utuh; bila perlu yatim, ditangani di markActionOrphaned.
-      // Aksi lain dicari dan disiapkan untuk dihapus di dalam db.write yang
-      // sama dengan batch, supaya penulisan lain (misalnya Coba lagi dari
-      // layar) tidak mengubah baris yang sama di antaranya.
-      const siblings = await db
-        .get<PendingActionModel>('pending_actions')
-        .query(Q.where('target_order_id', action.targetOrderId))
-        .fetch();
-      for (const sibling of siblings) {
-        if (sibling.id === action.id) continue;
-        if (
-          sibling.actionType === 'update_status' ||
-          sibling.actionType === 'cancel' ||
-          sibling.actionType === 'reject'
-        ) {
-          deletes.push(sibling.prepareDestroyPermanently());
-        }
-      }
+      deletes.push(...(await siapkanHapusAksiLain(db, action)));
     }
     if (orderRow) {
       writes.push(orderRow.prepareUpdate((r) => {
@@ -753,15 +767,7 @@ async function processCancel(action: PendingActionModel, db: Database): Promise<
     const response = await cancelOrder(action.targetOrderId, action.expectedVersion, payload?.reason);
     console.log(`[outbox] Cancel succeeded for order ${action.targetOrderId}:`, response.status);
 
-    let orderRow: OrderModel | null = null;
-    try {
-      orderRow = await db.get<OrderModel>('orders').find(action.targetOrderId);
-    } catch (err) {
-      console.warn(
-        `[outbox] Order ${action.targetOrderId} not found locally for cancel write:`,
-        err,
-      );
-    }
+    const orderRow = await cariOrderLokal(db, action.targetOrderId, 'cancel write');
 
     await db.write(async () => {
       const writes: Model[] = [];
@@ -788,51 +794,8 @@ async function processCancel(action: PendingActionModel, db: Database): Promise<
 
     return { pendingActionId: action.id, status: 'success' };
   } catch (err) {
-    return await classifyAndHandleCancelError(action, db, err);
+    return await classifyAndHandleReleaseError(action, db, err);
   }
-}
-
-/**
- * Pilah galat cancel, aturannya sama dengan reject.
- */
-async function classifyAndHandleCancelError(
-  action: PendingActionModel,
-  db: Database,
-  err: unknown,
-): Promise<ProcessResult> {
-  if (err instanceof UnauthorizedError) {
-    await resetActionForRetry(action, db, err.message);
-    return { pendingActionId: action.id, status: 'failed', error: err.message, stopDrain: true };
-  }
-
-  if (err instanceof ApiError) {
-    const { status, code } = err;
-
-    if (status === 409 && code === 'ORDER_REASSIGNED') {
-      return await writeRejectConflictAndDelete(action, db, 'reassigned');
-    }
-
-    if (status === 409 && code === 'COD_ALREADY_CAPTURED') {
-      return await writeRejectConflictAndDelete(action, db, 'cancel-cod-captured');
-    }
-
-    if (status === 409) {
-      await handleVersionConflict(action, db, 'Order sudah berubah di server');
-      return { pendingActionId: action.id, status: 'conflict', error: 'Order conflict' };
-    }
-
-    if (status === 408 || status === 429 || (status >= 500 && status < 600)) {
-      await resetActionForRetry(action, db, err.message);
-      return { pendingActionId: action.id, status: 'failed', error: err.message };
-    }
-
-    await markActionFailed(action, db, err.message);
-    return { pendingActionId: action.id, status: 'failed', error: err.message };
-  }
-
-  const msg = err instanceof Error ? err.message : String(err);
-  await resetActionForRetry(action, db, msg);
-  return { pendingActionId: action.id, status: 'failed', error: msg, stopDrain: true };
 }
 
 /**
@@ -900,12 +863,7 @@ async function classifyAndHandleCodError(
         if (payment) {
           writes.push(await prepareUpsertPaymentOp(db, payment));
         }
-        let orderRow: OrderModel | null = null;
-        try {
-          orderRow = await db.get<OrderModel>('orders').find(action.targetOrderId);
-        } catch (lookupErr) {
-          console.warn(`[outbox] Order ${action.targetOrderId} not found locally for cod-already-captured:`, lookupErr);
-        }
+        const orderRow = await cariOrderLokal(db, action.targetOrderId, 'cod-already-captured');
         if (orderRow) {
           writes.push(orderRow.prepareUpdate((r) => {
             r._setRaw('last_conflict_reason', 'cod-already-captured');
@@ -924,7 +882,7 @@ async function classifyAndHandleCodError(
       return { pendingActionId: action.id, status: 'failed', error: err.message };
     }
 
-    if (status === 408 || status === 429 || (status >= 500 && status < 600)) {
+    if (adalahGangguanSementara(status)) {
       await resetActionForRetry(action, db, err.message);
       return { pendingActionId: action.id, status: 'failed', error: err.message };
     }
@@ -974,15 +932,7 @@ async function processUpdateStatus(
     return { pendingActionId: action.id, status: 'failed', error: 'Invalid payload' };
   }
 
-  let orderRow: OrderModel | null = null;
-  try {
-    orderRow = await db.get<OrderModel>('orders').find(action.targetOrderId);
-  } catch (err) {
-    console.warn(
-      `[outbox] Order ${action.targetOrderId} not found locally for update_status:`,
-      err,
-    );
-  }
+  const orderRow = await cariOrderLokal(db, action.targetOrderId, 'update_status');
   if (!orderRow) {
     await markActionFailed(action, db, 'Order not found');
     return { pendingActionId: action.id, status: 'failed', error: 'Order not found' };
@@ -1081,7 +1031,7 @@ async function classifyAndHandleUpdateStatusError(
       return { pendingActionId: action.id, status: 'failed', error: err.message };
     }
 
-    if (status === 408 || status === 429 || (status >= 500 && status < 600)) {
+    if (adalahGangguanSementara(status)) {
       console.warn(`[outbox] Transient ${status} on update_status ${action.id}: ${err.message}`);
       await resetActionForRetry(action, db, err.message);
       return { pendingActionId: action.id, status: 'failed', error: err.message };
@@ -1216,17 +1166,10 @@ async function deleteActionAndWritePayment(
 async function handleVersionConflict(action: PendingActionModel, db: Database, reason: string): Promise<void> {
   console.log(`[outbox] Handling version conflict for action ${action.id}`);
 
-  let cancelOrderRow: OrderModel | null = null;
-  if (action.actionType === 'cancel') {
-    try {
-      cancelOrderRow = await db.get<OrderModel>('orders').find(action.targetOrderId);
-    } catch (err) {
-      console.warn(
-        `[outbox] Order ${action.targetOrderId} not found locally for cancel conflict write:`,
-        err,
-      );
-    }
-  }
+  const cancelOrderRow =
+    action.actionType === 'cancel'
+      ? await cariOrderLokal(db, action.targetOrderId, 'cancel conflict write')
+      : null;
 
   await db.write(async () => {
     const writes: Model[] = [];
@@ -1279,24 +1222,7 @@ async function markActionOrphaned(action: PendingActionModel, db: Database): Pro
     await action.update((row) => {
       row.status = 'orphaned_needs_review';
     });
-    // Aksi lain dicari dan disiapkan untuk dihapus di dalam db.write yang
-    // sama dengan batch, supaya penulisan lain (misalnya Coba lagi dari
-    // layar) tidak mengubah baris yang sama di antaranya.
-    const siblings = await db
-      .get<PendingActionModel>('pending_actions')
-      .query(Q.where('target_order_id', action.targetOrderId))
-      .fetch();
-    const extraOps: Model[] = [];
-    for (const sibling of siblings) {
-      if (sibling.id === action.id) continue;
-      if (
-        sibling.actionType === 'update_status' ||
-        sibling.actionType === 'cancel' ||
-        sibling.actionType === 'reject'
-      ) {
-        extraOps.push(sibling.prepareDestroyPermanently());
-      }
-    }
+    const extraOps = await siapkanHapusAksiLain(db, action);
     if (extraOps.length > 0) {
       await db.batch(...extraOps);
     }
