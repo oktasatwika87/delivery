@@ -31,6 +31,7 @@ import { getDeviceId } from './device';
 import { getCurrentUserId } from './session';
 import { syncEvents } from './syncEvents';
 import { networkMonitor } from '../map/networkMonitor';
+import { parseIsoMsOrNull } from '../parseIsoMs';
 import { type ChatMessageModel } from '../db/models/ChatMessageModel';
 import { type OrderModel } from '../db/models/OrderModel';
 import { type PaymentModel } from '../db/models/PaymentModel';
@@ -43,20 +44,6 @@ import { tandaiTersinkron } from '../db/tersinkron';
  * Push yang habis waktu dan galat jaringan tidak dihitung.
  */
 const MAX_SYNC_ATTEMPTS = 5;
-
-/**
- * Parse string ISO 8601 jadi epoch milliseconds, atau null kalau input
- * tidak valid (bukan string, string kosong, atau string yang gagal di-parse
- * oleh Date constructor). Dipakai buildRawRowForCreate dan
- * applyServerDataToLocalRow untuk konversi createdAt dan updatedAt dari
- * server (ISO string) jadi nilai kolom number `created_at` / `updated_at` /
- * `client_created_at` / `server_created_at` di schema.
- */
-function parseIsoMsOrNull(value: unknown): number | null {
-  if (typeof value !== 'string' || value.length === 0) return null;
-  const ms = new Date(value).getTime();
-  return Number.isFinite(ms) ? ms : null;
-}
 
 /** Baris lokal yang ikut disinkronkan lewat push dan pull. */
 type BarisSinkron = OrderModel | PaymentModel | ChatMessageModel;

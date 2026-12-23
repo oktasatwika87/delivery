@@ -14,17 +14,7 @@
 
 import { type OrderModel } from '../db/models/OrderModel';
 import { tandaiTersinkron } from '../db/tersinkron';
-
-/**
- * Ubah teks ISO jadi milidetik. Hasilnya null kalau teksnya tidak valid.
- */
-function parseIsoMsOrNull(value: unknown): number | null {
-  if (typeof value === 'string' && value.length > 0) {
-    const ms = Date.parse(value);
-    if (!isNaN(ms)) return ms;
-  }
-  return null;
-}
+import { parseIsoMsOrNull } from '../parseIsoMs';
 
 export interface PoolItem {
   orderId: string;

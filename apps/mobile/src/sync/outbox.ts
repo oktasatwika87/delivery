@@ -52,6 +52,7 @@ import {
 import { type OrderModel } from '../db/models/OrderModel';
 import { type PaymentModel } from '../db/models/PaymentModel';
 import { tandaiTersinkron } from '../db/tersinkron';
+import { parseIsoMsOrNull } from '../parseIsoMs';
 import { syncEvents } from './syncEvents';
 import { getCurrentUserId } from './session';
 import {
@@ -951,8 +952,7 @@ async function processUpdateStatus(
 
     await db.write(async () => {
       const writes: Model[] = [];
-      const updatedAtRaw = Date.parse(response.updatedAt);
-      const updatedAtMs = Number.isFinite(updatedAtRaw) ? updatedAtRaw : Date.now();
+      const updatedAtMs = parseIsoMsOrNull(response.updatedAt) ?? Date.now();
       if (orderRow) {
         writes.push(orderRow.prepareUpdate((r) => {
           r._setRaw('status', response.status);
@@ -1071,16 +1071,11 @@ function isPayment(value: unknown): value is Payment {
 }
 
 /**
- * Baris payment lokal untuk prepareCreateFromDirtyRaw: kunci snake_case sesuai
- * kolom tabel payments, waktu dari server dalam milidetik.
+ * Kolom baris payment lokal dari data server. Kuncinya nama kolom tabel
+ * payments, waktunya dalam milidetik.
  */
-function buildPaymentRaw(payment: Payment): Record<string, unknown> {
-  const createdAtMs = Date.parse(payment.createdAt);
-  const updatedAtMs = Date.parse(payment.updatedAt);
+function kolomPayment(payment: Payment): Record<string, string | number | null> {
   return {
-    id: payment.id,
-    _status: 'synced',
-    _changed: '',
     order_id: payment.orderId,
     idempotency_key: payment.idempotencyKey,
     method: payment.method,
@@ -1090,8 +1085,8 @@ function buildPaymentRaw(payment: Payment): Record<string, unknown> {
     kind: payment.kind,
     external_ref: payment.externalRef ?? null,
     server_version: payment.version,
-    created_at: Number.isFinite(createdAtMs) ? createdAtMs : Date.now(),
-    updated_at: Number.isFinite(updatedAtMs) ? updatedAtMs : Date.now(),
+    created_at: parseIsoMsOrNull(payment.createdAt) ?? Date.now(),
+    updated_at: parseIsoMsOrNull(payment.updatedAt) ?? Date.now(),
   };
 }
 
@@ -1116,25 +1111,21 @@ async function prepareUpsertPaymentOp(
   const existing = await db.get<PaymentModel>('payments')
     .find(payment.id)
     .catch(() => null);
+  const kolom = kolomPayment(payment);
   if (existing) {
     return existing.prepareUpdate((r) => {
-      const createdAtMs = Date.parse(payment.createdAt);
-      const updatedAtMs = Date.parse(payment.updatedAt);
-      r._setRaw('order_id', payment.orderId);
-      r._setRaw('idempotency_key', payment.idempotencyKey);
-      r._setRaw('method', payment.method);
-      r._setRaw('status', payment.status);
-      r._setRaw('amount_cents', payment.amountCents);
-      r._setRaw('currency', payment.currency);
-      r._setRaw('kind', payment.kind);
-      r._setRaw('external_ref', payment.externalRef ?? null);
-      r._setRaw('server_version', payment.version);
-      r._setRaw('created_at', Number.isFinite(createdAtMs) ? createdAtMs : Date.now());
-      r._setRaw('updated_at', Number.isFinite(updatedAtMs) ? updatedAtMs : Date.now());
+      for (const [nama, nilai] of Object.entries(kolom)) {
+        r._setRaw(nama, nilai);
+      }
       tandaiTersinkron(r);
     });
   }
-  return db.get<PaymentModel>('payments').prepareCreateFromDirtyRaw(buildPaymentRaw(payment));
+  return db.get<PaymentModel>('payments').prepareCreateFromDirtyRaw({
+    id: payment.id,
+    _status: 'synced',
+    _changed: '',
+    ...kolom,
+  });
 }
 
 /**
