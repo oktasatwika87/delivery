@@ -33,6 +33,7 @@ import {
   allActionsQuery,
   cashPaymentsQuery,
   driverOrdersQuery,
+  poolOrdersQuery,
 } from '../db/driverQueries';
 import { tandaiTersinkron } from '../db/tersinkron';
 import { getCurrentUserId } from '../sync/session';
@@ -43,7 +44,7 @@ import { syncEvents } from '../sync/syncEvents';
 import { deriveOrderSyncView } from '../sync/orderSyncView';
 import { hitungAntrean } from '../sync/hitungAntrean';
 import { useDetakBasi } from '../sync/useDetakBasi';
-import { buildPoolRow, poolAddressJson } from './buildPoolRow';
+import { buildPoolRow, tulisKolomPool } from './buildPoolRow';
 import {
   readAlamat,
   readCurrency,
@@ -391,14 +392,7 @@ export function OrdersScreenBase({
       // pool yang punya aksi outbox tidak diubah atau dihapus. Baris lain
       // yang ada di daftar server hanya dijadikan baris pool kalau sudah
       // lepas (lihat di bawah).
-      const poolRows: OrderModel[] = await database
-        .get<OrderModel>('orders')
-        .query(
-          Q.where('status', 'ASSIGNED'),
-          Q.where('driver_id', null),
-          Q.where('deleted_at', null),
-        )
-        .fetch();
+      const poolRows = await poolOrdersQuery(database).fetch();
 
       // Baris yang punya aksi outbox berstatus apa pun tidak disentuh,
       // termasuk aksi 'failed' dan 'orphaned_needs_review'.
@@ -422,28 +416,7 @@ export function OrdersScreenBase({
         if (pendingIds.has(row.id)) continue;
         // Skip rows that are not 'synced' (local changes must not be overwritten).
         if (row._getRaw('_status') !== 'synced') continue;
-        batch.push(
-          row.prepareUpdate((r) => {
-            // _setRaw for schema columns; direct mutation for internal _status/_changed.
-            // _setRaw mutates _raw in-place via Object.assign, so the changes persist on
-            // the same object that batch() pushes to the Loki adapter.
-            r._setRaw('server_version', item.version);
-            r._setRaw('total_cents', item.totalCents);
-            r._setRaw('currency', item.currency);
-            // Status pool order selalu ASSIGNED (pool hanya berisi order ASSIGNED).
-            // available order payload tidak mengirim status, jadi hardcode di sini.
-            r._setRaw('status', 'ASSIGNED');
-            // Baris pool hanya boleh menyimpan kota dari server, jadi alamat
-            // lengkap dan barang lama dibuang.
-            r._setRaw('address_json', poolAddressJson(item.city));
-            r._setRaw('items_json', '[]');
-            tandaiTersinkron(r);
-            // updated_at tetap Date.now(), sama seperti buildPoolRow.
-            // created_at dan customer_id tidak diubah.
-            // last_conflict_* tidak diubah, supaya banner dan kotak
-            // pemberitahuan tidak hilang karena fetchPool.
-          }),
-        );
+        batch.push(row.prepareUpdate((r) => tulisKolomPool(r, item)));
       }
 
       // Create new pool rows for server items not yet in local DB.
@@ -471,35 +444,14 @@ export function OrdersScreenBase({
             .query(Q.where('target_order_id', item.orderId))
             .fetchCount();
           if (existingCount > 0) continue;
-          batch.push(
-            alreadyExists.prepareUpdate((r) => {
-              r._setRaw('server_version', item.version);
-              r._setRaw('total_cents', item.totalCents);
-              r._setRaw('currency', item.currency);
-              // Status pool selalu ASSIGNED; order masuk daftar Tersedia.
-              r._setRaw('status', 'ASSIGNED');
-              // Baris pool hanya boleh menyimpan kota dari server, jadi alamat
-              // lengkap dan barang lama dibuang.
-              r._setRaw('address_json', poolAddressJson(item.city));
-              r._setRaw('items_json', '[]');
-              tandaiTersinkron(r);
-              // last_conflict_* tidak diubah: banner masih berlaku.
-            }),
-          );
+          batch.push(alreadyExists.prepareUpdate((r) => tulisKolomPool(r, item)));
           continue;
         }
-        const row = buildPoolRow(
-          {
-            orderId: item.orderId,
-            totalCents: item.totalCents,
-            currency: item.currency,
-            city: item.city,
-            createdAt: item.createdAt,
-            version: item.version,
-          },
-          nowMs,
+        batch.push(
+          database
+            .get<OrderModel>('orders')
+            .prepareCreateFromDirtyRaw(buildPoolRow(item, nowMs)),
         );
-        batch.push(database.get<OrderModel>('orders').prepareCreateFromDirtyRaw(row));
       }
 
       // Delete pool rows not in server list, ONLY when hasMore is false.
@@ -518,15 +470,7 @@ export function OrdersScreenBase({
     });
 
     // Reload pool orders from local DB
-    const pool = await database
-      .get<OrderModel>('orders')
-      .query(
-        Q.where('driver_id', null),
-        Q.where('status', 'ASSIGNED'),
-        Q.where('deleted_at', null),
-      )
-      .fetch();
-    return pool;
+    return poolOrdersQuery(database).fetch();
   }, [database]);
 
   // Penanda fetch pertama tetap terisi walau fetch gagal, supaya layar tahu
@@ -552,14 +496,7 @@ export function OrdersScreenBase({
   useEffect(() => {
     let cancelled = false;
     const loadPool = async (): Promise<void> => {
-      const pool = await database
-        .get<OrderModel>('orders')
-        .query(
-          Q.where('driver_id', null),
-          Q.where('status', 'ASSIGNED'),
-          Q.where('deleted_at', null),
-        )
-        .fetch();
+      const pool = await poolOrdersQuery(database).fetch();
       if (cancelled) return;
       setPoolOrders(pool);
       await fetchPool();

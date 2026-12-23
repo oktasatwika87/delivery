@@ -12,6 +12,9 @@
  * (nowMs) diberikan dari luar oleh fetchPool.
  */
 
+import { type OrderModel } from '../db/models/OrderModel';
+import { tandaiTersinkron } from '../db/tersinkron';
+
 /**
  * Ubah teks ISO jadi milidetik. Hasilnya null kalau teksnya tidak valid.
  */
@@ -61,4 +64,24 @@ export function buildPoolRow(item: PoolItem, nowMs: number): Record<string, unkn
     created_at: createdAtMs,
     updated_at: nowMs,
   };
+}
+
+/**
+ * Perbarui baris yang sudah ada jadi baris pool dengan data server, dipanggil
+ * di dalam prepareUpdate.
+ *
+ * Statusnya selalu ASSIGNED, karena daftar dari server hanya berisi order pool
+ * dan tidak mengirim status. updated_at diisi WatermelonDB dengan waktu
+ * sekarang. created_at dan customer_id tidak diubah.
+ * last_conflict_* juga tidak, supaya banner dan kotak pemberitahuan tidak
+ * hilang gara-gara daftar disegarkan.
+ */
+export function tulisKolomPool(baris: OrderModel, item: PoolItem): void {
+  baris._setRaw('server_version', item.version);
+  baris._setRaw('total_cents', item.totalCents);
+  baris._setRaw('currency', item.currency);
+  baris._setRaw('status', 'ASSIGNED');
+  baris._setRaw('address_json', poolAddressJson(item.city));
+  baris._setRaw('items_json', '[]');
+  tandaiTersinkron(baris);
 }

@@ -28,6 +28,17 @@ export function driverOrdersQuery(database: Database, driverId: string) {
     .observeWithColumns(['status', 'updated_at']);
 }
 
+/** Order di pool: menunggu driver dan belum dihapus. */
+export function poolOrdersQuery(database: Database) {
+  return database
+    .get<OrderModel>('orders')
+    .query(
+      Q.where('driver_id', null),
+      Q.where('status', 'ASSIGNED'),
+      Q.where('deleted_at', null),
+    );
+}
+
 /** Payment tunai yang belum dihapus. */
 export function cashPaymentsQuery(database: Database) {
   return database
