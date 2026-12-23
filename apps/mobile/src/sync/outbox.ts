@@ -42,6 +42,7 @@ import type { Payment } from '@delivery/shared';
 
 import { database } from '../db';
 import {
+  type ActionType,
   type PendingActionModel,
   type CancelPayload,
   type CollectCodPayload,
@@ -94,6 +95,42 @@ export interface ProcessResult {
   stopDrain?: boolean;
 }
 
+/** Isi aksi baru sebelum ditulis ke tabel. */
+interface AksiBaru {
+  id: string;
+  jenis: ActionType;
+  orderId: string;
+  versi: number;
+  kunci: string;
+  payload: object | null;
+}
+
+/**
+ * Siapkan baris pending_actions baru berstatus 'pending'. Dipanggil di dalam
+ * database.write.
+ *
+ * Kunci objeknya harus nama kolom di schema.ts. prepareCreateFromDirtyRaw
+ * hanya menyalin kunci yang sama persis dan tidak lewat dekorator model, jadi
+ * payload ditulis sebagai teks JSON. created_at dan updated_at juga harus
+ * diisi sendiri, karena nilai 0 mengacaukan urutan kirim.
+ */
+function siapkanAksiBaru({ id, jenis, orderId, versi, kunci, payload }: AksiBaru): Model {
+  const now = Date.now();
+  return database.get<PendingActionModel>('pending_actions').prepareCreateFromDirtyRaw({
+    id,
+    _status: 'synced',
+    _changed: '',
+    action_type: jenis,
+    target_order_id: orderId,
+    expected_version: versi,
+    idempotency_key: kunci,
+    payload_json: payload === null ? null : JSON.stringify(payload),
+    status: 'pending',
+    created_at: now,
+    updated_at: now,
+  });
+}
+
 /**
  * Enqueue a reject action for an order.
  * Call this when driver taps "Tolak" while offline.
@@ -108,33 +145,19 @@ export async function enqueueReject(orderId: string, expectedVersion: number): P
       return { success: false, error: 'Not authenticated' };
     }
 
-    // Generate UUID dulu, prepareCreateFromDirtyRaw butuh ID yang sudah jadi.
     const pendingActionId = reactNativeUUID.v4();
 
     await database.write(async () => {
-      // Kunci HARUS nama kolom di schema.ts (snake_case). sanitizedRaw
-      // di RawRecord/index.js cuma iterasi tableSchema.columnArray -
-      // kunci tak dikenal di-drop, kolom snake_case jatuh ke default
-      // ('' / 0). Lihat outbox.regression.spec.ts untuk bukti.
-      //
-      // created_at dan updated_at harus diisi di sini. Kalau tidak, nilainya 0:
-      // aksi baru langsung dianggap basi dan urutan kirim outbox tidak terjamin.
-      const now = Date.now();
-      const preparedRecord = database.get<PendingActionModel>('pending_actions').prepareCreateFromDirtyRaw({
-        id: pendingActionId,
-        _status: 'synced',
-        _changed: '',
-        action_type: 'reject',
-        target_order_id: orderId,
-        expected_version: expectedVersion,
-        idempotency_key: `reject:${orderId}:${userId}`,
-        // payload_json optional, default null.
-        payload_json: null,
-        status: 'pending',
-        created_at: now,
-        updated_at: now,
-      });
-      await database.batch(preparedRecord);
+      await database.batch(
+        siapkanAksiBaru({
+          id: pendingActionId,
+          jenis: 'reject',
+          orderId,
+          versi: expectedVersion,
+          kunci: `reject:${orderId}:${userId}`,
+          payload: null,
+        }),
+      );
     });
 
     console.log(`[outbox] enqueued reject action for order ${orderId}, pendingActionId=${pendingActionId}`);
@@ -168,26 +191,16 @@ export async function enqueueCancel(
     const pendingActionId = reactNativeUUID.v4();
 
     await database.write(async () => {
-      // Kunci snake_case (lihat catatan di enqueueReject). payload_json
-      // adalah kolom string berisi JSON - prepareCreateFromDirtyRaw
-      // bypass decorator @json PendingActionModel, jadi nilai raw
-      // harus JSON.stringify (atau null untuk optional).
-      // created_at dan updated_at: lihat catatan di enqueueReject.
-      const now = Date.now();
-      const preparedRecord = database.get<PendingActionModel>('pending_actions').prepareCreateFromDirtyRaw({
-        id: pendingActionId,
-        _status: 'synced',
-        _changed: '',
-        action_type: 'cancel',
-        target_order_id: orderId,
-        expected_version: expectedVersion,
-        idempotency_key: `cancel:${orderId}:${userId}:${Date.now()}`,
-        payload_json: JSON.stringify(payload),
-        status: 'pending',
-        created_at: now,
-        updated_at: now,
-      });
-      await database.batch(preparedRecord);
+      await database.batch(
+        siapkanAksiBaru({
+          id: pendingActionId,
+          jenis: 'cancel',
+          orderId,
+          versi: expectedVersion,
+          kunci: `cancel:${orderId}:${userId}:${Date.now()}`,
+          payload,
+        }),
+      );
     });
 
     console.log(`[outbox] enqueued cancel action for order ${orderId}, reason=${reason}, pendingActionId=${pendingActionId}`);
@@ -223,24 +236,17 @@ export async function enqueueCollectCod(
     const pendingActionId = reactNativeUUID.v4();
 
     await database.write(async () => {
-      // Kunci snake_case (lihat catatan di enqueueReject). payload_json
-      // string berisi JSON - bypass decorator @json.
-      // created_at dan updated_at: lihat catatan di enqueueReject.
-      const now = Date.now();
-      const preparedRecord = database.get<PendingActionModel>('pending_actions').prepareCreateFromDirtyRaw({
-        id: pendingActionId,
-        _status: 'synced',
-        _changed: '',
-        action_type: 'collect_cod',
-        target_order_id: orderId,
-        expected_version: 0, // COD tidak butuh version check
-        idempotency_key: idempotencyKey,
-        payload_json: JSON.stringify(payload),
-        status: 'pending',
-        created_at: now,
-        updated_at: now,
-      });
-      await database.batch(preparedRecord);
+      await database.batch(
+        siapkanAksiBaru({
+          id: pendingActionId,
+          jenis: 'collect_cod',
+          orderId,
+          // COD tidak butuh cek versi.
+          versi: 0,
+          kunci: idempotencyKey,
+          payload,
+        }),
+      );
     });
 
     console.log(`[outbox] enqueued collect_cod action for order ${orderId}, amount=${amountCents}, idempotencyKey=${idempotencyKey}`);
@@ -291,21 +297,16 @@ export async function enqueueUpdateStatus(
       }
       // expected_version 0: versi dibaca dari baris lokal saat aksi dikirim,
       // bukan saat aksi dibuat.
-      const now = Date.now();
-      const preparedRecord = database.get<PendingActionModel>('pending_actions').prepareCreateFromDirtyRaw({
-        id: pendingActionId,
-        _status: 'synced',
-        _changed: '',
-        action_type: 'update_status',
-        target_order_id: orderId,
-        expected_version: 0,
-        idempotency_key: idempotencyKey,
-        payload_json: JSON.stringify(payload),
-        status: 'pending',
-        created_at: now,
-        updated_at: now,
-      });
-      await database.batch(preparedRecord);
+      await database.batch(
+        siapkanAksiBaru({
+          id: pendingActionId,
+          jenis: 'update_status',
+          orderId,
+          versi: 0,
+          kunci: idempotencyKey,
+          payload,
+        }),
+      );
       return pendingActionId;
     });
 
