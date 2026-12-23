@@ -1228,13 +1228,6 @@ async function markActionOrphaned(action: PendingActionModel, db: Database): Pro
       await db.batch(...extraOps);
     }
   });
-
-  syncEvents.emit('pendingActionOrphaned', {
-    pendingActionId: action.id,
-    orderId: action.targetOrderId,
-    actionType: action.actionType,
-    message: 'COD yang sudah dikumpulkan tapi order sudah berubah. Hubungi support untuk penyelesaian.',
-  });
 }
 
 /**

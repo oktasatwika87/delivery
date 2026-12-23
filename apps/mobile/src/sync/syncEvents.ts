@@ -28,7 +28,6 @@ export interface AuthExpiredEvent {
 type NamaAcara =
   | 'orderConflict'
   | 'orderRejected'
-  | 'pendingActionOrphaned'
   | 'pool-refresh'
   | 'auth-expired';
 
