@@ -35,6 +35,7 @@ import { type ChatMessageModel } from '../db/models/ChatMessageModel';
 import { type OrderModel } from '../db/models/OrderModel';
 import { type PaymentModel } from '../db/models/PaymentModel';
 import { type PendingActionModel } from '../db/models/PendingActionModel';
+import { tandaiTersinkron } from '../db/tersinkron';
 
 /**
  * Batas ack 'rejected' berturut-turut untuk satu baris. Setelah batas ini
@@ -459,8 +460,7 @@ export class SyncCoordinator implements Coordinator {
           r._setRaw('driver_id', null);
           r._setRaw('last_conflict_reason', 'released');
           r._setRaw('last_conflict_at', Date.now());
-          r._raw._status = 'synced';
-          r._raw._changed = '';
+          tandaiTersinkron(r);
         });
         batch.push(op);
         releasedMarkedCount += 1;
@@ -496,9 +496,7 @@ export class SyncCoordinator implements Coordinator {
             batch.push(existing.prepareUpdate((r) => {
               r.deletedAt = new Date();
               r.serverVersion = record.serverVersion;
-              // Mark as synced agar tidak dianggap dirty di collectDirty() berikutnya
-              r._raw._status = 'synced';
-              r._raw._changed = '';
+              tandaiTersinkron(r);
             }));
           }
         } else {
@@ -521,9 +519,7 @@ export class SyncCoordinator implements Coordinator {
             }
             batch.push(existing.prepareUpdate((r) => {
               this.applyServerDataToLocalRow(r, record);
-              // Mark as synced agar tidak dianggap dirty di collectDirty() berikutnya
-              r._raw._status = 'synced';
-              r._raw._changed = '';
+              tandaiTersinkron(r);
             }));
           } else {
             // Gunakan prepareCreateFromDirtyRaw + database.batch(), official
@@ -1004,9 +1000,7 @@ export class SyncCoordinator implements Coordinator {
               deleted: false,
               data: ack.serverData!,
             });
-            // Mark as synced agar tidak dianggap dirty di collectDirty() berikutnya
-            r._raw._status = 'synced';
-            r._raw._changed = '';
+            tandaiTersinkron(r);
           }));
 
           // Emit event untuk order entity
@@ -1041,11 +1035,7 @@ export class SyncCoordinator implements Coordinator {
               const serverStatus = (ack.serverData as Payment | undefined)?.status;
               r.status = serverStatus ?? 'CAPTURED';
             }
-            // Setter di atas menandai baris jadi kotor, jadi _status dan
-            // _changed ditulis paling akhir supaya baris ini tidak dikirim
-            // ulang di sinkron berikutnya.
-            r._raw._status = 'synced';
-            r._raw._changed = '';
+            tandaiTersinkron(r);
           }));
         }
       } else if (ack.status === 'rejected') {

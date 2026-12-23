@@ -12,6 +12,7 @@ import type { Database } from '@nozbe/watermelondb';
 import { Q } from '@nozbe/watermelondb';
 
 import { type OrderModel } from '../db/models/OrderModel';
+import { tandaiTersinkron } from '../db/tersinkron';
 import { Button } from '../components/Button';
 import { Icon } from '../theme/Icon';
 import { formatOrderNumber } from '../formatOrderNumber';
@@ -151,8 +152,7 @@ export async function dismissReleasedOrders(
         row.prepareUpdate((r) => {
           r._setRaw('last_conflict_reason', null);
           r._setRaw('last_conflict_at', null);
-          r._raw._status = 'synced';
-          r._raw._changed = '';
+          tandaiTersinkron(r);
         }),
       ),
     );

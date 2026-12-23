@@ -50,6 +50,7 @@ import {
 } from '../db/models/PendingActionModel';
 import { type OrderModel } from '../db/models/OrderModel';
 import { type PaymentModel } from '../db/models/PaymentModel';
+import { tandaiTersinkron } from '../db/tersinkron';
 import { syncEvents } from './syncEvents';
 import { getCurrentUserId } from './session';
 import {
@@ -581,8 +582,7 @@ async function processReject(action: PendingActionModel, db: Database): Promise<
           r._setRaw('cancel_reason', null);
           r._setRaw('last_conflict_reason', null);
           r._setRaw('last_conflict_at', null);
-          r._raw._status = 'synced';
-          r._raw._changed = '';
+          tandaiTersinkron(r);
         }));
       }
       const deletes: Model[] = [action.prepareDestroyPermanently()];
@@ -726,8 +726,7 @@ async function writeRejectConflictAndDelete(
           // driverId ikut hilang. Status dan kolom lain tidak diubah.
           r._setRaw('driver_id', null);
         }
-        r._raw._status = 'synced';
-        r._raw._changed = '';
+        tandaiTersinkron(r);
       }));
     }
     await batchWritesThenDeletes(db, writes, deletes);
@@ -777,8 +776,7 @@ async function processCancel(action: PendingActionModel, db: Database): Promise<
           r._setRaw('cancel_reason', cancelReason);
           r._setRaw('last_conflict_reason', null);
           r._setRaw('last_conflict_at', null);
-          r._raw._status = 'synced';
-          r._raw._changed = '';
+          tandaiTersinkron(r);
         }));
       }
       const deletes: Model[] = [action.prepareDestroyPermanently()];
@@ -912,8 +910,7 @@ async function classifyAndHandleCodError(
           writes.push(orderRow.prepareUpdate((r) => {
             r._setRaw('last_conflict_reason', 'cod-already-captured');
             r._setRaw('last_conflict_at', Date.now());
-            r._raw._status = 'synced';
-            r._raw._changed = '';
+            tandaiTersinkron(r);
           }));
         }
         await batchWritesThenDeletes(db, writes, deletes);
@@ -1015,8 +1012,7 @@ async function processUpdateStatus(
           r._setRaw('cancel_reason', response.cancelReason ?? null);
           r._setRaw('last_conflict_reason', null);
           r._setRaw('last_conflict_at', null);
-          r._raw._status = 'synced';
-          r._raw._changed = '';
+          tandaiTersinkron(r);
         }));
       }
       const deletes: Model[] = [action.prepareDestroyPermanently()];
@@ -1184,8 +1180,7 @@ async function prepareUpsertPaymentOp(
       r._setRaw('server_version', payment.version);
       r._setRaw('created_at', Number.isFinite(createdAtMs) ? createdAtMs : Date.now());
       r._setRaw('updated_at', Number.isFinite(updatedAtMs) ? updatedAtMs : Date.now());
-      r._raw._status = 'synced';
-      r._raw._changed = '';
+      tandaiTersinkron(r);
     });
   }
   return db.get<PaymentModel>('payments').prepareCreateFromDirtyRaw(buildPaymentRaw(payment));
@@ -1239,8 +1234,7 @@ async function handleVersionConflict(action: PendingActionModel, db: Database, r
       writes.push(cancelOrderRow.prepareUpdate((r) => {
         r._setRaw('last_conflict_reason', 'cancelled-by-server');
         r._setRaw('last_conflict_at', Date.now());
-        r._raw._status = 'synced';
-        r._raw._changed = '';
+        tandaiTersinkron(r);
       }));
     }
     const deletes: Model[] = [action.prepareDestroyPermanently()];

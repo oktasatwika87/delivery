@@ -34,6 +34,7 @@ import {
   cashPaymentsQuery,
   driverOrdersQuery,
 } from '../db/driverQueries';
+import { tandaiTersinkron } from '../db/tersinkron';
 import { getCurrentUserId } from '../sync/session';
 import { fetchAvailableOrders, UnauthorizedError, acceptOrder, ApiError } from '../sync/client';
 import { hapticAccept, hapticError } from '../haptics';
@@ -436,9 +437,7 @@ export function OrdersScreenBase({
             // lengkap dan barang lama dibuang.
             r._setRaw('address_json', poolAddressJson(item.city));
             r._setRaw('items_json', '[]');
-            // Internal fields: not in schema, set directly on _raw.
-            r._raw._status = 'synced';
-            r._raw._changed = '';
+            tandaiTersinkron(r);
             // updated_at tetap Date.now(), sama seperti buildPoolRow.
             // created_at dan customer_id tidak diubah.
             // last_conflict_* tidak diubah, supaya banner dan kotak
@@ -483,8 +482,7 @@ export function OrdersScreenBase({
               // lengkap dan barang lama dibuang.
               r._setRaw('address_json', poolAddressJson(item.city));
               r._setRaw('items_json', '[]');
-              r._raw._status = 'synced';
-              r._raw._changed = '';
+              tandaiTersinkron(r);
               // last_conflict_* tidak diubah: banner masih berlaku.
             }),
           );
@@ -845,8 +843,7 @@ export function OrdersScreenBase({
                 r._setRaw('last_conflict_reason', null);
                 r._setRaw('last_conflict_at', null);
                 // created_at tidak diubah
-                r._raw._status = 'synced';
-                r._raw._changed = '';
+                tandaiTersinkron(r);
               }),
             );
           });

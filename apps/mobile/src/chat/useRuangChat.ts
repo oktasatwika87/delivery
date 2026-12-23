@@ -13,6 +13,7 @@ import type { ChatMessage } from '@delivery/shared';
 
 import { type ChatMessageModel } from '../db/models/ChatMessageModel';
 import { type OrderModel } from '../db/models/OrderModel';
+import { tandaiTersinkron } from '../db/tersinkron';
 import { getCurrentUserId } from '../sync/session';
 import { sendChatMessage } from '../sync/client';
 import { chatSocket } from '../sync/socket';
@@ -224,11 +225,7 @@ export function useRuangChat(database: Database, roomId: string): RuangChat {
             // Pesan sudah ada di lokal, jadi statusnya saja yang diperbarui.
             const op = ada.prepareUpdate((r) => {
               r.status = 'SENT';
-              // Setter di atas menandai baris jadi kotor, jadi _status dan
-              // _changed ditulis paling akhir supaya sinkron tidak
-              // mengirim ulang pesan ini.
-              r._raw._status = 'synced';
-              r._raw._changed = '';
+              tandaiTersinkron(r);
             });
             await database.batch(op);
             return;
@@ -313,11 +310,7 @@ export function useRuangChat(database: Database, roomId: string): RuangChat {
           const op = barisPesan.prepareUpdate((r) => {
             r.status = 'SENT';
             r.serverVersion = versi;
-            // Setter di atas menandai baris jadi kotor, jadi _status dan
-            // _changed ditulis paling akhir supaya sinkron tidak
-            // mengirim ulang pesan ini.
-            r._raw._status = 'synced';
-            r._raw._changed = '';
+            tandaiTersinkron(r);
           });
           await database.batch(op);
         });
