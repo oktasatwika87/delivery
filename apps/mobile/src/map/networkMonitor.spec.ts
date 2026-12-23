@@ -157,6 +157,83 @@ describe('networkMonitor', () => {
   });
 });
 
+describe('cek yang bertumpuk', () => {
+  type Kiriman = { sukses: () => void; gagal: () => void };
+  const fetchAsli = globalThis.fetch;
+  let kiriman: Kiriman[] = [];
+  let statuses: NetworkStatus[] = [];
+  let lepas: () => void = () => {};
+
+  // Tiap cek ditahan sampai tes menentukan hasilnya, jadi urutan selesainya bisa diatur.
+  beforeEach(() => {
+    kiriman = [];
+    statuses = [];
+    globalThis.fetch = jest.fn(
+      () =>
+        new Promise<Response>((resolve, reject) => {
+          kiriman.push({
+            sukses: () => resolve(new Response(null)),
+            gagal: () => reject(new Error('Network request failed')),
+          });
+        }),
+    );
+  });
+
+  afterEach(() => {
+    lepas();
+    globalThis.fetch = fetchAsli;
+  });
+
+  const catatStatus = (): void => {
+    lepas = networkMonitor.subscribe((status) => {
+      statuses.push(status);
+    });
+  };
+
+  test('cek lama yang gagal belakangan tidak menimpa hasil cek baru', async () => {
+    const lama = networkMonitor.check();
+    const baru = networkMonitor.recheck();
+    catatStatus();
+
+    kiriman[1]?.sukses();
+    await baru;
+    kiriman[0]?.gagal();
+    await lama;
+
+    expect(networkMonitor.getStatus()).toBe('online');
+    expect(statuses).toEqual(['online']);
+  });
+
+  test('cek lama yang berhasil belakangan tidak menimpa hasil cek baru', async () => {
+    const lama = networkMonitor.check();
+    const baru = networkMonitor.recheck();
+    catatStatus();
+
+    kiriman[1]?.gagal();
+    await baru;
+    kiriman[0]?.sukses();
+    await lama;
+
+    expect(networkMonitor.getStatus()).toBe('offline');
+    expect(statuses).toEqual(['offline']);
+  });
+
+  test('cek lama yang selesai duluan tidak mengubah status selama cek baru berjalan', async () => {
+    const lama = networkMonitor.check();
+    const baru = networkMonitor.recheck();
+    catatStatus();
+
+    kiriman[0]?.gagal();
+    await lama;
+    expect(networkMonitor.getStatus()).toBe('unknown');
+
+    kiriman[1]?.sukses();
+    await baru;
+    expect(networkMonitor.getStatus()).toBe('online');
+    expect(statuses).toEqual(['online']);
+  });
+});
+
 describe('NetworkStatus type', () => {
   test('NetworkStatus is either online or offline', () => {
     const statuses: NetworkStatus[] = ['online', 'offline'];

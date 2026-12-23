@@ -55,6 +55,9 @@ class NetworkMonitorImpl implements NetworkMonitor {
   private status: NetworkStatus = 'unknown';
   private listeners = new Set<Listener>();
   private timer: ReturnType<typeof setInterval> | null = null;
+  /** Nomor cek terakhir yang dimulai. Hanya cek ini yang boleh mengubah
+   *  status, supaya cek lama yang selesai belakangan tidak menimpa hasil baru. */
+  private cekTerakhir = 0;
 
   getStatus(): NetworkStatus {
     return this.status;
@@ -68,6 +71,7 @@ class NetworkMonitorImpl implements NetworkMonitor {
   }
 
   async check(): Promise<NetworkStatus> {
+    const nomor = ++this.cekTerakhir;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), PING_TIMEOUT_MS);
     try {
@@ -79,9 +83,9 @@ class NetworkMonitorImpl implements NetworkMonitor {
       // Backend up, anggap online. 4xx/5xx pun masih dianggap online
       // (server respond) karena device punya koneksi.
       void res;
-      this.setStatus('online');
+      if (nomor === this.cekTerakhir) this.setStatus('online');
     } catch {
-      this.setStatus('offline');
+      if (nomor === this.cekTerakhir) this.setStatus('offline');
     } finally {
       clearTimeout(timeoutId);
     }
