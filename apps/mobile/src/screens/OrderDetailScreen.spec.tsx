@@ -124,6 +124,7 @@ jest.mock('../sync/outbox', () => ({
   drainPendingActions: (...args: unknown[]) => mockDrainPendingActions(...args),
   retryFailedAction: (...args: unknown[]) => mockRetryFailedAction(...args),
   discardFailedAction: (...args: unknown[]) => mockDiscardFailedAction(...args),
+  bisaDitandaiDiserahkan: () => false,
   STALE_THRESHOLD_MS: 60 * 60 * 1000,
 }));
 

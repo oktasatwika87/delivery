@@ -7,7 +7,8 @@
  *
  * Order yang uang COD-nya belum beres tidak ikut hilang, baik karena Tutup
  * maupun karena lewat 24 jam. Order itu sudah keluar dari Order Saya, jadi
- * kotak ini satu-satunya jalan ke detailnya, tempat uangnya diurus.
+ * kotak ini satu-satunya jalan ke detailnya, tempat uangnya diurus dan
+ * ditandai sudah diserahkan.
  */
 
 import React from 'react';

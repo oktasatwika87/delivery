@@ -53,7 +53,7 @@ import {
 } from '../db/models/PendingActionModel';
 import { type OrderModel } from '../db/models/OrderModel';
 import { type PaymentModel } from '../db/models/PaymentModel';
-import { siapkanCatatKonflik } from '../db/konflikTersimpan';
+import { siapkanCatatKonflik, siapkanTutupKonflik } from '../db/konflikTersimpan';
 import { tandaiTersinkron } from '../db/tersinkron';
 import { parseIsoMsOrNull } from '../parseIsoMs';
 import { syncEvents } from './syncEvents';
@@ -1301,6 +1301,46 @@ export async function discardFailedAction(actionId: string): Promise<void> {
   }
   await database.write(async () => {
     await action.destroyPermanently();
+  });
+}
+
+/**
+ * True kalau COD yatim dengan status ini boleh ditandai sudah diserahkan.
+ *
+ * Selama laporannya belum sampai, catatan di HP ini satu-satunya, jadi belum
+ * boleh dihapus. Laporan yang ditolak tidak akan pernah sampai, jadi boleh.
+ */
+export function bisaDitandaiDiserahkan(status: PendingActionStatus): boolean {
+  return status === 'orphaned_reported' || status === 'orphaned_report_rejected';
+}
+
+/**
+ * Untuk tombol Uang sudah diserahkan: hapus catatan COD yatim dari HP ini.
+ * Catatan di server tidak berubah, support yang mengurusnya.
+ *
+ * Keterangan order lepas ikut ditutup, supaya ordernya langsung keluar dari
+ * kotak di layar Order.
+ */
+export async function tandaiCodDiserahkan(
+  actionId: string,
+  db: Database = database,
+): Promise<void> {
+  await db.write(async () => {
+    const action = await db
+      .get<PendingActionModel>('pending_actions')
+      .find(actionId)
+      .catch(() => null);
+    if (!action || !bisaDitandaiDiserahkan(action.status)) {
+      console.warn(`[outbox] tandaiCodDiserahkan: aksi ${actionId} tidak bisa ditandai`);
+      return;
+    }
+    const order = await cariOrderLokal(db, action.targetOrderId, 'COD diserahkan');
+    const alasan = order?._getRaw('last_conflict_reason');
+    const writes =
+      order && (alasan === 'released' || alasan === 'reassigned')
+        ? [siapkanTutupKonflik(order)]
+        : [];
+    await batchWritesThenDeletes(db, writes, [action.prepareDestroyPermanently()]);
   });
 }
 

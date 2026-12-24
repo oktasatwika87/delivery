@@ -42,6 +42,8 @@ import {
   drainPendingActions,
   retryFailedAction,
   discardFailedAction,
+  bisaDitandaiDiserahkan,
+  tandaiCodDiserahkan,
 } from '../sync/outbox';
 import { AppBar } from '../components/AppBar';
 import { Banner } from '../components/Banner';
@@ -302,6 +304,8 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   const [lembarBatal, setLembarBatal] = useState(false);
   // Lembar konfirmasi Selesai diantar.
   const [lembarSelesai, setLembarSelesai] = useState(false);
+  // Id aksi COD yatim di lembar Uang sudah diserahkan, atau null kalau tutup.
+  const [codDiserahkan, setCodDiserahkan] = useState<string | null>(null);
   const inflightCollectRef = useRef(false);
   const inflightStatusRef = useRef(false);
   // True selama salah satu lembar masih buka, jadi galat ditahan sampai
@@ -753,6 +757,16 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
     }
   };
 
+  /**
+   * Tandai uang COD yatim sudah diserahkan, lewat lembar konfirmasi karena
+   * catatannya tidak bisa dikembalikan.
+   */
+  const handleCodDiserahkan = (actionId: string) => {
+    lembarMasihBukaRef.current = true;
+    galatTertundaRef.current = null;
+    setCodDiserahkan(actionId);
+  };
+
   const kepala = (
     <AppBar
       title="Detail order"
@@ -856,6 +870,18 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   };
   const batalBatalkan = () => {
     setLembarBatal(false);
+  };
+  // Lembar konfirmasi Uang sudah diserahkan.
+  const konfirmasiCodDiserahkan = () => {
+    setCodDiserahkan(null);
+    if (codDiserahkan === null) return;
+    tandaiCodDiserahkan(codDiserahkan, database).catch((err: unknown) => {
+      console.error('[OrderDetail] gagal menandai COD diserahkan:', err);
+      tampilkanGalat('Catatan COD gagal dihapus. Coba lagi.');
+    });
+  };
+  const batalCodDiserahkan = () => {
+    setCodDiserahkan(null);
   };
   // Lembar konfirmasi Selesai diantar.
   const konfirmasiSelesai = () => {
@@ -1052,6 +1078,14 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
             key={`yatim-${action.id}`}
             tone="danger"
             body={teksCodYatim(action.status)}
+            actions={
+              bisaDitandaiDiserahkan(action.status)
+                ? satuAksi({
+                    label: 'Uang sudah diserahkan',
+                    onPress: () => handleCodDiserahkan(action.id),
+                  })
+                : undefined
+            }
           />
         ))}
 
@@ -1248,6 +1282,18 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
         onConfirm={konfirmasiSelesai}
         onCancel={batalSelesai}
         onSelesaiKeluar={selesaiLepasLembarSelesai}
+      />
+
+      <ConfirmSheet
+        visible={codDiserahkan !== null}
+        peran="driver"
+        adegan="hitungUang"
+        title={`Uang ${jumlahTunai} sudah diserahkan?`}
+        message="Pastikan uangnya sudah kamu serahkan lewat support. Catatan COD ini dihapus dari HP dan tidak bisa dikembalikan."
+        confirmLabel="Ya, sudah"
+        onConfirm={konfirmasiCodDiserahkan}
+        onCancel={batalCodDiserahkan}
+        onSelesaiKeluar={selesaiLepasLembar}
       />
     </ScreenFrame>
   );
