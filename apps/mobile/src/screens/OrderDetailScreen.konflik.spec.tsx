@@ -184,7 +184,7 @@ test('order lepas yang bannernya ditutup ikut hilang dari kotak di layar Order',
 });
 
 test.each(['pending', 'failed', 'orphaned_needs_review'])(
-  'order lepas dengan COD %s: banner hilang di layar ini, kotaknya tetap ada',
+  'order lepas dengan COD %s: banner yang ditutup ikut disimpan, aksi COD-nya tetap',
   async (status) => {
     await isiOrder({ driver_id: null, last_conflict_reason: 'released' });
     await isiAksiCod(status);
@@ -194,7 +194,8 @@ test.each(['pending', 'failed', 'orphaned_needs_review'])(
     await tunggu();
 
     expect(layar.queryByText(TEKS_LEPAS)).toBeNull();
-    expect((await ambilOrder())._getRaw('last_conflict_reason')).toBe('released');
+    expect((await ambilOrder())._getRaw('last_conflict_reason')).toBeNull();
+    expect(await db.get('pending_actions').query().fetchCount()).toBe(1);
   },
 );
 

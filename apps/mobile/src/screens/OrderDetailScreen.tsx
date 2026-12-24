@@ -899,11 +899,6 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   const tutupKonflik = () => {
     if (waktuKonflik === null) return;
     setKonflikDitutup(waktuKonflik);
-    // Order lepas yang uang tunainya belum beres cuma bisa dibuka lagi dari
-    // kotak di layar Order, dan kotak itu ikut hilang kalau konfliknya
-    // dikosongkan. Jadi di sini bannernya cukup disembunyikan.
-    const tunaiBelumBeres = pendingActions.some((a) => a.actionType === 'collect_cod');
-    if (driverKosong && tunaiBelumBeres) return;
     tutupKonflikTersimpan(database, order.id, waktuKonflik).catch((err) => {
       console.warn('[OrderDetail] gagal menyimpan tutup konflik:', err);
     });

@@ -34,7 +34,7 @@ describe('ReleasedOrdersNotice (komponen presentasi)', () => {
     const { getByText } = render(
       <ReleasedOrdersNotice
         items={[
-          { id: 'order-uuid-1', lastConflictAt: withinOneHour },
+          { id: 'order-uuid-1', lastConflictAt: withinOneHour, codBelumBeres: false },
         ]}
         onOpen={onOpen}
         onDismiss={onDismiss}
@@ -56,7 +56,7 @@ describe('ReleasedOrdersNotice (komponen presentasi)', () => {
   it('kotak memakai warna tema dan baris order memakai aksi sekunder', () => {
     const { toJSON, UNSAFE_getAllByType } = render(
       <ReleasedOrdersNotice
-        items={[{ id: 'order-uuid-1', lastConflictAt: Date.now() }]}
+        items={[{ id: 'order-uuid-1', lastConflictAt: Date.now(), codBelumBeres: false }]}
         onOpen={jest.fn()}
         onDismiss={jest.fn()}
       />,
@@ -75,7 +75,7 @@ describe('ReleasedOrdersNotice (komponen presentasi)', () => {
   it('kotaknya tidak menambah jarak sendiri, jaraknya dari daftar', () => {
     const { getByTestId } = render(
       <ReleasedOrdersNotice
-        items={[{ id: 'order-uuid-1', lastConflictAt: Date.now() }]}
+        items={[{ id: 'order-uuid-1', lastConflictAt: Date.now(), codBelumBeres: false }]}
         onOpen={jest.fn()}
         onDismiss={jest.fn()}
       />,
@@ -89,7 +89,7 @@ describe('ReleasedOrdersNotice (komponen presentasi)', () => {
     const { queryByText, getByText } = render(
       <ReleasedOrdersNotice
         items={[
-          { id: 'order-old', lastConflictAt: twoDaysAgo },
+          { id: 'order-old', lastConflictAt: twoDaysAgo, codBelumBeres: false },
         ]}
         onOpen={jest.fn()}
         onDismiss={jest.fn()}
@@ -111,7 +111,7 @@ describe('ReleasedOrdersNotice (komponen presentasi)', () => {
   it('tidak menampilkan apa pun jika lastConflictAt null', () => {
     const { queryByText } = render(
       <ReleasedOrdersNotice
-        items={[{ id: 'order-null', lastConflictAt: null }]}
+        items={[{ id: 'order-null', lastConflictAt: null, codBelumBeres: false }]}
         onOpen={jest.fn()}
         onDismiss={jest.fn()}
       />,
@@ -123,9 +123,9 @@ describe('ReleasedOrdersNotice (komponen presentasi)', () => {
     const { getByText, queryByText } = render(
       <ReleasedOrdersNotice
         items={[
-          { id: 'order-recent', lastConflictAt: withinOneHour },
-          { id: 'order-edge', lastConflictAt: oneDayAgo },
-          { id: 'order-stale', lastConflictAt: twoDaysAgo },
+          { id: 'order-recent', lastConflictAt: withinOneHour, codBelumBeres: false },
+          { id: 'order-edge', lastConflictAt: oneDayAgo, codBelumBeres: false },
+          { id: 'order-stale', lastConflictAt: twoDaysAgo, codBelumBeres: false },
         ]}
         onOpen={jest.fn()}
         onDismiss={jest.fn()}
@@ -142,7 +142,7 @@ describe('ReleasedOrdersNotice (komponen presentasi)', () => {
     const fullId = 'order-uuid-1234567890';
     const { getByText } = render(
       <ReleasedOrdersNotice
-        items={[{ id: fullId, lastConflictAt: withinOneHour }]}
+        items={[{ id: fullId, lastConflictAt: withinOneHour, codBelumBeres: false }]}
         onOpen={onOpen}
         onDismiss={onDismiss}
       />,
@@ -161,9 +161,9 @@ describe('ReleasedOrdersNotice (komponen presentasi)', () => {
     const { getByText } = render(
       <ReleasedOrdersNotice
         items={[
-          { id: idRecent, lastConflictAt: withinOneHour },
-          { id: idEdge, lastConflictAt: oneDayAgo },
-          { id: idStale, lastConflictAt: twoDaysAgo },
+          { id: idRecent, lastConflictAt: withinOneHour, codBelumBeres: false },
+          { id: idEdge, lastConflictAt: oneDayAgo, codBelumBeres: false },
+          { id: idStale, lastConflictAt: twoDaysAgo, codBelumBeres: false },
         ]}
         onOpen={onOpen}
         onDismiss={onDismiss}
@@ -173,6 +173,37 @@ describe('ReleasedOrdersNotice (komponen presentasi)', () => {
     // Hanya id yang lolos syarat 24 jam yang dikirim
     expect(onDismiss).toHaveBeenCalledTimes(1);
     expect(onDismiss).toHaveBeenCalledWith([idRecent, idEdge]);
+  });
+
+  it('order yang COD-nya belum beres diberi tanda dan tidak ikut ditutup', () => {
+    const onDismiss = jest.fn();
+    const { getByText, getAllByText } = render(
+      <ReleasedOrdersNotice
+        items={[
+          { id: 'order-uang', lastConflictAt: withinOneHour, codBelumBeres: true },
+          { id: 'order-biasa', lastConflictAt: withinOneHour, codBelumBeres: false },
+        ]}
+        onOpen={jest.fn()}
+        onDismiss={onDismiss}
+      />,
+    );
+    expect(getAllByText('COD belum beres')).toHaveLength(1);
+    expect(
+      getByText('Order yang COD-nya belum beres tetap ada di sini. Simpan uangnya.'),
+    ).toBeTruthy();
+    fireEvent.press(getByText('Tutup'));
+    expect(onDismiss).toHaveBeenCalledWith(['order-biasa']);
+  });
+
+  it('tanpa COD yang belum beres tidak ada tanda dan keterangan uangnya', () => {
+    const { queryByText } = render(
+      <ReleasedOrdersNotice
+        items={[{ id: 'order-biasa', lastConflictAt: withinOneHour, codBelumBeres: false }]}
+        onOpen={jest.fn()}
+        onDismiss={jest.fn()}
+      />,
+    );
+    expect(queryByText(/COD/)).toBeNull();
   });
 });
 

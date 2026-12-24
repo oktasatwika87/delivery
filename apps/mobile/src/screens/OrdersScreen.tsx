@@ -1064,6 +1064,9 @@ export function OrdersScreenBase({
     return {
       id: row.id,
       lastConflictAt: typeof raw === 'number' ? raw : null,
+      codBelumBeres: (actionsByOrderId.get(row.id) ?? []).some(
+        (aksi) => aksi._getRaw('action_type') === 'collect_cod',
+      ),
     };
   });
 
@@ -1202,8 +1205,7 @@ const OrdersScreenWithObservables = withDatabase(
       myOrders: currentUserId
         ? driverOrdersQuery(database, currentUserId)
         : of<OrderModel[]>([]),
-      // Baris order dengan driver_id null dan last_conflict_reason 'released'
-      // atau 'reassigned', untuk kotak pemberitahuan order yang lepas.
+      // Order yang sudah lepas dari driver ini, untuk kotak pemberitahuan.
       releasedOrders: currentUserId
         ? releasedOrdersQuery(database)
         : of<OrderModel[]>([]),
