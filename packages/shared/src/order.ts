@@ -95,6 +95,11 @@ export interface Order {
 
 /** Request body untuk create order dari mobile. */
 export interface CreateOrderInput {
+  /**
+   * Id order, UUID v4 buatan app. Kiriman ulang memakai id yang sama, jadi
+   * server tidak membuat order kedua. Kalau kosong, server yang membuatnya.
+   */
+  id?: string;
   items: Omit<OrderItem, 'id'>[];
   deliveryAddress: DeliveryAddress;
   notes?: string;

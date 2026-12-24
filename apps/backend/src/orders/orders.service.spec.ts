@@ -34,11 +34,12 @@
  * 24. cancelOrder - gagal: status tidak bisa dibatalkan (DELIVERED) -> 409 ORDER_NOT_CANCELLABLE
  * 25. cancelOrder - order tidak ditemukan -> 404 NotFound
  * 26. cancelOrder - konflik versi (OCC) -> 409 VERSION_CONFLICT
+ * 27. create - id dari app, kiriman ulang, dan id milik customer lain
  */
 
 import { Test, type TestingModule } from '@nestjs/testing';
 import { NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
-import { PrismaClient, OrderStatusDb } from '@prisma/client';
+import { Prisma, PrismaClient, OrderStatusDb } from '@prisma/client';
 
 import { OrdersService } from './orders.service';
 import { OrdersGateway } from './orders.gateway';
@@ -535,6 +536,78 @@ describe('OrdersService', () => {
           }),
         }),
       );
+    });
+
+    describe('id dari app', () => {
+      const idApp = '7b0c3f52-4c0e-4d8e-9a55-2f1f6f0f7a01';
+      const inputBerId = { ...validInput, id: idApp };
+
+      /** Galat kunci dobel dari database. */
+      function galatIdDobel(code = 'P2002'): Error {
+        return new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+          code,
+          clientVersion: '5',
+        });
+      }
+
+      test('order disimpan dengan id itu', async () => {
+        mockPrisma.order.create.mockResolvedValue({ ...mockCreatedOrder, id: idApp });
+
+        const result = await service.create(inputBerId, customerId);
+
+        expect(result.id).toBe(idApp);
+        expect(mockPrisma.order.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({ id: idApp }),
+        });
+      });
+
+      test('kiriman ulang: order yang sudah ada dikembalikan, driver tidak dikabari lagi', async () => {
+        mockPrisma.order.create.mockRejectedValue(galatIdDobel());
+        mockPrisma.order.findUnique.mockResolvedValue({
+          ...mockCreatedOrder,
+          id: idApp,
+          status: OrderStatusDb.PREPARING,
+          driverId,
+          version: 2,
+        });
+
+        const result = await service.create(inputBerId, customerId);
+
+        expect(mockPrisma.order.findUnique).toHaveBeenCalledWith({ where: { id: idApp } });
+        expect(result).toMatchObject({ id: idApp, status: 'PREPARING', driverId, version: 2 });
+        expect(mockGateway.emitOrderAvailable).not.toHaveBeenCalled();
+      });
+
+      test('id milik customer lain: 403 dan isi ordernya tidak bocor', async () => {
+        mockPrisma.order.create.mockRejectedValue(galatIdDobel());
+        mockPrisma.order.findUnique.mockResolvedValue({
+          ...mockCreatedOrder,
+          id: idApp,
+          customerId: 'customer-lain',
+        });
+
+        await expect(service.create(inputBerId, customerId)).rejects.toThrow(ForbiddenException);
+        expect(mockGateway.emitOrderAvailable).not.toHaveBeenCalled();
+      });
+
+      test.each([
+        ['galat biasa', new Error('database mati'), inputBerId],
+        ['galat database lain', galatIdDobel('P2003'), inputBerId],
+        ['id dobel padahal app tidak mengirim id', galatIdDobel(), validInput],
+      ])('%s: dilempar apa adanya', async (_sebab, galat, input) => {
+        mockPrisma.order.create.mockRejectedValue(galat);
+
+        await expect(service.create(input, customerId)).rejects.toBe(galat);
+        expect(mockPrisma.order.findUnique).not.toHaveBeenCalled();
+      });
+
+      test('id dobel tapi ordernya tidak ditemukan: galat aslinya dilempar', async () => {
+        const galat = galatIdDobel();
+        mockPrisma.order.create.mockRejectedValue(galat);
+        mockPrisma.order.findUnique.mockResolvedValue(null);
+
+        await expect(service.create(inputBerId, customerId)).rejects.toBe(galat);
+      });
     });
   });
 

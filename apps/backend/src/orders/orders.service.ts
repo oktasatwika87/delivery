@@ -4,7 +4,7 @@ import {
   ForbiddenException,
   ConflictException,
 } from '@nestjs/common';
-import { PrismaClient, OrderStatusDb } from '@prisma/client';
+import { Prisma, PrismaClient, OrderStatusDb } from '@prisma/client';
 
 import {
   OrderStatus,
@@ -111,7 +111,29 @@ export class OrdersService {
     return orderKeDomain(row);
   }
 
+  /**
+   * Buat order baru. Kalau id kiriman app sudah tersimpan, berarti ini kiriman
+   * ulang karena jawaban pertama tidak sampai. Order yang ada dikembalikan apa
+   * adanya, tanpa mengabari driver lagi.
+   */
   async create(input: CreateOrderInput, userId: string): Promise<Order> {
+    try {
+      return await this.simpanOrderBaru(input, userId);
+    } catch (err: unknown) {
+      const idDobel =
+        err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+      if (!idDobel || input.id === undefined) throw err;
+
+      const tersimpan = await this.prisma.order.findUnique({ where: { id: input.id } });
+      if (!tersimpan) throw err;
+      if (tersimpan.customerId !== userId) {
+        throw new ForbiddenException('Order ini bukan milik Anda');
+      }
+      return orderKeDomain(tersimpan);
+    }
+  }
+
+  private async simpanOrderBaru(input: CreateOrderInput, userId: string): Promise<Order> {
     const totalCents = input.items.reduce(
       (sum, item) => sum + item.unitPriceCents * item.quantity,
       0,
@@ -123,6 +145,7 @@ export class OrdersService {
     // langsung lihat order baru tanpa harus pull REST.
     const row = await this.prisma.order.create({
       data: {
+        id: input.id,
         customerId: userId,
         itemsJson: input.items,
         addressJson: input.deliveryAddress,

@@ -7,6 +7,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsUUID,
   Min,
   MaxLength,
   ValidateNested,
@@ -113,6 +114,11 @@ export class DeliveryAddressDto {
 
 /** Request body untuk POST /orders. */
 export class CreateOrderDto {
+  /** Dibuat app dan dipakai lagi di kiriman ulang, supaya ordernya tidak dobel. */
+  @IsOptional()
+  @IsUUID('4', { message: 'id harus UUID v4' })
+  id?: string;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => OrderItemDto)

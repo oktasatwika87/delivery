@@ -1119,6 +1119,65 @@ describe('Orders (e2e) - accept/reject', () => {
     });
   });
 
+  describe('POST /orders dengan id dari app', () => {
+    const idApp = 'e2e00000-0000-4000-8000-00000000b001';
+
+    /** Kirim order dengan id yang sama, isinya bisa beda. */
+    function kirimOrder(token: string, nama = 'Nasi Goreng', id = idApp) {
+      return request(app.getHttpServer())
+        .post('/orders')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          id,
+          items: [{ productId: 'prod-1', name: nama, quantity: 1, unitPriceCents: 25000 }],
+          deliveryAddress: {
+            recipientName: 'Budi',
+            phone: '081234567890',
+            street: 'Jl. Merdeka No. 1',
+            city: 'Jakarta',
+            postalCode: '10110',
+          },
+        });
+    }
+
+    afterEach(async () => {
+      await cleanupOrder(idApp);
+    });
+
+    test('201: kiriman ulang mengembalikan order pertama, tidak membuat order kedua', async () => {
+      const sebelum = await prisma.order.count({ where: { customerId: customerUserId } });
+
+      const pertama = await kirimOrder(customerToken).expect(201);
+      const kedua = await kirimOrder(customerToken, 'Mie Goreng').expect(201);
+
+      expect(pertama.body.id).toBe(idApp);
+      expect(kedua.body).toEqual(pertama.body);
+      const sesudah = await prisma.order.count({ where: { customerId: customerUserId } });
+      expect(sesudah - sebelum).toBe(1);
+    });
+
+    test('201: dua kiriman bersamaan hanya membuat satu order', async () => {
+      const jawaban = await Promise.all([kirimOrder(customerToken), kirimOrder(customerToken)]);
+
+      expect(jawaban.map((satu) => satu.status)).toEqual([201, 201]);
+      expect(jawaban.map((satu) => satu.body.id)).toEqual([idApp, idApp]);
+    });
+
+    test('403: id sudah dipakai order customer lain', async () => {
+      await kirimOrder(customerToken).expect(201);
+
+      const resp = await kirimOrder(customer2Token).expect(403);
+
+      expect(resp.body.items).toBeUndefined();
+    });
+
+    test('400: id bukan UUID', async () => {
+      const resp = await kirimOrder(customerToken, 'Nasi Goreng', 'order-1').expect(400);
+
+      expect(resp.body.message).toContain('id harus UUID v4');
+    });
+  });
+
   describe('POST /orders (create)', () => {
     test('201: customer bisa create order', async () => {
       const resp = await request(app.getHttpServer())
