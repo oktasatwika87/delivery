@@ -24,7 +24,14 @@ import {
 } from '../aturanIsian';
 import { hapticError } from '../haptics';
 import { database } from '../db';
-import { register, RegisterError } from '../sync/client';
+import {
+  InvalidCredentialsError,
+  login,
+  register,
+  RegisterError,
+  type LoginResponse,
+  type RegisterRequest,
+} from '../sync/client';
 import {
   countUnsentData,
   startLocalSession,
@@ -83,6 +90,9 @@ export function FormDaftar({
   const [tampilSandi, setTampilSandi] = useState(false);
   const refHp = useRef<TextInput>(null);
   const refSandi = useRef<TextInput>(null);
+  // Nomor yang kiriman daftarnya tidak dijawab server. Akunnya bisa saja
+  // sudah jadi.
+  const nomorBelumPasti = useRef<string | null>(null);
 
   const tampilanNama = tampilanKolom({
     pesan: cekWajibIsi(nama, NAMA_WAJIB),
@@ -107,6 +117,39 @@ export function FormDaftar({
     dikirim,
     adaTandaBenar: true,
   });
+
+  /**
+   * Daftar, atau masuk kalau akunnya ternyata sudah jadi di kiriman sebelumnya.
+   *
+   * Tanpa ini, pengguna yang jawabannya hilang di jalan akan ditolak dengan
+   * pesan nomor sudah terdaftar, padahal itu akunnya sendiri. Kata sandi tetap
+   * diperiksa server, jadi akun orang lain tidak bisa terbuka.
+   */
+  const daftarAtauMasuk = async (akun: RegisterRequest): Promise<LoginResponse> => {
+    try {
+      return await register(akun);
+    } catch (galat) {
+      const ditolak = galat instanceof RegisterError && galat.status < 500;
+      if (!ditolak) {
+        nomorBelumPasti.current = akun.phone;
+        throw galat;
+      }
+      if (galat.status !== 409 || nomorBelumPasti.current !== akun.phone) {
+        throw galat;
+      }
+      try {
+        const hasilMasuk = await login(akun.phone, akun.password);
+        if (hasilMasuk.user.role === akun.role) {
+          return hasilMasuk;
+        }
+      } catch (galatMasuk) {
+        if (!(galatMasuk instanceof InvalidCredentialsError)) {
+          throw galatMasuk;
+        }
+      }
+      throw galat;
+    }
+  };
 
   const kirim = async (): Promise<void> => {
     if (sedangKirim || berhasil) {
@@ -142,7 +185,7 @@ export function FormDaftar({
         console.warn('[FormDaftar] countUnsentData failed:', galat);
       }
 
-      const hasilDaftar = await register({
+      const hasilDaftar = await daftarAtauMasuk({
         phone: bersihkanNomorHp(hp),
         password: sandi,
         name: nama.trim(),

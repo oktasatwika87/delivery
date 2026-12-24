@@ -133,6 +133,13 @@ const KASUS: Kasus[] = [
   },
 ];
 
+const AKUN_BARU = {
+  phone: '081234567890',
+  password: 'rahasia12',
+  name: 'Budi',
+  role: 'DRIVER' as const,
+};
+
 /** Tiruan fetch yang tidak pernah menjawab, dan menolak kalau dibatalkan. */
 function fetchMenggantung(_alamat: string, opsi: { signal?: AbortSignal }): Promise<never> {
   return new Promise((_selesai, gagal) => {
@@ -282,6 +289,12 @@ describe.each([
     panggil: (k: Klien) => k.login('081234567890', 'rahasia12'),
     alamat: '/auth/login',
     isi: { phone: '081234567890', password: 'rahasia12' },
+  },
+  {
+    nama: 'register',
+    panggil: (k: Klien) => k.register(AKUN_BARU),
+    alamat: '/auth/register',
+    isi: AKUN_BARU,
   },
 ])('$nama', ({ nama, panggil, alamat, isi }) => {
   const fetchAsli = globalThis.fetch;

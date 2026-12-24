@@ -229,11 +229,7 @@ export interface RegisterRequest {
  * throws RegisterError kalau registration gagal.
  */
 export async function register(dto: RegisterRequest): Promise<LoginResponse> {
-  const res = await fetch(`${API_BASE}/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(dto),
-  });
+  const res = await kirimTanpaToken('register', '/auth/register', dto);
 
   if (!res.ok) {
     if (res.status === 409) {

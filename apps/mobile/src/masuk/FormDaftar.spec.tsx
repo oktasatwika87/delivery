@@ -21,6 +21,7 @@ import { CheckMark } from '../components/motion/CheckMark';
 import { themes } from '../theme/tokens';
 
 const mockRegister = jest.fn();
+const mockLogin = jest.fn();
 const mockCountUnsentData = jest.fn();
 const mockStartLocalSession = jest.fn();
 const mockHapticError = jest.fn();
@@ -39,6 +40,7 @@ jest.mock('../sync/client', () => {
   return {
     ...actual,
     register: (...args: unknown[]) => mockRegister(...args),
+    login: (...args: unknown[]) => mockLogin(...args),
   };
 });
 
@@ -135,6 +137,7 @@ describe('FormDaftar', () => {
     jest.clearAllMocks();
     mockJumlahGetar = 0;
     mockRegister.mockReset();
+    mockLogin.mockReset();
     mockCountUnsentData.mockReset();
     mockStartLocalSession.mockReset();
     mockCountUnsentData.mockResolvedValue(0);
@@ -272,6 +275,7 @@ describe('FormDaftar', () => {
     });
     expect(pohon.getAllByText('Nomor HP ini sudah terdaftar')).toHaveLength(1);
     expect(onBerhasil).not.toHaveBeenCalled();
+    expect(mockLogin).not.toHaveBeenCalled();
     expect(mockHapticError).toHaveBeenCalledTimes(1);
     expect(mockJumlahGetar).toBe(1);
     expect(tandaBenar(pohon)).toHaveLength(1);
@@ -308,6 +312,101 @@ describe('FormDaftar', () => {
 
     await waitFor(() => {
       expect(pohon.getByText('Gagal terhubung ke server. Coba lagi.')).toBeTruthy();
+    });
+  });
+
+  describe('kiriman pertama tidak dijawab, padahal akunnya sudah jadi', () => {
+    const { InvalidCredentialsError, RegisterError } = jest.requireActual<
+      typeof import('../sync/client')
+    >('../sync/client');
+    const AKUN = { ...JAWABAN_SUKSES, user: { ...JAWABAN_SUKSES.user, role: 'CUSTOMER' } };
+
+    /** Kirim sekali tanpa jawaban, lalu siapkan jawaban 409 untuk kiriman kedua. */
+    async function kirimTanpaJawaban(galat: Error): Promise<HasilRender> {
+      mockRegister
+        .mockRejectedValueOnce(galat)
+        .mockRejectedValue(new RegisterError('Nomor HP ini sudah terdaftar', 409));
+      const hasil = renderForm();
+      isiBenar(hasil.pohon);
+      fireEvent.press(hasil.pohon.getByTestId('daftar-kirim'));
+      await waitFor(() => {
+        expect(mockHapticError).toHaveBeenCalledTimes(1);
+      });
+      return hasil;
+    }
+
+    it.each([
+      ['habis waktu', Object.assign(new Error('dibatalkan'), { name: 'AbortError' })],
+      ['galat jaringan', new TypeError('Network request failed')],
+      ['server 500', new RegisterError('Pendaftaran gagal. Coba lagi.', 500)],
+    ])('%s: kirim lagi langsung masuk ke akun itu', async (_sebab, galat) => {
+      mockLogin.mockResolvedValueOnce(AKUN);
+      const { pohon, onBerhasil } = await kirimTanpaJawaban(galat);
+
+      fireEvent.press(pohon.getByTestId('daftar-kirim'));
+
+      await waitFor(() => {
+        expect(onBerhasil).toHaveBeenCalledTimes(1);
+      });
+      expect(mockLogin).toHaveBeenCalledWith('081234567890', 'password123');
+      expect(mockStartLocalSession).toHaveBeenCalledWith('token-abc', 'user-abc', mockDatabase);
+      expect(pohon.queryByText('Nomor HP ini sudah terdaftar')).toBeNull();
+    });
+
+    it.each([
+      ['kata sandinya beda', () => mockLogin.mockRejectedValueOnce(new InvalidCredentialsError('salah'))],
+      ['perannya beda', () => mockLogin.mockResolvedValueOnce(JAWABAN_SUKSES)],
+    ])('%s: nomor itu milik akun lain, galat nomor HP tetap tampil', async (_sebab, siapkan) => {
+      siapkan();
+      const { pohon, onBerhasil } = await kirimTanpaJawaban(new Error('putus'));
+
+      fireEvent.press(pohon.getByTestId('daftar-kirim'));
+
+      await waitFor(() => {
+        expect(pohon.getByText('Nomor HP ini sudah terdaftar')).toBeTruthy();
+      });
+      expect(mockStartLocalSession).not.toHaveBeenCalled();
+      expect(onBerhasil).not.toHaveBeenCalled();
+    });
+
+    it('masuknya juga tidak dijawab: banner jaringan, lalu kirim berikutnya berhasil', async () => {
+      mockLogin.mockRejectedValueOnce(new Error('putus')).mockResolvedValueOnce(AKUN);
+      const { pohon, onBerhasil } = await kirimTanpaJawaban(new Error('putus'));
+
+      fireEvent.press(pohon.getByTestId('daftar-kirim'));
+      await waitFor(() => {
+        expect(mockHapticError).toHaveBeenCalledTimes(2);
+      });
+      expect(pohon.getByText('Gagal terhubung ke server. Coba lagi.')).toBeTruthy();
+
+      fireEvent.press(pohon.getByTestId('daftar-kirim'));
+      await waitFor(() => {
+        expect(onBerhasil).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('kiriman kedua ditolak karena sebab lain: pesannya tampil, tidak mencoba masuk', async () => {
+      const { pohon } = await kirimTanpaJawaban(new Error('putus'));
+      mockRegister.mockRejectedValueOnce(new RegisterError('Nama terlalu panjang', 400));
+
+      fireEvent.press(pohon.getByTestId('daftar-kirim'));
+
+      await waitFor(() => {
+        expect(pohon.getByText('Nama terlalu panjang')).toBeTruthy();
+      });
+      expect(mockLogin).not.toHaveBeenCalled();
+    });
+
+    it('nomornya diganti dulu: tidak mencoba masuk', async () => {
+      const { pohon } = await kirimTanpaJawaban(new Error('putus'));
+
+      fireEvent.changeText(pohon.getByTestId('daftar-hp'), '0812 3456 7891');
+      fireEvent.press(pohon.getByTestId('daftar-kirim'));
+
+      await waitFor(() => {
+        expect(pohon.getByText('Nomor HP ini sudah terdaftar')).toBeTruthy();
+      });
+      expect(mockLogin).not.toHaveBeenCalled();
     });
   });
 
