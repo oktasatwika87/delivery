@@ -14,6 +14,7 @@ import type { Database } from '@nozbe/watermelondb';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import type { RootStackParamList } from '../../App';
+import { tutupKonflikTersimpan } from '../db/konflikTersimpan';
 import { type OrderModel } from '../db/models/OrderModel';
 import { type PaymentModel } from '../db/models/PaymentModel';
 import { type PendingActionModel, readUpdateStatusTarget } from '../db/models/PendingActionModel';
@@ -267,7 +268,9 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   const [pendingActions, setPendingActions] = useState<PendingActionModel[]>([]);
   const [failedBannerDismissed, setFailedBannerDismissed] = useState(false);
   const [conflictEvent, setConflictEvent] = useState<OrderConflictEvent | null>(null);
-  const [lastConflictDismissed, setLastConflictDismissed] = useState(false);
+  // last_conflict_at dari konflik yang ditutup di layar ini. Yang disimpan
+  // waktunya, supaya konflik yang datang sesudahnya tetap tampil.
+  const [konflikDitutup, setKonflikDitutup] = useState<number | null>(null);
   // Tahap tahan tombol Selesai diantar. Selama tombol ditahan, bilah bawah
   // tidak berubah dan layar belum pindah ke layar sukses.
   const [tahapSelesai, setTahapSelesai] = useState<TahapSelesai | null>(null);
@@ -878,19 +881,33 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   // 'released' dan 'reassigned' hanya relevan kalau baris sudah bukan
   // milik driver.
   const alasanKonflik = order.lastConflictReason;
+  const waktuKonflik = order.lastConflictAt
+    ? new Date(order.lastConflictAt).getTime()
+    : null;
   const konflikKedaluwarsa =
-    !order.lastConflictAt ||
-    Date.now() - new Date(order.lastConflictAt).getTime() > CONFLICT_BANNER_TTL_MS;
+    waktuKonflik === null || Date.now() - waktuKonflik > CONFLICT_BANNER_TTL_MS;
   const driverKosong = !order.driverId;
   const alasanButuhDriverKosong =
     alasanKonflik === 'released' || alasanKonflik === 'reassigned';
   const konflikTersimpan =
     alasanKonflik &&
-    !lastConflictDismissed &&
+    waktuKonflik !== konflikDitutup &&
     !konflikKedaluwarsa &&
     !(alasanButuhDriverKosong && !driverKosong)
       ? alasanKonflik
       : null;
+  const tutupKonflik = () => {
+    if (waktuKonflik === null) return;
+    setKonflikDitutup(waktuKonflik);
+    // Order lepas yang uang tunainya belum beres cuma bisa dibuka lagi dari
+    // kotak di layar Order, dan kotak itu ikut hilang kalau konfliknya
+    // dikosongkan. Jadi di sini bannernya cukup disembunyikan.
+    const tunaiBelumBeres = pendingActions.some((a) => a.actionType === 'collect_cod');
+    if (driverKosong && tunaiBelumBeres) return;
+    tutupKonflikTersimpan(database, order.id, waktuKonflik).catch((err) => {
+      console.warn('[OrderDetail] gagal menyimpan tutup konflik:', err);
+    });
+  };
   // Banner menunggu: antrean yang berjalan, atau antrean yang baru saja
   // habis dan masih ditahan dalam bentuk selesai. Aksi gagal atau COD
   // yatim membuat banner langsung hilang.
@@ -996,7 +1013,7 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
             key="konflik-tersimpan"
             tone="danger"
             body={teksKonflikTersimpan(konflikTersimpan)}
-            onClose={() => setLastConflictDismissed(true)}
+            onClose={tutupKonflik}
           />
         ) : null}
 

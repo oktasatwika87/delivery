@@ -1,3 +1,5 @@
+import type { Database } from '@nozbe/watermelondb';
+
 import type { OrderModel } from './models/OrderModel';
 
 /**
@@ -18,5 +20,27 @@ export function siapkanTutupKonflik(order: OrderModel): OrderModel {
     // Paling akhir, karena _setRaw menandai baris kotor.
     r._raw._status = _status;
     r._raw._changed = _changed;
+  });
+}
+
+/**
+ * Simpan bahwa konflik sebuah order sudah ditutup driver.
+ *
+ * waktuKonflik adalah last_conflict_at dari banner yang ditutup. Kalau di
+ * baris sudah ada konflik yang lebih baru, konflik itu dibiarkan karena belum
+ * dibaca.
+ */
+export async function tutupKonflikTersimpan(
+  database: Database,
+  orderId: string,
+  waktuKonflik: number,
+): Promise<void> {
+  await database.write(async () => {
+    const order = await database
+      .get<OrderModel>('orders')
+      .find(orderId)
+      .catch(() => null);
+    if (!order || order._getRaw('last_conflict_at') !== waktuKonflik) return;
+    await database.batch(siapkanTutupKonflik(order));
   });
 }
