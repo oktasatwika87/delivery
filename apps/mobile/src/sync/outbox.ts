@@ -32,7 +32,8 @@
  * Aksi collect_cod yang yatim (order sudah tidak ditugaskan) menghapus
  * semua update_status/cancel/reject untuk order itu dalam database.write
  * yang sama, supaya Selesai diantar yang antre di belakang COD yatim
- * tidak menunggu selamanya.
+ * tidak menunggu selamanya. Laporannya ke server dikirim di akhir tiap
+ * putaran sampai diterima (lihat laporkanCodYatim).
  */
 
 import { type Model, Q } from '@nozbe/watermelondb';
@@ -46,6 +47,7 @@ import {
   type PendingActionModel,
   type CancelPayload,
   type CollectCodPayload,
+  type PendingActionStatus,
   type UpdateStatusPayload,
   readUpdateStatusTarget,
 } from '../db/models/PendingActionModel';
@@ -81,7 +83,7 @@ export interface EnqueueResult {
  * - 'conflict': 409 yang ditangani (alasan ditulis ke order, atau
  *   handleVersionConflict); aksi dihapus.
  * - 'orphaned': COD untuk order yang sudah tidak ditugaskan ke driver ini;
- *   aksi menjadi 'orphaned_needs_review'.
+ *   aksi menjadi yatim.
  * - 'waiting': aksi dilewati penjaga urutan per order, atau update_status
  *   DELIVERED menunggu COD; aksi tidak berubah dan putaran lanjut.
  * - 'failed': aksi tidak terkirim di putaran ini, entah kembali 'pending'
@@ -407,6 +409,12 @@ async function runDrainOnce(db: Database, mulaiPanggil: number): Promise<Process
     }
   }
 
+  // Putaran yang berhenti di tengah berarti server tidak bisa dihubungi atau
+  // sesi berakhir, jadi laporan menunggu putaran berikutnya.
+  if (!results.some((hasil) => hasil.stopDrain)) {
+    await laporkanCodYatim(db);
+  }
+
   console.log(`[outbox] Drain complete: ${results.length} actions processed`);
   return results;
 }
@@ -421,8 +429,8 @@ async function runDrainOnce(db: Database, mulaiPanggil: number): Promise<Process
  *   tanpa melihat status order.
  * - Aksi lain (reject, cancel, update_status): menunggu kalau ada aksi lain
  *   untuk order yang sama dengan `created_at` lebih kecil. Status aksi apa
- *   pun (pending/syncing/failed/orphaned_needs_review) ikut menahan, karena
- *   misalnya 'failed' belum tentu permanen (driver bisa pilih Coba lagi).
+ *   pun, termasuk 'failed' dan COD yatim, ikut menahan, karena misalnya
+ *   'failed' belum tentu permanen (driver bisa pilih Coba lagi).
  * - update_status dengan target DELIVERED: tambahan syarat, menunggu sampai
  *   payment order dengan method CASH dan status CAPTURED tercatat lokal.
  */
@@ -820,7 +828,7 @@ async function processCollectCod(action: PendingActionModel, db: Database): Prom
     await deleteActionAndWritePayment(action, db, payment);
     return { pendingActionId: action.id, status: 'success' };
   } catch (err) {
-    return await classifyAndHandleCodError(action, db, err, payload);
+    return await classifyAndHandleCodError(action, db, err);
   }
 }
 
@@ -832,7 +840,6 @@ async function classifyAndHandleCodError(
   action: PendingActionModel,
   db: Database,
   err: unknown,
-  payload: CollectCodPayload,
 ): Promise<ProcessResult> {
   // Yatim: 403 ORDER_NOT_ASSIGNED atau 404. 403 tanpa code (misalnya token yang
   // bukan driver) tidak dianggap yatim.
@@ -842,8 +849,6 @@ async function classifyAndHandleCodError(
     if ((status === 403 && code === 'ORDER_NOT_ASSIGNED') || status === 404) {
       console.warn(`[outbox] Orphaned COD for ${action.targetOrderId}: ${status} ${code ?? ''}`);
       await markActionOrphaned(action, db);
-      flagOrphanedCod(action.targetOrderId, payload.amountCents, action.idempotencyKey)
-        .catch((e) => console.warn('[outbox] flagOrphanedCod non-fatal error:', e.message));
       return { pendingActionId: action.id, status: 'orphaned', error: `Order ${status === 404 ? 'not found' : 'not assigned'}` };
     }
 
@@ -1183,8 +1188,9 @@ async function handleVersionConflict(action: PendingActionModel, db: Database, r
 
 /**
  * Tandai aksi COD sebagai yatim: uangnya sudah diterima driver, tapi order
- * sudah tidak ditugaskan ke driver ini. Aksi 'orphaned_needs_review' tidak
- * dikirim lagi, dan layar detail meminta driver menghubungi support.
+ * sudah tidak ditugaskan ke driver ini. COD-nya tidak dikirim lagi, yang
+ * dikirim sesudah ini hanya laporannya, dan layar detail meminta driver
+ * menghubungi support.
  *
  * Dalam database.write yang sama dengan penandaan yatim, semua aksi
  * update_status, cancel, dan reject untuk order itu dihapus, karena order
@@ -1203,6 +1209,42 @@ async function markActionOrphaned(action: PendingActionModel, db: Database): Pro
       await db.batch(...extraOps);
     }
   });
+}
+
+/**
+ * Kirim laporan COD yatim yang belum sampai ke server, lalu catat hasilnya di
+ * status aksinya. Sebelum laporan ini diterima, support tidak tahu ada uang
+ * yang dipegang driver.
+ *
+ * - Diterima: 'orphaned_reported'.
+ * - 408, 429, 5xx: dicoba lagi di putaran berikutnya, laporan lain lanjut.
+ * - 4xx lain: 'orphaned_report_rejected', karena hasilnya akan tetap sama.
+ * - Galat jaringan, batas waktu, dan 401: berhenti, sisanya di putaran
+ *   berikutnya.
+ */
+async function laporkanCodYatim(db: Database): Promise<void> {
+  const belumSampai = await db
+    .get<PendingActionModel>('pending_actions')
+    .query(Q.where('status', 'orphaned_needs_review'), Q.sortBy('created_at', Q.asc))
+    .fetch();
+
+  for (const action of belumSampai) {
+    const payload = action.payloadJson as CollectCodPayload | null;
+    let hasil: PendingActionStatus = 'orphaned_reported';
+    try {
+      await flagOrphanedCod(action.targetOrderId, payload?.amountCents, action.idempotencyKey);
+    } catch (err) {
+      console.warn(`[outbox] Laporan COD yatim ${action.id} belum diterima:`, err);
+      if (!(err instanceof ApiError)) return;
+      if (adalahGangguanSementara(err.status)) continue;
+      hasil = 'orphaned_report_rejected';
+    }
+    await db.write(async () => {
+      await action.update((row) => {
+        row.status = hasil;
+      });
+    });
+  }
 }
 
 /**

@@ -665,7 +665,7 @@ describe('outbox', () => {
       expect(syncEvents.emit).toHaveBeenCalledWith('orderConflict', expect.objectContaining({ orderId: 'order-conflict' }));
     });
 
-    test('orphaned COD: marks status orphaned_needs_review, does NOT delete', async () => {
+    test('COD yatim: aksinya tetap ada dan tercatat sudah dilaporkan', async () => {
       const action = makeRecord({ actionType: 'collect_cod', targetOrderId: 'order-orphaned', idempotencyKey: 'cod:key', payloadJson: { amountCents: 30000 } });
       mockState.records.set('orphaned-action', action);
       attachMethods(action);
@@ -679,7 +679,7 @@ describe('outbox', () => {
       );
       const results = await drainPendingActions();
       expect(results[0].status).toBe('orphaned');
-      expect(mockState.records.get('orphaned-action')!.status).toBe('orphaned_needs_review');
+      expect(mockState.records.get('orphaned-action')!.status).toBe('orphaned_reported');
     });
 
     test('network error: keeps action as pending for retry (never gives up)', async () => {
@@ -1177,7 +1177,7 @@ describe('outbox', () => {
       // last_conflict_reason tidak ditulis
       const updatedOrder = mockState.orders.get('order-cod-banner-test')!;
       expect(updatedOrder._raw.last_conflict_reason).toBeUndefined();
-      // Status 'failed', bukan 'orphaned_needs_review'
+      // Status 'failed', bukan yatim
       expect(mockState.records.get('cod-banner-action')!.status).toBe('failed');
     });
   });
@@ -2049,7 +2049,7 @@ describe('outbox', () => {
     });
 
     describe('COD 403/404: yatim', () => {
-      test('COD 403 dengan code ORDER_NOT_ASSIGNED: orphaned_needs_review', async () => {
+      test('COD 403 dengan code ORDER_NOT_ASSIGNED: yatim', async () => {
         const action = makeRecord({
           actionType: 'collect_cod',
           targetOrderId: 'order-cod-403',
@@ -2068,7 +2068,7 @@ describe('outbox', () => {
 
         const results = await drainPendingActions();
         expect(results[0].status).toBe('orphaned');
-        expect(mockState.records.get('cod-403-action')!.status).toBe('orphaned_needs_review');
+        expect(mockState.records.get('cod-403-action')!.status).toBe('orphaned_reported');
       });
 
       test('COD 403 tanpa code: failed (bukan yatim)', async () => {
@@ -2093,7 +2093,7 @@ describe('outbox', () => {
         expect(mockState.records.get('cod-403nc-action')!.status).toBe('failed');
       });
 
-      test('COD 404: orphaned_needs_review', async () => {
+      test('COD 404: yatim', async () => {
         const action = makeRecord({
           actionType: 'collect_cod',
           targetOrderId: 'order-cod-404',
@@ -2112,7 +2112,7 @@ describe('outbox', () => {
 
         const results = await drainPendingActions();
         expect(results[0].status).toBe('orphaned');
-        expect(mockState.records.get('cod-404-action')!.status).toBe('orphaned_needs_review');
+        expect(mockState.records.get('cod-404-action')!.status).toBe('orphaned_reported');
       });
 
       test('COD 400: failed', async () => {
@@ -2825,7 +2825,7 @@ describe('outbox', () => {
         await drainPendingActions();
 
         // COD menjadi yatim.
-        expect(mockState.records.get('orphan-cod')!.status).toBe('orphaned_needs_review');
+        expect(mockState.records.get('orphan-cod')!.status).toBe('orphaned_reported');
         // DELIVERED hilang (markActionOrphaned menghapus semua update_status/cancel/reject untuk order).
         expect(mockState.records.has('orphan-deliver')).toBe(false);
         // flagOrphanedCod dipanggil.

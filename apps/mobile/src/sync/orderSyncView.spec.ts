@@ -151,12 +151,16 @@ describe('deriveOrderSyncView', () => {
     expect(view.syncState).toBe('failed');
   });
 
-  it('COD yatim: status baris dipakai dan lencana ditolak server', async () => {
+  it.each([
+    'orphaned_needs_review',
+    'orphaned_reported',
+    'orphaned_report_rejected',
+  ])('COD yatim (%s): status baris dipakai dan lencana ditolak server', async (status) => {
     await seedAksi(db, {
       id: 'pa-cod-yatim',
       actionType: 'collect_cod',
       targetOrderId: 'order-1',
-      status: 'orphaned_needs_review',
+      status,
       createdAt: SEKARANG,
     });
     await seedAksi(db, {

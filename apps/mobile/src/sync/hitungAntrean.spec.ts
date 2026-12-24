@@ -101,17 +101,23 @@ describe('hitungan antrean bilah koneksi', () => {
       status: 'failed',
       createdAt: SEKARANG,
     });
-    await seedAksi(db, {
-      id: 'pa-cod-yatim',
-      actionType: 'collect_cod',
-      targetOrderId: 'order-1',
-      status: 'orphaned_needs_review',
-      createdAt: SEKARANG,
-    });
+    for (const status of [
+      'orphaned_needs_review',
+      'orphaned_reported',
+      'orphaned_report_rejected',
+    ]) {
+      await seedAksi(db, {
+        id: `pa-${status}`,
+        actionType: 'collect_cod',
+        targetOrderId: 'order-1',
+        status,
+        createdAt: SEKARANG,
+      });
+    }
 
     const hasil = hitungAntrean(await ambilAksi(db));
 
     expect(hasil.pendingCount).toBe(2);
-    expect(hasil.failedCount).toBe(2);
+    expect(hasil.failedCount).toBe(4);
   });
 });

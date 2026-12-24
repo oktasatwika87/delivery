@@ -5,12 +5,12 @@
  * ikut menghitung sendiri.
  */
 
-import type { PendingActionModel } from '../db/models/PendingActionModel';
+import { STATUS_COD_YATIM, type PendingActionModel } from '../db/models/PendingActionModel';
 
 export interface HitunganAntrean {
   /** Aksi yang masih antre: 'pending' atau 'syncing'. */
   pendingCount: number;
-  /** Aksi yang ditolak server atau COD yatim: 'failed' atau 'orphaned_needs_review'. */
+  /** Aksi yang ditolak server atau COD yatim. */
   failedCount: number;
 }
 
@@ -27,7 +27,7 @@ export function hitungAntrean(actions: PendingActionModel[]): HitunganAntrean {
     const status = statusAksi(action);
     if (status === 'pending' || status === 'syncing') {
       pendingCount += 1;
-    } else if (status === 'failed' || status === 'orphaned_needs_review') {
+    } else if (status === 'failed' || STATUS_COD_YATIM.includes(status)) {
       failedCount += 1;
     }
   }

@@ -1952,7 +1952,7 @@ describe('banner aksi gagal dan banner COD yatim', () => {
     await waitFor(() => {
       expect(
         getByText(
-          'Order ini sudah tidak ditugaskan ke Anda saat COD-nya terkirim. Simpan uangnya dan hubungi support.',
+          'Order ini sudah tidak ditugaskan ke Anda saat COD-nya terkirim. Simpan uangnya dan hubungi support. Laporan otomatisnya belum sampai ke server dan akan dikirim lagi.',
         ),
       ).toBeTruthy();
     });

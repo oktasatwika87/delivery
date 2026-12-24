@@ -6,7 +6,7 @@
 type Klien = typeof import('./client');
 
 /** Cara satu fungsi berakhir kalau permintaannya gagal. */
-type Akhir = 'melempar' | 'hasil kosong' | 'diam';
+type Akhir = 'melempar' | 'hasil kosong';
 
 interface Kasus {
   nama: string;
@@ -124,8 +124,8 @@ const KASUS: Kasus[] = [
     alamat: '/payments/o-1/flag-orphaned',
     metode: 'POST',
     isi: { amountCents: 5000, idempotencyKey: 'cod:kunci' },
-    habisWaktu: 'diam',
-    apiError: false,
+    habisWaktu: 'melempar',
+    apiError: true,
   },
   {
     nama: 'updateOrderStatus',
@@ -213,7 +213,7 @@ describe.each(KASUS)('$nama', (kasus) => {
 
     const hasil = await kasus.panggil(klien);
 
-    expect(hasil).toEqual(kasus.habisWaktu === 'diam' ? undefined : jawaban);
+    expect(hasil).toEqual(jawaban);
     expect(mockFetch).toHaveBeenCalledTimes(1);
     const [alamat, opsi] = mockFetch.mock.calls[0];
     expect(alamat).toBe(`${DASAR}${kasus.alamat}`);
@@ -240,12 +240,10 @@ describe.each(KASUS)('$nama', (kasus) => {
       expect(selesai).toEqual({ galat: 'AbortError' });
     } else if (kasus.nama === 'pushBatch') {
       expect(selesai).toEqual({ hasil: { acks: [], pullDelta: undefined } });
-    } else if (kasus.nama === 'pullBatch') {
+    } else {
       expect(selesai).toEqual({
         hasil: { nextCursor: null, records: [], serverTime: expect.any(String) },
       });
-    } else {
-      expect(selesai).toEqual({ hasil: undefined });
     }
     expect(peringatan).toHaveBeenCalledTimes(1);
     expect(peringatan.mock.calls[0][0]).toContain(`[${kasus.nama}] Request aborted due to 8s timeout`);
@@ -254,12 +252,7 @@ describe.each(KASUS)('$nama', (kasus) => {
   it('401: auth-expired sekali, galatnya UnauthorizedError', async () => {
     mockFetch.mockResolvedValue({ status: 401, ok: false, text: () => Promise.resolve('') });
 
-    const akhir = kasus.panggil(klien);
-    if (kasus.habisWaktu === 'diam') {
-      await expect(akhir).resolves.toBeUndefined();
-    } else {
-      await expect(akhir).rejects.toBeInstanceOf(klien.UnauthorizedError);
-    }
+    await expect(kasus.panggil(klien)).rejects.toBeInstanceOf(klien.UnauthorizedError);
 
     expect(kejadian).toHaveBeenCalledTimes(1);
     expect(kejadian).toHaveBeenCalledWith({ source: 'http', token: 'token-uji' });
@@ -270,14 +263,8 @@ describe.each(KASUS)('$nama', (kasus) => {
     const galat = new TypeError('Network request failed');
     mockFetch.mockRejectedValue(galat);
 
-    const akhir = kasus.panggil(klien);
-    if (kasus.habisWaktu === 'diam') {
-      await expect(akhir).resolves.toBeUndefined();
-      expect(peringatan).toHaveBeenCalledTimes(1);
-    } else {
-      await expect(akhir).rejects.toBe(galat);
-      expect(peringatan).not.toHaveBeenCalled();
-    }
+    await expect(kasus.panggil(klien)).rejects.toBe(galat);
+    expect(peringatan).not.toHaveBeenCalled();
     expect(jest.getTimerCount()).toBe(0);
   });
 
@@ -288,12 +275,7 @@ describe.each(KASUS)('$nama', (kasus) => {
       text: () => Promise.resolve('{"code":"RUSAK"}'),
     });
 
-    const akhir = kasus.panggil(klien);
-    if (kasus.habisWaktu === 'diam') {
-      await expect(akhir).resolves.toBeUndefined();
-      return;
-    }
-    const galat = await akhir.then(
+    const galat = await kasus.panggil(klien).then(
       () => null,
       (err: unknown) => err,
     );

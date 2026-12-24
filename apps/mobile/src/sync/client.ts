@@ -577,35 +577,18 @@ export async function collectCodOrder(
 }
 
 /**
- * Flag COD as orphaned to server, driver collected COD offline but order
- * was reassigned before sync. Fire-and-forget: network failure here is
- * acceptable because the local `orphaned_needs_review` status is the fallback.
+ * Laporkan COD yatim: uangnya sudah diterima driver, tapi ordernya sudah tidak
+ * ditugaskan ke dia. Aman dikirim ulang, server mengenali kuncinya.
  */
 export async function flagOrphanedCod(
   orderId: string,
-  amountCents: number,
-  idempotencyKey: string
-): Promise<void> {
-  try {
-    const res = await mintaBerbatasWaktu(
-      'flagOrphanedCod',
-      `/payments/${orderId}/flag-orphaned`,
-      { method: 'POST', body: JSON.stringify({ amountCents, idempotencyKey }) },
-      ', non-fatal',
-    );
-    if (!res.ok) {
-      const body = await res.text();
-      console.warn(`[flagOrphanedCod] Server rejected: status=${res.status}, body=${body}`);
-      // Tidak fatal, status yatim di HP tetap jadi pegangan.
-    } else {
-      console.log(`[flagOrphanedCod] Orphan flagged for order ${orderId}`);
-    }
-  } catch (err: unknown) {
-    // Sengaja tidak dilempar lagi. Habis waktu sudah dicatat di atas.
-    if (!adalahBatal(err)) {
-      console.warn('[flagOrphanedCod] Network error, non-fatal, local orphan status preserved:', err instanceof Error ? err.message : err);
-    }
-  }
+  amountCents: number | undefined,
+  idempotencyKey: string,
+): Promise<Payment> {
+  return kirimAksi('flagOrphanedCod', 'POST', `/payments/${orderId}/flag-orphaned`, {
+    amountCents,
+    idempotencyKey,
+  });
 }
 
 /**

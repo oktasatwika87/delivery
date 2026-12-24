@@ -180,7 +180,7 @@ describe('aturan bersama outbox', () => {
     await drainPendingActions(db);
 
     expect(await sisaAksi()).toEqual({
-      aksi: 'orphaned_needs_review',
+      aksi: 'orphaned_reported',
       'lain-collect_cod': 'failed',
       'order-lain': 'failed',
     });

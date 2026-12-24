@@ -17,7 +17,12 @@ import type { RootStackParamList } from '../../App';
 import { tutupKonflikTersimpan } from '../db/konflikTersimpan';
 import { type OrderModel } from '../db/models/OrderModel';
 import { type PaymentModel } from '../db/models/PaymentModel';
-import { type PendingActionModel, readUpdateStatusTarget } from '../db/models/PendingActionModel';
+import {
+  STATUS_COD_YATIM,
+  type PendingActionModel,
+  type PendingActionStatus,
+  readUpdateStatusTarget,
+} from '../db/models/PendingActionModel';
 import { formatCurrency } from '../formatCurrency';
 import { hapticDelivered } from '../haptics';
 import { driverStatusLabel } from '../driverStatusLabel';
@@ -199,6 +204,20 @@ function teksAksiGagal(action: PendingActionModel): string | null {
     return 'COD gagal dicatat server dan tidak dicoba lagi otomatis. Simpan uangnya, lalu coba lagi atau hubungi support.';
   }
   return null;
+}
+
+/** Teks banner COD yatim, sesuai sampai mana laporannya ke server. */
+function teksCodYatim(status: PendingActionStatus): string {
+  const awal =
+    'Order ini sudah tidak ditugaskan ke Anda saat COD-nya terkirim. Simpan uangnya dan hubungi support.';
+  switch (status) {
+    case 'orphaned_reported':
+      return `${awal} Laporannya sudah tercatat di server.`;
+    case 'orphaned_report_rejected':
+      return `${awal} Laporan otomatisnya ditolak server, jadi ceritakan kejadiannya ke support.`;
+    default:
+      return `${awal} Laporan otomatisnya belum sampai ke server dan akan dikirim lagi.`;
+  }
 }
 
 /** Satu tombol banner aksi gagal. */
@@ -458,7 +477,7 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   // saat ada aksi gagal/yatim, supaya driver melihat banner dulu dan memilih
   // Coba lagi atau Abaikan sebelum menambah aksi baru.
   const orphanedCodActions = pendingActions.filter(
-    (a) => a.actionType === 'collect_cod' && a.status === 'orphaned_needs_review',
+    (a) => a.actionType === 'collect_cod' && STATUS_COD_YATIM.includes(a.status),
   );
   const hasFailedOrOrphanedAction =
     failedActions.length > 0 || orphanedCodActions.length > 0;
@@ -1032,7 +1051,7 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
           <Banner
             key={`yatim-${action.id}`}
             tone="danger"
-            body="Order ini sudah tidak ditugaskan ke Anda saat COD-nya terkirim. Simpan uangnya dan hubungi support."
+            body={teksCodYatim(action.status)}
           />
         ))}
 

@@ -26,10 +26,28 @@ export type ActionType = 'reject' | 'cancel' | 'collect_cod' | 'update_status';
  *   tertinggal 'syncing' dan dikirim lagi di putaran berikutnya.
  * - 'failed': ditolak server (4xx), tidak dikirim lagi sampai driver memilih
  *   Coba lagi di layar detail.
- * - 'orphaned_needs_review': COD untuk order yang sudah tidak ditugaskan ke
- *   driver ini; diselesaikan lewat support.
+ * - Tiga status COD yatim, yaitu COD untuk order yang sudah tidak ditugaskan
+ *   ke driver ini. Uangnya diselesaikan lewat support, dan statusnya mencatat
+ *   sampai mana laporannya:
+ *   - 'orphaned_needs_review': belum sampai ke server, dikirim lagi di
+ *     putaran berikutnya.
+ *   - 'orphaned_reported': sudah tercatat di server.
+ *   - 'orphaned_report_rejected': ditolak server, tidak dikirim lagi.
  */
-export type PendingActionStatus = 'pending' | 'syncing' | 'failed' | 'orphaned_needs_review';
+export type PendingActionStatus =
+  | 'pending'
+  | 'syncing'
+  | 'failed'
+  | 'orphaned_needs_review'
+  | 'orphaned_reported'
+  | 'orphaned_report_rejected';
+
+/** Semua status COD yatim, apa pun keadaan laporannya. */
+export const STATUS_COD_YATIM: readonly string[] = [
+  'orphaned_needs_review',
+  'orphaned_reported',
+  'orphaned_report_rejected',
+] satisfies PendingActionStatus[];
 
 /**
  * Payload for cancel action, includes reason.

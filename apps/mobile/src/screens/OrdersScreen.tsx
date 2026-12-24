@@ -395,7 +395,7 @@ export function OrdersScreenBase({
       const poolRows = await poolOrdersQuery(database).fetch();
 
       // Baris yang punya aksi outbox berstatus apa pun tidak disentuh,
-      // termasuk aksi 'failed' dan 'orphaned_needs_review'.
+      // termasuk aksi 'failed' dan COD yatim.
       const pendingActionsCollection = database.get<PendingActionModel>('pending_actions');
       const pendingIds = new Set<string>();
       for (const row of poolRows) {

@@ -5,7 +5,11 @@
 
 import { type OrderStatus } from '@delivery/shared';
 
-import { type PendingActionModel, readUpdateStatusTarget } from '../db/models/PendingActionModel';
+import {
+  STATUS_COD_YATIM,
+  type PendingActionModel,
+  readUpdateStatusTarget,
+} from '../db/models/PendingActionModel';
 import { STALE_THRESHOLD_MS } from './outbox';
 import type { SyncState } from '../components/SyncBadge';
 
@@ -75,7 +79,7 @@ export function deriveOrderSyncView(
   const hasOrphanedCod = actions.some(
     (action) =>
       readText(action, 'action_type') === 'collect_cod' &&
-      readText(action, 'status') === 'orphaned_needs_review',
+      STATUS_COD_YATIM.includes(readText(action, 'status')),
   );
 
   const statusActions = active

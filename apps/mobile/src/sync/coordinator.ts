@@ -420,8 +420,8 @@ export class SyncCoordinator implements Coordinator {
         const localVersion = existing._getRaw('server_version');
         if (typeof localVersion === 'number' && localVersion > reportVersion) continue;
         // Aksi yang menghalangi: update_status/cancel/reject dengan status
-        // 'pending' atau 'syncing'. 'failed' dan 'orphaned_needs_review'
-        // tidak menghalangi karena tidak akan dikirim lagi.
+        // 'pending' atau 'syncing'. 'failed' tidak menghalangi karena
+        // tidak akan dikirim lagi.
         const blocking = await pendingActionsCollection
           .query(
             Q.where('target_order_id', orderId),
