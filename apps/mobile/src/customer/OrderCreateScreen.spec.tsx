@@ -501,6 +501,90 @@ describe('OrderCreateScreen', () => {
     ).toBeTruthy();
   });
 
+  describe('jawaban pertama tidak sampai', () => {
+    /** Order tersimpan dengan isi yang sama dengan sebuah kiriman. */
+    const simpan = (isi: CreateOrderInput): Order => ({
+      ...ORDER,
+      id: isi.id ?? '',
+      items: isi.items.map((barang) => ({ ...barang, id: 'b-1' })),
+      deliveryAddress: isi.deliveryAddress,
+      notes: isi.notes,
+    });
+
+    /** Kirim sekali tanpa jawaban, padahal ordernya sudah masuk di server. */
+    async function kirimTanpaJawaban(): Promise<HasilRender> {
+      const galat = Object.assign(new Error('dibatalkan'), { name: 'AbortError' });
+      mockCreateOrder
+        .mockRejectedValueOnce(galat)
+        .mockImplementation(() => Promise.resolve(simpan(mockCreateOrder.mock.calls[0][0])));
+      const hasil = renderLayar();
+      await tungguPosisi(hasil.pohon);
+      isiForm(hasil.pohon);
+      tekanKirim(hasil.pohon);
+      await waitFor(() => {
+        expect(hasil.pohon.getByText('Gagal terhubung ke server')).toBeTruthy();
+      });
+      return hasil;
+    }
+
+    it('banner menyuruh kirim lagi dan menjamin ordernya tidak dobel', async () => {
+      const { pohon } = await kirimTanpaJawaban();
+
+      expect(
+        pohon.getByText(
+          'Coba kirim lagi. Kalau ordernya ternyata sudah masuk, tidak akan dibuat dua kali.',
+        ),
+      ).toBeTruthy();
+    });
+
+    it('kirim lagi memakai id yang sama lalu pindah ke status order', async () => {
+      const { pohon, onSukses } = await kirimTanpaJawaban();
+
+      tekanKirim(pohon);
+
+      await waitFor(() => {
+        expect(onSukses).toHaveBeenCalledTimes(1);
+      });
+      const [pertama, kedua] = mockCreateOrder.mock.calls.map(([isi]) => isi.id);
+      expect(pertama).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(kedua).toBe(pertama);
+      expect(onSukses).toHaveBeenCalledWith(pertama);
+    });
+
+    it('isian diubah dulu: pengguna diberi tahu perubahannya tidak ikut, tidak langsung pindah', async () => {
+      const { pohon, onSukses } = await kirimTanpaJawaban();
+
+      fireEvent.changeText(pohon.getByTestId('order-jumlah'), '3');
+      tekanKirim(pohon);
+
+      await waitFor(() => {
+        expect(pohon.getByText('Order sebelumnya sudah masuk')).toBeTruthy();
+      });
+      expect(mockCreateOrder.mock.calls[1][0].id).toBe(mockCreateOrder.mock.calls[0][0].id);
+      expect(onSukses).not.toHaveBeenCalled();
+
+      fireEvent.press(pohon.getByText('Lihat order'));
+
+      expect(onSukses).toHaveBeenCalledTimes(1);
+      expect(onSukses).toHaveBeenCalledWith(mockCreateOrder.mock.calls[0][0].id);
+    });
+
+    it('layar yang dibuka lagi memakai id baru', async () => {
+      const { pohon } = await kirimTanpaJawaban();
+      pohon.unmount();
+
+      const lagi = renderLayar();
+      await tungguPosisi(lagi.pohon);
+      isiForm(lagi.pohon);
+      tekanKirim(lagi.pohon);
+
+      await waitFor(() => {
+        expect(mockCreateOrder).toHaveBeenCalledTimes(2);
+      });
+      expect(mockCreateOrder.mock.calls[1][0].id).not.toBe(mockCreateOrder.mock.calls[0][0].id);
+    });
+  });
+
   it('banner hilang waktu isian diubah', async () => {
     mockCreateOrder.mockRejectedValueOnce(new Error('jaringan putus'));
     const { pohon } = renderLayar();

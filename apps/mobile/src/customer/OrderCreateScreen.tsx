@@ -10,6 +10,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { TextInput, TextStyle } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
+import reactNativeUUID from 'react-native-uuid';
 
 import { AppBar } from '../components/AppBar';
 import { Banner } from '../components/Banner';
@@ -35,6 +36,7 @@ import {
   bacaBilangan,
   formatRibuan,
   hanyaAngka,
+  isiOrderSama,
   periksaIsian,
   susunInput,
   totalOrder,
@@ -141,10 +143,12 @@ function BarisForm({
   );
 }
 
-/** Isi banner galat kirim. */
+/** Isi banner hasil kirim. */
 interface IsiBanner {
   judul: string;
   isi: string;
+  /** Order yang sudah masuk sebelumnya, dibuka lewat tombol di banner. */
+  idOrderLama?: string;
 }
 
 /** Cara total jadi teks. */
@@ -153,9 +157,9 @@ const formatTotal = (nilai: number): string => formatCurrency(nilai, 'IDR');
 /**
  * Banner yang dipakai waktu order gagal dibuat.
  *
- * Jawaban server yang hilang di jalan tidak selalu berarti order gagal
- * disimpan, jadi pesan yang terakhir menyuruh pengguna cek dulu di Order
- * saya, siapa tahu ordernya sudah masuk.
+ * Jawaban server yang hilang di jalan atau habis waktu tidak selalu berarti
+ * order gagal disimpan. Kiriman ulang memakai id yang sama, jadi pesan yang
+ * terakhir menyuruh pengguna mengirim lagi dari layar ini.
  */
 function bannerDari(kesalahan: unknown): IsiBanner {
   if (kesalahan instanceof UnauthorizedError) {
@@ -175,7 +179,7 @@ function bannerDari(kesalahan: unknown): IsiBanner {
   }
   return {
     judul: 'Gagal terhubung ke server',
-    isi: 'Cek dulu di Order saya, siapa tahu ordernya sudah masuk.',
+    isi: 'Coba kirim lagi. Kalau ordernya ternyata sudah masuk, tidak akan dibuat dua kali.',
   };
 }
 
@@ -207,6 +211,11 @@ export function OrderCreateScreen({
   const masihHidup = useRef(true);
   // Pengaman kirim ganda, jadi mengetuk dua kali tidak membuat dua order.
   const sedangKirimRef = useRef(false);
+  // Satu layar satu id order, dipakai lagi di kiriman ulang supaya server tidak
+  // membuat order kedua.
+  const [idOrder] = useState(() => reactNativeUUID.v4());
+  // True sesudah ada kiriman yang gagal. Ordernya bisa saja sudah tersimpan.
+  const pernahGagal = useRef(false);
   // Timer pemindah ke status order, dibersihkan kalau layar dibongkar.
   const timerSukses = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Letak tiap baris form, dipakai untuk menggulir ke baris yang bermasalah.
@@ -316,10 +325,18 @@ export function OrderCreateScreen({
     setSedangKirim(true);
 
     try {
-      const order = await createOrder(
-        susunInput(isian, posisi, `item-${Date.now()}`),
-      );
+      const kiriman = susunInput(isian, posisi, `item-${Date.now()}`);
+      const order = await createOrder({ id: idOrder, ...kiriman });
       if (!masihHidup.current) {
+        return;
+      }
+      if (pernahGagal.current && !isiOrderSama(order, kiriman)) {
+        // Yang tersimpan kiriman sebelumnya, sebelum isiannya diubah.
+        setBanner({
+          judul: 'Order sebelumnya sudah masuk',
+          isi: 'Perubahan terakhir tidak ikut tersimpan. Buka ordernya untuk melihat isinya.',
+          idOrderLama: order.id,
+        });
         return;
       }
       setSukses(true);
@@ -331,6 +348,7 @@ export function OrderCreateScreen({
         onCreateSuccess(order.id);
       }, TAHAN_SUKSES);
     } catch (kesalahan) {
+      pernahGagal.current = true;
       if (!masihHidup.current) {
         return;
       }
@@ -354,10 +372,22 @@ export function OrderCreateScreen({
     color: colors.text,
   };
 
+  const idOrderLama = banner?.idOrderLama;
+
   const bilahBawah = (
     <>
       {banner ? (
-        <Banner tone="danger" icon="error" title={banner.judul} body={banner.isi} />
+        <Banner
+          tone={idOrderLama === undefined ? 'danger' : 'info'}
+          icon={idOrderLama === undefined ? 'error' : 'info'}
+          title={banner.judul}
+          body={banner.isi}
+          actions={
+            idOrderLama === undefined
+              ? undefined
+              : [{ label: 'Lihat order', onPress: () => onCreateSuccess(idOrderLama) }]
+          }
+        />
       ) : null}
       <View testID="baris-total" style={styles.barisTotal}>
         <Text style={[styles.teksTotal, { color: colors.textMuted }]}>

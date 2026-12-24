@@ -14,6 +14,7 @@ import {
   MAKS_JUMLAH,
   MAKS_KODE_POS,
   periksaIsian,
+  isiOrderSama,
   susunInput,
   TOTAL_MAKS,
   totalOrder,
@@ -249,6 +250,32 @@ describe('formOrder', () => {
       );
 
       expect(hasil.notes).toBe('titip di pos satpam');
+    });
+  });
+
+  describe('isiOrderSama', () => {
+    const kiriman = susunInput(isianLengkap(), { lat: 1, lng: 2 }, 'item-1');
+
+    it('titik antar dan id barang yang beda tidak dihitung', () => {
+      const tersimpan = susunInput(isianLengkap(), { lat: 3, lng: 4 }, 'item-2');
+
+      expect(isiOrderSama(tersimpan, kiriman)).toBe(true);
+    });
+
+    it.each<Partial<IsianOrder>>([
+      { nama: 'Wayan' },
+      { hp: '0361234567' },
+      { alamat: 'Jl. Lain No. 9' },
+      { kota: 'Ubud' },
+      { kodePos: '80571' },
+      { barang: 'Mie Goreng' },
+      { jumlah: '7' },
+      { harga: '77000' },
+      { catatan: 'titip di pos satpam' },
+    ])('%j diubah: isinya beda', (sebagian) => {
+      const tersimpan = susunInput(isianLengkap(sebagian), { lat: 1, lng: 2 }, 'item-1');
+
+      expect(isiOrderSama(tersimpan, kiriman)).toBe(false);
     });
   });
 

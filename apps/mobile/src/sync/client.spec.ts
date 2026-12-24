@@ -2,7 +2,7 @@
  * Tests untuk sync/client.ts API functions.
  */
 
-import type { CreateOrderInput, Order } from '@delivery/shared';
+import type { Order } from '@delivery/shared';
 
 // Import module under test (top-level import for jest)
 import * as clientModule from './client';
@@ -54,6 +54,7 @@ describe('pullBatch dengan heldOrderIds', () => {
 });
 
 describe('createOrder', () => {
+  const ID_ORDER = '7b0c3f52-4c0e-4d8e-9a55-2f1f6f0f7a01';
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
@@ -100,7 +101,8 @@ describe('createOrder', () => {
       json: () => Promise.resolve(mockOrder),
     });
 
-    const input: CreateOrderInput = {
+    const input = {
+      id: ID_ORDER,
       items: [
         { productId: 'prod-1', name: 'Nasi Goreng', quantity: 2, unitPriceCents: 25000 },
       ],
@@ -134,7 +136,8 @@ describe('createOrder', () => {
       text: () => Promise.resolve('Only customers can create orders'),
     });
 
-    const input: CreateOrderInput = {
+    const input = {
+      id: ID_ORDER,
       items: [{ productId: 'p1', name: 'Item', quantity: 1, unitPriceCents: 10000 }],
       deliveryAddress: { recipientName: 'X', phone: '0', street: 'Y', city: 'Z', postalCode: '0' },
     };
@@ -151,7 +154,8 @@ describe('createOrder', () => {
       text: () => Promise.resolve('Internal Server Error'),
     });
 
-    const input: CreateOrderInput = {
+    const input = {
+      id: ID_ORDER,
       items: [{ productId: 'p1', name: 'Item', quantity: 1, unitPriceCents: 10000 }],
       deliveryAddress: { recipientName: 'X', phone: '0', street: 'Y', city: 'Z', postalCode: '0' },
     };
@@ -168,7 +172,8 @@ describe('createOrder', () => {
       text: () => Promise.resolve('Only customers can create orders'),
     });
 
-    const input: CreateOrderInput = {
+    const input = {
+      id: ID_ORDER,
       items: [{ productId: 'p1', name: 'Item', quantity: 1, unitPriceCents: 10000 }],
       deliveryAddress: { recipientName: 'X', phone: '0', street: 'Y', city: 'Z', postalCode: '0' },
     };
@@ -188,7 +193,8 @@ describe('createOrder', () => {
       text: () => Promise.resolve('Internal Server Error'),
     });
 
-    const input: CreateOrderInput = {
+    const input = {
+      id: ID_ORDER,
       items: [{ productId: 'p1', name: 'Item', quantity: 1, unitPriceCents: 10000 }],
       deliveryAddress: { recipientName: 'X', phone: '0', street: 'Y', city: 'Z', postalCode: '0' },
     };
@@ -208,7 +214,8 @@ describe('createOrder', () => {
       text: () => Promise.resolve('Unauthorized'),
     });
 
-    const input: CreateOrderInput = {
+    const input = {
+      id: ID_ORDER,
       items: [{ productId: 'p1', name: 'Item', quantity: 1, unitPriceCents: 10000 }],
       deliveryAddress: { recipientName: 'X', phone: '0', street: 'Y', city: 'Z', postalCode: '0' },
     };

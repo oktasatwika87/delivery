@@ -467,16 +467,17 @@ export async function sendChatMessage(
 /**
  * Buat order baru.
  * Online-only, gagal langsung throw, tidak ada offline queue.
+ *
+ * Habis waktu atau galat jaringan tidak berarti ordernya gagal dibuat, jadi
+ * kiriman ulang harus memakai id yang sama.
  */
-export async function createOrder(input: CreateOrderInput): Promise<Order> {
-  const res = await fetchWithAuth(`${API_BASE}/orders`, {
+export async function createOrder(
+  input: CreateOrderInput & { id: string },
+): Promise<Order> {
+  const res = await mintaBerbatasWaktu('createOrder', '/orders', {
     method: 'POST',
     body: JSON.stringify(input),
   });
-
-  if (res.status === 401) {
-    throw new UnauthorizedError();
-  }
 
   if (!res.ok) {
     const body = await res.text();

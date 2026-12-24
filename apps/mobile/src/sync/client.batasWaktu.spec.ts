@@ -17,6 +17,8 @@ interface Kasus {
   habisWaktu: Akhir;
   /** Galat 500 berjenis ApiError yang membawa status dan code. */
   apiError: boolean;
+  /** Awal pesan galat 500 yang ditulis sendiri. Galatnya tidak membawa code. */
+  pesanGagal?: string;
 }
 
 const DASAR = 'http://localhost:3000';
@@ -26,6 +28,18 @@ const PESAN = {
   roomId: 'o-1',
   body: 'halo',
   clientCreatedAt: '2026-12-24T00:00:00.000Z',
+};
+
+const ORDER_BARU = {
+  id: '7b0c3f52-4c0e-4d8e-9a55-2f1f6f0f7a01',
+  items: [{ productId: 'item-1', name: 'Nasi', quantity: 1, unitPriceCents: 15000 }],
+  deliveryAddress: {
+    recipientName: 'Budi',
+    phone: '081234567890',
+    street: 'Jl. Merdeka No. 1',
+    city: 'Denpasar',
+    postalCode: '80111',
+  },
 };
 
 const KASUS: Kasus[] = [
@@ -130,6 +144,16 @@ const KASUS: Kasus[] = [
     isi: PESAN,
     habisWaktu: 'melempar',
     apiError: true,
+  },
+  {
+    nama: 'createOrder',
+    panggil: (k) => k.createOrder(ORDER_BARU),
+    alamat: '/orders',
+    metode: 'POST',
+    isi: ORDER_BARU,
+    habisWaktu: 'melempar',
+    apiError: true,
+    pesanGagal: 'Gagal membuat order: 500',
   },
 ];
 
@@ -274,11 +298,11 @@ describe.each(KASUS)('$nama', (kasus) => {
       (err: unknown) => err,
     );
     expect(galat).toBeInstanceOf(Error);
-    expect(String(galat)).toContain(`${kasus.nama} failed: 500`);
+    expect(String(galat)).toContain(kasus.pesanGagal ?? `${kasus.nama} failed: 500`);
     expect(galat instanceof klien.ApiError).toBe(kasus.apiError);
     if (galat instanceof klien.ApiError) {
       expect(galat.status).toBe(500);
-      expect(galat.code).toBe('RUSAK');
+      expect(galat.code).toBe(kasus.pesanGagal === undefined ? 'RUSAK' : undefined);
     }
   });
 });

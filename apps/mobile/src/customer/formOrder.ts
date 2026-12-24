@@ -186,3 +186,29 @@ export function susunInput(
     notes: catatan === '' ? undefined : catatan,
   };
 }
+
+/** Isi order yang diketik pengguna. */
+type IsiOrder = Pick<CreateOrderInput, 'items' | 'deliveryAddress' | 'notes'>;
+
+/** Semua yang diketik pengguna, urutannya tetap. */
+function yangDiketik({ items, deliveryAddress, notes }: IsiOrder): unknown[] {
+  return [
+    items.map((barang) => [barang.name, barang.quantity, barang.unitPriceCents]),
+    deliveryAddress.recipientName,
+    deliveryAddress.phone,
+    deliveryAddress.street,
+    deliveryAddress.city,
+    deliveryAddress.postalCode,
+    notes ?? '',
+  ];
+}
+
+/**
+ * True kalau dua order punya isi ketikan yang sama.
+ *
+ * Titik antar dan id barang tidak dihitung, karena nilainya bisa berubah
+ * sendiri di antara dua kiriman.
+ */
+export function isiOrderSama(a: IsiOrder, b: IsiOrder): boolean {
+  return JSON.stringify(yangDiketik(a)) === JSON.stringify(yangDiketik(b));
+}
