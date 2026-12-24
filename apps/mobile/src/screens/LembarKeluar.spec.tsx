@@ -11,9 +11,14 @@ import { Button } from '../components/Button';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { LembarKeluar, teksKeluar, useLembarKeluar } from './LembarKeluar';
 import type { UseLembarKeluarOpsi } from './LembarKeluar';
+import type { DataTersisa } from '../sync/localData';
 
 /** Pesan yang dipakai kalau jumlah data tertunda tidak diketahui. */
 const TEKS_INTERNET = 'Untuk masuk lagi nanti, HP perlu tersambung ke internet.';
+
+function sisa(belumTerkirim: number, codYatim = 0): DataTersisa {
+  return { belumTerkirim, codYatim };
+}
 
 /**
  * Komponen uji yang memanggil `useLembarKeluar` lalu merender lembarnya.
@@ -23,13 +28,13 @@ const TEKS_INTERNET = 'Untuk masuk lagi nanti, HP perlu tersambung ke internet.'
  */
 function UjiLembar({
   aktif,
-  hitungTertunda,
+  hitungTersisa,
   akhiriSesi,
   hapusDataLokal,
 }: UseLembarKeluarOpsi): React.JSX.Element {
   const { buka, lembar } = useLembarKeluar({
     aktif,
-    hitungTertunda,
+    hitungTersisa,
     akhiriSesi,
     hapusDataLokal,
   });
@@ -71,16 +76,24 @@ describe('lembar konfirmasi keluar', () => {
     const pesan =
       'Masih ada 2 data yang belum terkirim. '
       + 'Data itu tetap di HP ini dan terkirim sesudah kamu masuk lagi dengan akun ini.';
-    expect(teksKeluar(2)).toBe(pesan);
-    expect(teksKeluar(0)).toBe(TEKS_INTERNET);
+    expect(teksKeluar(sisa(2))).toBe(pesan);
+    expect(teksKeluar(sisa(0))).toBe(TEKS_INTERNET);
     expect(teksKeluar(null)).toBe(TEKS_INTERNET);
   });
 
+  test('teks keluar menyebut uang COD lebih dulu, lalu data yang belum terkirim', () => {
+    const uang =
+      'Masih ada uang COD yang belum beres. Simpan uangnya dan hubungi support. '
+      + 'Catatannya tetap di HP ini sampai ada akun lain yang masuk.';
+    expect(teksKeluar(sisa(0, 1))).toBe(uang);
+    expect(teksKeluar(sisa(2, 1))).toBe(`${uang} ${teksKeluar(sisa(2))}`);
+  });
+
   test('buka lembar menampilkan judul, isi data tertunda, dan tombol Ya', async () => {
-    const hitungTertunda = jest.fn().mockResolvedValue(2);
+    const hitungTersisa = jest.fn().mockResolvedValue(sisa(2));
     const hasil = renderUji({
       aktif: true,
-      hitungTertunda,
+      hitungTersisa,
       akhiriSesi: jest.fn(),
       hapusDataLokal: jest.fn(),
     });
@@ -108,15 +121,15 @@ describe('lembar konfirmasi keluar', () => {
   });
 
   test('Ya mengakhiri sesi lalu menghapus data lokal kalau tidak ada yang tertunda', async () => {
-    const hitungTertunda = jest
+    const hitungTersisa = jest
       .fn()
-      .mockResolvedValueOnce(2)
-      .mockResolvedValueOnce(0);
+      .mockResolvedValueOnce(sisa(2))
+      .mockResolvedValueOnce(sisa(0));
     const akhiriSesi = jest.fn();
     const hapusDataLokal = jest.fn().mockResolvedValue(undefined);
     const hasil = renderUji({
       aktif: true,
-      hitungTertunda,
+      hitungTersisa,
       akhiriSesi,
       hapusDataLokal,
     });
@@ -129,22 +142,22 @@ describe('lembar konfirmasi keluar', () => {
     });
 
     expect(akhiriSesi).toHaveBeenCalledTimes(1);
-    expect(hitungTertunda).toHaveBeenCalledTimes(2);
+    expect(hitungTersisa).toHaveBeenCalledTimes(2);
     await waitFor(() => {
       expect(hapusDataLokal).toHaveBeenCalledTimes(1);
     });
   });
 
   test('Ya tidak menghapus data lokal kalau masih ada yang tertunda', async () => {
-    const hitungTertunda = jest
+    const hitungTersisa = jest
       .fn()
-      .mockResolvedValueOnce(2)
-      .mockResolvedValueOnce(3);
+      .mockResolvedValueOnce(sisa(2))
+      .mockResolvedValueOnce(sisa(3));
     const akhiriSesi = jest.fn();
     const hapusDataLokal = jest.fn().mockResolvedValue(undefined);
     const hasil = renderUji({
       aktif: true,
-      hitungTertunda,
+      hitungTersisa,
       akhiriSesi,
       hapusDataLokal,
     });
@@ -157,25 +170,25 @@ describe('lembar konfirmasi keluar', () => {
     });
 
     expect(akhiriSesi).toHaveBeenCalledTimes(1);
-    expect(hitungTertunda).toHaveBeenCalledTimes(2);
+    expect(hitungTersisa).toHaveBeenCalledTimes(2);
     await waitFor(() => {
-      expect(hitungTertunda).toHaveBeenCalledTimes(2);
+      expect(hitungTersisa).toHaveBeenCalledTimes(2);
     });
     expect(hapusDataLokal).not.toHaveBeenCalled();
   });
 
   test('Ya tidak menghapus data lokal kalau hitungan gagal', async () => {
     const galat = new Error('hitungan gagal');
-    const hitungTertunda = jest
+    const hitungTersisa = jest
       .fn()
-      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(sisa(2))
       .mockRejectedValueOnce(galat);
     const akhiriSesi = jest.fn();
     const hapusDataLokal = jest.fn().mockResolvedValue(undefined);
     const konsol = jest.spyOn(console, 'error').mockImplementation(() => {});
     const hasil = renderUji({
       aktif: true,
-      hitungTertunda,
+      hitungTersisa,
       akhiriSesi,
       hapusDataLokal,
     });
@@ -205,12 +218,12 @@ describe('lembar konfirmasi keluar', () => {
         return nilaiAkhir;
       });
 
-    const hitungTertunda = jest.fn().mockResolvedValue(0);
+    const hitungTersisa = jest.fn().mockResolvedValue(sisa(0));
     const akhiriSesi = jest.fn();
     const hapusDataLokal = jest.fn().mockResolvedValue(undefined);
     const hasil = renderUji({
       aktif: true,
-      hitungTertunda,
+      hitungTersisa,
       akhiriSesi,
       hapusDataLokal,
     });
@@ -233,12 +246,12 @@ describe('lembar konfirmasi keluar', () => {
   });
 
   test('Tidak tidak mengakhiri sesi dan tidak menghapus data lokal', async () => {
-    const hitungTertunda = jest.fn().mockResolvedValue(0);
+    const hitungTersisa = jest.fn().mockResolvedValue(sisa(0));
     const akhiriSesi = jest.fn();
     const hapusDataLokal = jest.fn().mockResolvedValue(undefined);
     const hasil = renderUji({
       aktif: true,
-      hitungTertunda,
+      hitungTersisa,
       akhiriSesi,
       hapusDataLokal,
     });
@@ -256,10 +269,10 @@ describe('lembar konfirmasi keluar', () => {
 
   test('hitungan pertama gagal, lembar tetap tampil dengan pesan internet', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
-    const hitungTertunda = jest.fn().mockRejectedValue(new Error('gagal'));
+    const hitungTersisa = jest.fn().mockRejectedValue(new Error('gagal'));
     const hasil = renderUji({
       aktif: true,
-      hitungTertunda,
+      hitungTersisa,
       akhiriSesi: jest.fn(),
       hapusDataLokal: jest.fn(),
     });
@@ -275,10 +288,10 @@ describe('lembar konfirmasi keluar', () => {
   });
 
   test('driver tidak aktif, lembar ditutup dan tidak muncul lagi tanpa buka', async () => {
-    const hitungTertunda = jest.fn().mockResolvedValue(0);
+    const hitungTersisa = jest.fn().mockResolvedValue(sisa(0));
     const opsi: UseLembarKeluarOpsi = {
       aktif: true,
-      hitungTertunda,
+      hitungTersisa,
       akhiriSesi: jest.fn(),
       hapusDataLokal: jest.fn(),
     };
@@ -297,16 +310,16 @@ describe('lembar konfirmasi keluar', () => {
   });
 
   test('hitungan yang selesai setelah driver tidak aktif tidak membuka lembar', async () => {
-    let selesaikan: (jumlah: number) => void = () => {};
-    const hitungTertunda = jest.fn(
+    let selesaikan: (hasil: DataTersisa) => void = () => {};
+    const hitungTersisa = jest.fn(
       () =>
-        new Promise<number>((selesai) => {
+        new Promise<DataTersisa>((selesai) => {
           selesaikan = selesai;
         }),
     );
     const opsi: UseLembarKeluarOpsi = {
       aktif: true,
-      hitungTertunda,
+      hitungTersisa,
       akhiriSesi: jest.fn(),
       hapusDataLokal: jest.fn(),
     };
@@ -319,7 +332,7 @@ describe('lembar konfirmasi keluar', () => {
 
     hasil.rerender(<UjiLembar {...opsi} aktif={false} />);
     await act(async () => {
-      selesaikan(2);
+      selesaikan(sisa(2));
     });
 
     expect(hasil.queryByText('Keluar dari akun?')).toBeNull();

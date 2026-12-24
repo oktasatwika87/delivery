@@ -40,6 +40,7 @@ import { beginSyncSession, endSyncSession } from './src/sync/sessionControl';
 import { AppStateControl } from './src/sync/appStateControl';
 import {
   countUnsentData,
+  hitungDataTersisa,
   clearLocalDataForLogout,
   getLocalDataOwner,
   setLocalDataOwner,
@@ -422,7 +423,7 @@ function App(): React.JSX.Element {
    */
   const lembarKeluar = useLembarKeluar({
     aktif: authenticated && role === UserRole.DRIVER,
-    hitungTertunda: () => countUnsentData(database),
+    hitungTersisa: () => hitungDataTersisa(database),
     akhiriSesi: () => endSession('manual'),
     hapusDataLokal: () => clearLocalDataForLogout(database),
   });

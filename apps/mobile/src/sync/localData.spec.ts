@@ -4,8 +4,8 @@
  * - countUnsentData menghitung aksi pending_actions berstatus
  *   'pending'/'syncing'/'failed' dan chat_messages _status
  *   'created'/'updated' dengan failed_sync_attempts kurang dari 5.
- * - Aksi 'orphaned_needs_review', chat 'created' dengan percobaan 5,
- *   chat 'synced', dan order/payment kotor tidak dihitung.
+ * - COD yatim dihitung kecuali yang sudah dilaporkan ke server.
+ * - Chat 'created' dengan percobaan 5, chat 'synced', dan order/payment kotor tidak dihitung.
  * - clearLocalData mengosongkan keenam tabel.
  * - startLocalSession: pemilik sama langsung lolos; pemilik beda tanpa
  *   data belum terkirim: data dibersihkan, pemilik diganti, token
@@ -21,12 +21,13 @@ import { schema } from '../db/schema';
 import { OrderModel } from '../db/models/OrderModel';
 import { PaymentModel } from '../db/models/PaymentModel';
 import { ChatMessageModel } from '../db/models/ChatMessageModel';
-import { PendingActionModel } from '../db/models/PendingActionModel';
+import { PendingActionModel, type PendingActionStatus } from '../db/models/PendingActionModel';
 import { UserModel } from '../db/models/UserModel';
 import { RouteSnapshotModel } from '../db/models/RouteSnapshotModel';
 
 import {
   countUnsentData,
+  hitungDataTersisa,
   clearLocalData,
   startLocalSession,
   clearLocalDataForLogout,
@@ -124,7 +125,7 @@ async function seedOrderRow(db: Database, id: string): Promise<void> {
 async function seedPendingAction(
   db: Database,
   id: string,
-  status: 'pending' | 'syncing' | 'failed' | 'orphaned_needs_review',
+  status: PendingActionStatus,
 ): Promise<void> {
   const collection = db.get('pending_actions');
   await db.write(async () => {
@@ -183,13 +184,16 @@ describe('localData', () => {
   });
 
   describe('countUnsentData', () => {
-    it('aksi pending/syncing/failed dihitung; orphaned_needs_review tidak', async () => {
+    it('aksi pending/syncing/failed dan COD yatim dihitung, kecuali yang sudah dilaporkan', async () => {
       await seedPendingAction(db, 'pa-pending', 'pending');
       await seedPendingAction(db, 'pa-syncing', 'syncing');
       await seedPendingAction(db, 'pa-failed', 'failed');
-      await seedPendingAction(db, 'pa-orphaned', 'orphaned_needs_review');
+      await seedPendingAction(db, 'pa-belum-sampai', 'orphaned_needs_review');
+      await seedPendingAction(db, 'pa-ditolak', 'orphaned_report_rejected');
+      await seedPendingAction(db, 'pa-dilaporkan', 'orphaned_reported');
 
-      expect(await countUnsentData(db)).toBe(3);
+      expect(await countUnsentData(db)).toBe(5);
+      expect(await hitungDataTersisa(db)).toEqual({ belumTerkirim: 3, codYatim: 3 });
     });
 
     it('chat _status created dengan percobaan 0 dihitung; percobaan 5 dan synced tidak', async () => {
@@ -199,6 +203,7 @@ describe('localData', () => {
       await seedChatMessage(db, 'chat-synced', 'synced', 0);
 
       expect(await countUnsentData(db)).toBe(2);
+      expect(await hitungDataTersisa(db)).toEqual({ belumTerkirim: 2, codYatim: 0 });
     });
 
     it('order _status updated tidak dihitung (push order/payment dari app selalu ditolak)', async () => {

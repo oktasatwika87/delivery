@@ -12,15 +12,20 @@
  * - Tidak ada data: clearLocalData() + setLocalDataOwner(userId), token
  *   disimpan, sesi aktif.
  *
- * Aksi 'orphaned_needs_review' dan pesan chat yang sudah mencapai batas
- * percobaan (MAX_SYNC_ATTEMPTS) tidak dihitung; mereka tidak akan pernah
- * terkirim lagi otomatis. Dengan sinkron berkala tiap 30 detik, batas itu
- * tercapai sekitar 2,5 menit.
+ * Pesan chat yang sudah mencapai batas percobaan (MAX_SYNC_ATTEMPTS) tidak
+ * dihitung, karena tidak akan terkirim lagi otomatis. Dengan sinkron berkala
+ * tiap 30 detik, batas itu tercapai sekitar 2,5 menit.
+ *
+ * COD yatim menahan akun lain hanya selama server belum punya catatannya.
+ * Yang sudah dilaporkan tidak menahan, supaya HP-nya tetap bisa dipakai akun
+ * lain, tapi tidak ikut dihapus waktu pemiliknya keluar (lihat
+ * hitungDataTersisa).
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Q } from '@nozbe/watermelondb';
 import type { Database, Model } from '@nozbe/watermelondb';
+import { STATUS_COD_YATIM, type PendingActionStatus } from '../db/models/PendingActionModel';
 import { MAX_SYNC_ATTEMPTS } from './batasPercobaan';
 import { saveCursor } from './cursor';
 import { saveToken } from './token-storage';
@@ -40,17 +45,63 @@ export async function setLocalDataOwner(userId: string | null): Promise<void> {
   }
 }
 
+/** Aksi yang belum diterima server, di luar COD yatim. */
+const STATUS_BELUM_TERKIRIM: PendingActionStatus[] = ['pending', 'syncing', 'failed'];
+
+/** COD yatim yang catatannya cuma ada di HP ini. */
+const STATUS_YATIM_TANPA_CATATAN_SERVER: PendingActionStatus[] = [
+  'orphaned_needs_review',
+  'orphaned_report_rejected',
+];
+
+function hitungAksi(db: Database, status: readonly string[]): Promise<number> {
+  return db
+    .get('pending_actions')
+    .query(Q.where('status', Q.oneOf([...status])))
+    .fetchCount();
+}
+
+function hitungChatBelumTerkirim(db: Database): Promise<number> {
+  return db
+    .get('chat_messages')
+    .query(
+      Q.where('_status', Q.oneOf(['created', 'updated'])),
+      Q.where('failed_sync_attempts', Q.lt(MAX_SYNC_ATTEMPTS)),
+    )
+    .fetchCount();
+}
+
+/** Data yang masih penting untuk pemiliknya waktu dia keluar. */
+export interface DataTersisa {
+  /** Aksi dan pesan yang belum diterima server, tanpa COD yatim. */
+  belumTerkirim: number;
+  /** COD yatim yang uangnya belum ditandai diserahkan. */
+  codYatim: number;
+}
+
 /**
- * Hitung baris yang akan dikirim otomatis (belum terkirim).
+ * Hitung data yang tidak boleh hilang waktu driver keluar dari akunnya. COD
+ * yatim yang sudah dilaporkan ikut dihitung, karena catatan itu yang
+ * mengingatkan driver bahwa uangnya masih dia pegang.
+ */
+export async function hitungDataTersisa(db: Database): Promise<DataTersisa> {
+  const aksi = await hitungAksi(db, STATUS_BELUM_TERKIRIM);
+  const chat = await hitungChatBelumTerkirim(db);
+  const codYatim = await hitungAksi(db, STATUS_COD_YATIM);
+  return { belumTerkirim: aksi + chat, codYatim };
+}
+
+/**
+ * Hitung data yang menahan akun lain masuk di HP ini.
  *
  * Dihitung:
  * - pending_actions berstatus 'pending', 'syncing', atau 'failed'
+ * - COD yatim yang laporannya belum sampai atau ditolak server
  * - chat_messages dengan _status 'created' atau 'updated' dan
  *   failed_sync_attempts < MAX_SYNC_ATTEMPTS
  *
  * Tidak dihitung:
- * - pending_actions berstatus 'orphaned_needs_review' (sudah mencapai
- *   batas percobaan, tidak akan terkirim otomatis)
+ * - COD yatim yang sudah dilaporkan, karena catatannya sudah ada di server
  * - chat_messages dengan _status 'created'/'updated' tapi sudah
  *   gagal >= MAX_SYNC_ATTEMPTS kali
  * - chat_messages dengan _status 'synced' (sudah terkirim)
@@ -58,22 +109,11 @@ export async function setLocalDataOwner(userId: string | null): Promise<void> {
  *   server, sehingga tidak relevan untuk pemblokiran login)
  */
 export async function countUnsentData(db: Database): Promise<number> {
-  const pendingCollection = db.get('pending_actions');
-  const pendingCount = await pendingCollection
-    .query(
-      Q.where('status', Q.oneOf(['pending', 'syncing', 'failed'])),
-    )
-    .fetchCount();
-
-  const chatCollection = db.get('chat_messages');
-  const chatCount = await chatCollection
-    .query(
-      Q.where('_status', Q.oneOf(['created', 'updated'])),
-      Q.where('failed_sync_attempts', Q.lt(MAX_SYNC_ATTEMPTS)),
-    )
-    .fetchCount();
-
-  return pendingCount + chatCount;
+  const aksi = await hitungAksi(db, [
+    ...STATUS_BELUM_TERKIRIM,
+    ...STATUS_YATIM_TANPA_CATATAN_SERVER,
+  ]);
+  return aksi + (await hitungChatBelumTerkirim(db));
 }
 
 /**
@@ -155,8 +195,8 @@ export async function startLocalSession(
  * Bersihkan data lokal saat pengguna keluar dari akun. Berurutan
  * `saveCursor(null)`, `clearLocalData(db)`, `setLocalDataOwner(null)`.
  *
- * Dipakai handleLogout di App.tsx, hanya kalau tidak ada data yang
- * belum terkirim.
+ * Dipakai waktu keluar dari App.tsx, hanya kalau tidak ada data yang belum
+ * terkirim. Untuk driver, COD yatim juga menahan (lihat hitungDataTersisa).
  */
 export async function clearLocalDataForLogout(db: Database): Promise<void> {
   await saveCursor(null);
