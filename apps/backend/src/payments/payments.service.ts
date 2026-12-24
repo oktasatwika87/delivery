@@ -152,6 +152,10 @@ export class PaymentsService {
    * Jika idempotencyKey sudah dipakai di order lain, hasilnya 409 IDEMPOTENCY_KEY_CONFLICT.
    * Jika order tidak ada, hasilnya 404.
    * Jumlah dari order.totalCents.
+   *
+   * Laporan yang sama bisa datang lagi, karena HP mengulang kiriman yang
+   * jawabannya tidak sampai. Payment yang sudah ditandai dikembalikan apa
+   * adanya, tanpa email kedua dan tanpa mengubah waktu kejadiannya.
    */
   async flagOrphanedCod(
     orderId: string,
@@ -180,6 +184,10 @@ export class PaymentsService {
         code: 'IDEMPOTENCY_KEY_CONFLICT',
         message: `Idempotency key ${idempotencyKey} sudah dipakai di order lain`,
       });
+    }
+
+    if (existing?.orphanedAt) {
+      return this.toDomain(existing);
     }
 
     const now = new Date();

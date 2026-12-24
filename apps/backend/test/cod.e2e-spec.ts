@@ -220,6 +220,14 @@ describe('collect-cod and flag-orphaned (e2e)', () => {
 
       expect(res.status).toBe(201);
       expect(res.body.amountCents).toBe(orderTotal);
+
+      // Laporan yang sama dikirim ulang: payment yang sama, tidak berubah.
+      const ulang = await request(app.getHttpServer())
+        .post(`/payments/${orderId}/flag-orphaned`)
+        .set('Authorization', `Bearer ${driverToken}`)
+        .send({ idempotencyKey: 'cod:d1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d' });
+      expect(ulang.status).toBe(201);
+      expect(ulang.body).toEqual(res.body);
     });
   });
 

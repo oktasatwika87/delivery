@@ -27,6 +27,8 @@
  * 18. flagOrphanedCod: driver tidak ditemukan -> 404
  * 19. flagOrphanedCod: order tidak ditemukan -> 404
  * 20. flagOrphanedCod: kunci milik order lain -> 409
+ * 21. flagOrphanedCod: laporan yang sama dikirim ulang -> payment yang ada, tanpa
+ *     email kedua
  */
 
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -544,7 +546,11 @@ describe('PaymentsService', () => {
     test('berhasil flag orphaned, payment existing, update', async () => {
       mockPrisma.user.findUnique.mockResolvedValue(mockDriver);
       mockPrisma.order.findUnique.mockResolvedValue(mockOrder);
-      mockPrisma.payment.findUnique.mockResolvedValue(mockOrphanedPayment);
+      mockPrisma.payment.findUnique.mockResolvedValue({
+        ...mockOrphanedPayment,
+        orphanedAt: null,
+        version: 1,
+      });
       mockPrisma.payment.update.mockResolvedValue(mockOrphanedPayment);
 
       const result = await service.flagOrphanedCod(orderId, driverId, idempotencyKey);
@@ -589,6 +595,21 @@ describe('PaymentsService', () => {
         }),
       });
       expect(mockEmailService.sendOrphanedCodNotification).toHaveBeenCalled();
+    });
+
+    test('laporan yang sama dikirim ulang: payment dikembalikan, tanpa ubah dan tanpa email', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(mockDriver);
+      mockPrisma.order.findUnique.mockResolvedValue(mockOrder);
+      mockPrisma.payment.findUnique.mockResolvedValue(mockOrphanedPayment);
+      mockPrisma.payment.update.mockResolvedValue(mockOrphanedPayment);
+
+      const result = await service.flagOrphanedCod(orderId, driverId, idempotencyKey);
+
+      expect(result.id).toBe(mockOrphanedPayment.id);
+      expect(result.version).toBe(mockOrphanedPayment.version);
+      expect(mockPrisma.payment.update).not.toHaveBeenCalled();
+      expect(mockPrisma.payment.create).not.toHaveBeenCalled();
+      expect(mockEmailService.sendOrphanedCodNotification).not.toHaveBeenCalled();
     });
 
     test('gagal karena driver tidak ditemukan, 404', async () => {
