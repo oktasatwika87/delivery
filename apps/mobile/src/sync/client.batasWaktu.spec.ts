@@ -21,6 +21,13 @@ interface Kasus {
 
 const DASAR = 'http://localhost:3000';
 
+const PESAN = {
+  id: 'p-1',
+  roomId: 'o-1',
+  body: 'halo',
+  clientCreatedAt: '2026-12-24T00:00:00.000Z',
+};
+
 const KASUS: Kasus[] = [
   {
     nama: 'pushBatch',
@@ -115,7 +122,27 @@ const KASUS: Kasus[] = [
     habisWaktu: 'melempar',
     apiError: true,
   },
+  {
+    nama: 'sendChatMessage',
+    panggil: (k) => k.sendChatMessage(PESAN),
+    alamat: '/chat/messages',
+    metode: 'POST',
+    isi: PESAN,
+    habisWaktu: 'melempar',
+    apiError: true,
+  },
 ];
+
+/** Tiruan fetch yang tidak pernah menjawab, dan menolak kalau dibatalkan. */
+function fetchMenggantung(_alamat: string, opsi: { signal?: AbortSignal }): Promise<never> {
+  return new Promise((_selesai, gagal) => {
+    opsi.signal?.addEventListener('abort', () => {
+      const galat = new Error('dibatalkan');
+      galat.name = 'AbortError';
+      gagal(galat);
+    });
+  });
+}
 
 describe.each(KASUS)('$nama', (kasus) => {
   const fetchAsli = globalThis.fetch;
@@ -167,17 +194,7 @@ describe.each(KASUS)('$nama', (kasus) => {
   });
 
   it('habis waktu tepat di 8 detik', async () => {
-    let batal: (galat: Error) => void = () => {};
-    mockFetch.mockImplementation((_alamat: string, opsi: { signal: AbortSignal }) => {
-      opsi.signal.addEventListener('abort', () => {
-        const galat = new Error('dibatalkan');
-        galat.name = 'AbortError';
-        batal(galat);
-      });
-      return new Promise((_selesai, gagal) => {
-        batal = gagal;
-      });
-    });
+    mockFetch.mockImplementation(fetchMenggantung);
 
     const akhir = kasus.panggil(klien).then(
       (hasil) => ({ hasil }),
@@ -256,5 +273,81 @@ describe.each(KASUS)('$nama', (kasus) => {
       expect(galat.status).toBe(500);
       expect(galat.code).toBe('RUSAK');
     }
+  });
+});
+
+describe.each([
+  {
+    nama: 'login',
+    panggil: (k: Klien) => k.login('081234567890', 'rahasia12'),
+    alamat: '/auth/login',
+    isi: { phone: '081234567890', password: 'rahasia12' },
+  },
+])('$nama', ({ nama, panggil, alamat, isi }) => {
+  const fetchAsli = globalThis.fetch;
+  let mockFetch: jest.Mock;
+  let klien: Klien;
+  let peringatan: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.resetModules();
+    jest.useFakeTimers();
+    // Token lama masih tersimpan, tapi tidak boleh ikut dikirim.
+    jest.doMock('./session', () => ({
+      getCurrentToken: jest.fn().mockResolvedValue('token-lama'),
+    }));
+    mockFetch = jest.fn();
+    globalThis.fetch = mockFetch;
+    klien = jest.requireActual<Klien>('./client');
+    peringatan = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    globalThis.fetch = fetchAsli;
+    jest.restoreAllMocks();
+    jest.resetModules();
+  });
+
+  it('sukses: alamat dan isi benar, tanpa token, pewaktunya dilepas', async () => {
+    const jawaban = { token: 't', user: {} };
+    mockFetch.mockResolvedValue({ status: 200, ok: true, json: () => Promise.resolve(jawaban) });
+
+    await expect(panggil(klien)).resolves.toEqual(jawaban);
+
+    const [tujuan, opsi] = mockFetch.mock.calls[0];
+    expect(tujuan).toBe(`${DASAR}${alamat}`);
+    expect(JSON.parse(opsi.body)).toEqual(isi);
+    expect(opsi.headers.Authorization).toBeUndefined();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('habis waktu tepat di 8 detik, isi kiriman tidak masuk log', async () => {
+    mockFetch.mockImplementation(fetchMenggantung);
+    let akhir = 'menunggu';
+    panggil(klien).then(
+      () => { akhir = 'selesai'; },
+      (galat: Error) => { akhir = galat.name; },
+    );
+
+    await jest.advanceTimersByTimeAsync(7999);
+    expect(akhir).toBe('menunggu');
+    await jest.advanceTimersByTimeAsync(1);
+
+    expect(akhir).toBe('AbortError');
+    expect(peringatan.mock.calls).toEqual([[`[${nama}] Request aborted due to 8s timeout`]]);
+  });
+
+  it('401: tidak memancarkan auth-expired', async () => {
+    const kejadian = jest.fn();
+    jest
+      .requireActual<typeof import('./syncEvents')>('./syncEvents')
+      .syncEvents.on('auth-expired', kejadian);
+    mockFetch.mockResolvedValue({ status: 401, ok: false, text: () => Promise.resolve('') });
+
+    await expect(panggil(klien)).rejects.not.toBeInstanceOf(klien.UnauthorizedError);
+
+    expect(kejadian).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
   });
 });

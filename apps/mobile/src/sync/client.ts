@@ -46,31 +46,22 @@ function adalahBatal(err: unknown): boolean {
 }
 
 /**
- * Permintaan dengan batas waktu 8 detik, supaya app cepat tahu kalau server
- * tidak bisa dihubungi.
+ * Batasi satu permintaan 8 detik, supaya app cepat tahu kalau server tidak
+ * bisa dihubungi. Habis waktu dicatat di log, lalu dilempar sebagai AbortError.
  *
- * 401 dilempar sebagai UnauthorizedError. Habis waktu dicatat di log, lalu
- * dilempar sebagai AbortError. Jawaban lain dikembalikan apa adanya, jadi
- * status selain 2xx tetap diurus pemanggil.
+ * Habis waktu hanya berarti jawabannya tidak sampai. Server bisa saja sudah
+ * menyimpan kirimannya.
  */
-async function mintaBerbatasWaktu(
+async function denganBatasWaktu(
   nama: string,
-  jalur: string,
-  opsi: RequestInit = {},
+  kirim: (signal: AbortSignal) => Promise<Response>,
   catatan = '',
 ): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), BATAS_WAKTU_MS);
 
   try {
-    const res = await fetchWithAuth(`${API_BASE}${jalur}`, {
-      ...opsi,
-      signal: controller.signal,
-    });
-    if (res.status === 401) {
-      throw new UnauthorizedError();
-    }
-    return res;
+    return await kirim(controller.signal);
   } catch (err: unknown) {
     if (adalahBatal(err)) {
       console.warn(`[${nama}] Request aborted due to 8s timeout${catatan}`);
@@ -82,8 +73,45 @@ async function mintaBerbatasWaktu(
 }
 
 /**
- * Kirim aksi order atau pembayaran berisi JSON. Status selain 2xx dilempar
- * sebagai ApiError yang membawa status dan code dari server.
+ * Permintaan bertoken dengan batas waktu. 401 dilempar sebagai
+ * UnauthorizedError. Jawaban lain dikembalikan apa adanya, jadi status selain
+ * 2xx tetap diurus pemanggil.
+ */
+async function mintaBerbatasWaktu(
+  nama: string,
+  jalur: string,
+  opsi: RequestInit = {},
+  catatan = '',
+): Promise<Response> {
+  const res = await denganBatasWaktu(
+    nama,
+    (signal) => fetchWithAuth(`${API_BASE}${jalur}`, { ...opsi, signal }),
+    catatan,
+  );
+  if (res.status === 401) {
+    throw new UnauthorizedError();
+  }
+  return res;
+}
+
+/**
+ * Kirim permintaan masuk atau daftar. Token yang tersimpan tidak ikut, jadi
+ * 401 di sini tidak dianggap sesi berakhir.
+ */
+function kirimTanpaToken(nama: string, jalur: string, isi: object): Promise<Response> {
+  return denganBatasWaktu(nama, (signal) =>
+    fetch(`${API_BASE}${jalur}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(isi),
+      signal,
+    }),
+  );
+}
+
+/**
+ * Kirim aksi order, pembayaran, atau pesan berisi JSON. Status selain 2xx
+ * dilempar sebagai ApiError yang membawa status dan code dari server.
  */
 async function kirimAksi<T>(
   nama: string,
@@ -174,11 +202,7 @@ export interface LoginResponse {
  * throws InvalidCredentialsError kalau phone/password salah.
  */
 export async function login(phone: string, password: string): Promise<LoginResponse> {
-  const res = await fetch(`${API_BASE}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ phone, password }),
-  });
+  const res = await kirimTanpaToken('login', '/auth/login', { phone, password });
 
   if (res.status === 401) {
     throw new InvalidCredentialsError('Nomor HP atau kata sandi salah');
@@ -432,27 +456,14 @@ export interface SendMessageResponse {
 /**
  * Kirim pesan chat via REST.
  * Dipanggil setelah pesan dibuat lokal (offline-first, pesan sudah tampil di UI).
+ *
+ * Id pesan dibuat di HP, jadi pesan yang gagal atau habis waktu di sini aman
+ * dikirim lagi oleh sinkron, server tidak mencatatnya dua kali.
  */
 export async function sendChatMessage(
   payload: SendMessagePayload
 ): Promise<SendMessageResponse> {
-  const res = await fetchWithAuth(`${API_BASE}/chat/messages`, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-
-  if (res.status === 401) {
-    throw new UnauthorizedError();
-  }
-
-  if (!res.ok) {
-    const body = await res.text();
-    console.error(`[sendChatMessage] Failed: status=${res.status}, body=${body}`);
-    throw new Error(`sendChatMessage failed: ${res.status} - ${body}`);
-  }
-
-  const response = await res.json();
-  return response as Promise<SendMessageResponse>;
+  return kirimAksi('sendChatMessage', 'POST', '/chat/messages', payload);
 }
 
 // Orders
