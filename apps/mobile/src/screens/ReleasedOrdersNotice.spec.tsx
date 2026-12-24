@@ -260,6 +260,7 @@ describe('dismissReleasedOrders', () => {
     expect(row1._getRaw('last_conflict_at')).toBeNull();
     expect(row1._raw._status).toBe('synced');
     expect(row1._raw._changed).toBe('');
+    expect(row1._getRaw('updated_at')).toBe(1_600_000_000_000);
 
     const row2 = await db.get<OrderModel>('orders').find('dismiss-2');
     expect(row2._getRaw('last_conflict_reason')).toBeNull();
