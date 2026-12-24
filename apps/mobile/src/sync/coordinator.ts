@@ -3,7 +3,8 @@
  *
  * - Batch push dirty records ke backend via flushNow().
  * - Pull incremental berdasarkan cursor (disimpan di AsyncStorage).
- * - Periodic sync setiap 30 detik (flush + pull).
+ * - Satu putaran sinkron: kirim outbox, kirim baris kotor, lalu tarik data.
+ *   Dijalankan tiap 30 detik dan setiap jaringan tersambung lagi.
  *
  * Conflict resolution: kalau server return conflict, local row ditimpa
  * dengan data server (baseVersion yang salah discard).
@@ -48,7 +49,7 @@ type TabelSinkron = 'orders' | 'payments' | 'chat_messages';
 interface Coordinator {
   start(db: Database): Promise<void>;
   stop(): void;
-  /** Flush dirty records ke server (biasanya dipanggil manual dari UI). */
+  /** Kirim baris kotor ke server. */
   flushNow(): Promise<SyncPushResponse | null>;
   /**
    * Pull data incremental dari server (reuse pull()+applyPull()).
@@ -71,6 +72,11 @@ export class SyncCoordinator implements Coordinator {
    * Kalau generasi berubah sebelum tulisannya jalan (mis. data lokal
    * sudah dibersihkan untuk akun lain), tulisan itu dibatalkan. */
   private generation = 0;
+  /** Nomor putaran sinkron terakhir yang dimulai. Putaran yang nomornya sudah
+   * lewat berhenti di langkah berikutnya, supaya tidak mengirim dobel. */
+  private nomorPutaran = 0;
+  /** True selama putaran sinkron terakhir belum selesai. */
+  private putaranJalan = false;
 
   async start(db: Database): Promise<void> {
     // Selalu perbarui referensi db dulu, walaupun panggilan start()
@@ -110,9 +116,9 @@ export class SyncCoordinator implements Coordinator {
   }
 
   /**
-   * Subscribe ke networkMonitor dan drain outbox setiap perpindahan
-   * ke 'online' dari status lain, termasuk 'unknown' saat app dibuka
-   * atau aktif lagi.
+   * Pantau status jaringan, dan jalankan satu putaran sinkron setiap
+   * perpindahan ke 'online' dari status lain, termasuk 'unknown' saat app
+   * dibuka atau aktif lagi.
    */
   private async setupNetworkListener(): Promise<void> {
     // Clean up any existing subscription
@@ -126,57 +132,60 @@ export class SyncCoordinator implements Coordinator {
     this.networkUnsubscribe = networkMonitor.subscribe(async (status) => {
       if (this.stopped) return;
 
-      console.log(`[SyncCoordinator] Network status changed: ${this.lastNetworkStatus} -> ${status}`);
-
-      // Drain setiap perpindahan ke 'online' dari status lain ('offline'
-      // atau 'unknown'), supaya aksi yang masuk saat app dibuka online
-      // (mis. COD yang dicatat sebelum app kembali ke latar) ikut terkirim.
-      if (status === 'online' && this.lastNetworkStatus !== 'online') {
-        console.log('[SyncCoordinator] Online detected, draining pending actions...');
-        try {
-          // Dynamic import to avoid circular dependency with WatermelonDB
-          const { drainPendingActions } = await import('./outbox');
-          const results = await drainPendingActions(this.db!);
-          const succeeded = results.filter((r: { status: string }) => r.status === 'success').length;
-          const conflicts = results.filter((r: { status: string }) => r.status === 'conflict').length;
-          const orphaned = results.filter((r: { status: string }) => r.status === 'orphaned').length;
-          const failed = results.filter((r: { status: string }) => r.status === 'failed').length;
-          console.log(
-            `[SyncCoordinator] Drain complete: ${succeeded} success, ${conflicts} conflicts, ${orphaned} orphaned, ${failed} failed`
-          );
-        } catch (err) {
-          console.error('[SyncCoordinator] Error draining pending actions:', err);
-        }
-      }
-
+      const sebelumnya = this.lastNetworkStatus;
+      // Dicatat sebelum menunggu apa pun. Kalau dicatat sesudah putaran
+      // selesai, status yang berubah di tengahnya tertimpa status lama.
       this.lastNetworkStatus = status;
+      console.log(`[SyncCoordinator] Network status changed: ${sebelumnya} -> ${status}`);
+
+      // Putaran yang masih jalan tidak ditunggu, karena bisa dimulai waktu
+      // jaringan masih putus dan permintaannya menggantung sampai habis waktu.
+      if (status === 'online' && sebelumnya !== 'online') {
+        await this.putaranSinkron();
+      }
     });
   }
 
+  /** Sinkron berkala. Dilewati kalau putaran sebelumnya belum selesai. */
   private async syncTick(): Promise<void> {
+    if (this.putaranJalan) return;
+    await this.putaranSinkron();
+  }
+
+  /**
+   * Satu putaran sinkron: outbox dan baris kotor dikirim TERLEBIH DAHULU,
+   * baru data ditarik.
+   */
+  private async putaranSinkron(): Promise<void> {
     if (this.stopped || !this.db) return;
-    console.log('[syncTick] Running periodic sync...');
-    const tickGen = this.generation;
+    console.log('[putaranSinkron] Mulai');
+    const gen = this.generation;
+    const nomor = ++this.nomorPutaran;
+    this.putaranJalan = true;
     try {
-      // Selama online, outbox dikirim dulu di tiap sinkron berkala, supaya aksi
-      // yang gagal karena gangguan sementara (jaringan, 5xx) dicoba lagi tanpa
+      // Selama online, outbox dikirim dulu di tiap putaran, supaya aksi yang
+      // gagal karena gangguan sementara (jaringan, 5xx) dicoba lagi tanpa
       // menunggu koneksi putus lalu tersambung.
       if (networkMonitor.getStatus() === 'online') {
         try {
+          // Dimuat di sini supaya coordinator dan outbox tidak saling impor.
           const { drainPendingActions } = await import('./outbox');
           await drainPendingActions(this.db);
         } catch (err) {
           // Kalau pengiriman outbox gagal, flushNow dan pull tetap jalan.
-          console.warn('[syncTick] drain failed, continuing with flush+pull:', err);
+          console.warn('[putaranSinkron] drain failed, continuing with flush+pull:', err);
         }
       }
-      // Flush dirty records TERLEBIH DAHULU, baru pull
+      if (nomor !== this.nomorPutaran) return;
       await this.flushNow();
+      if (nomor !== this.nomorPutaran) return;
       const cursor = await loadCursor();
       const pull = await this.pull(cursor);
-      await this.applyPull(pull, undefined, tickGen);
+      await this.applyPull(pull, undefined, gen);
     } catch (err) {
-      console.warn('[syncTick] Error:', err);
+      console.warn('[putaranSinkron] Error:', err);
+    } finally {
+      if (nomor === this.nomorPutaran) this.putaranJalan = false;
     }
   }
 
@@ -185,6 +194,9 @@ export class SyncCoordinator implements Coordinator {
     // Tulisan WatermelonDB antre, jadi tarikan sesi lama bisa baru jalan
     // setelah data lokal dibersihkan untuk akun lain.
     this.generation++;
+    // Putaran sesi lama berhenti, dan sesi berikutnya tidak menunggunya.
+    this.nomorPutaran++;
+    this.putaranJalan = false;
     this.stopped = true;
     if (this.syncInterval) {
       clearInterval(this.syncInterval);
@@ -197,7 +209,7 @@ export class SyncCoordinator implements Coordinator {
     this.db = null;
   }
 
-  /** Flush dirty records ke server (biasanya dipanggil manual dari UI). */
+  /** Kirim baris kotor ke server. */
   async flushNow(): Promise<SyncPushResponse | null> {
     if (this.stopped || !this.db) return null;
 

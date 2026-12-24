@@ -33,7 +33,6 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { DatabaseProvider } from '@nozbe/watermelondb/react';
 import { useReducedMotion } from 'react-native-reanimated';
 import { database } from './src/db';
-import { syncCoordinator } from './src/sync';
 import { getToken, clearToken, getRole, getUserId } from './src/sync/token-storage';
 import { isCurrentToken } from './src/sync/session';
 import { syncEvents, type AuthExpiredEvent } from './src/sync/syncEvents';
@@ -58,7 +57,7 @@ import { MapScreen } from './src/screens/MapScreen';
 import type { NavigasiRute } from './src/screens/MapScreen';
 import { MapSettingsScreen } from './src/screens/MapSettingsScreen';
 import { routeSnapshotService } from './src/map/routeSnapshot';
-import { networkMonitor, type NetworkStatus } from './src/map/networkMonitor';
+import { networkMonitor } from './src/map/networkMonitor';
 import {
   InitialWindowProvider,
   withInitialWindow,
@@ -197,9 +196,6 @@ function App(): React.JSX.Element {
       }),
   );
 
-  // Status terakhir, supaya flushNow hanya dipicu perpindahan 'offline' -> 'online'.
-  const prevNetworkStatusRef = useRef<NetworkStatus>('unknown');
-
   /**
    * Akhiri sesi: hentikan sinkron dan kedua socket, bersihkan state
    * otentikasi, dan hapus token.
@@ -332,37 +328,6 @@ function App(): React.JSX.Element {
       syncEvents.off('auth-expired', onAuthExpired);
     };
   }, [appStateControl, endSession]);
-
-  // --- Kick flush dari transisi offline -> online ---
-  // Hanya perpindahan 'offline' ke 'online' yang memicu flushNow;
-  // perpindahan 'unknown' ke 'online' diurus di tempat lain. Hanya saat
-  // ada sesi (sessionActiveRef true), supaya flush tidak dipanggil
-  // sebelum login.
-  useEffect(() => {
-    let cancelled = false;
-
-    const unsubscribe = networkMonitor.subscribe((status) => {
-      const prev = prevNetworkStatusRef.current;
-      prevNetworkStatusRef.current = status;
-
-      if (prev === 'offline' && status === 'online' && !cancelled && sessionActiveRef.current) {
-        console.log('[App] Network offline -> online, triggering flush');
-        syncCoordinator.flushNow().catch((err: unknown) => {
-          if (!cancelled) {
-            console.warn(
-              '[App] Post-online flushNow failed (will retry on next tick):',
-              err,
-            );
-          }
-        });
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, []);
 
   // Debug: log when authenticated state changes
   useEffect(() => {

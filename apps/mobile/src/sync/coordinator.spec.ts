@@ -2170,6 +2170,7 @@ describe('SyncCoordinator', () => {
   // 'unknown' -> 'online' saat app dibuka.
   describe('setupNetworkListener: drain outbox setiap perpindahan ke online', () => {
     let coordinator: SyncCoordinator;
+    let pullSpy: jest.SpiedFunction<typeof client.pullBatch>;
     const { networkMonitor } = require('../map/networkMonitor');
 
     beforeEach(() => {
@@ -2177,7 +2178,15 @@ describe('SyncCoordinator', () => {
       drainMock.mockResolvedValue([]);
       networkListenerRef.current = null;
       jest.mocked(networkMonitor.getStatus).mockReturnValue('unknown');
+      pullSpy = jest.spyOn(client, 'pullBatch').mockResolvedValue({ nextCursor: null, records: [], serverTime: '' });
       coordinator = new SyncCoordinator();
+      // Putaran sinkron berhenti kalau db kosong, jadi db diisi dulu.
+      // @ts-expect-error - akses field private untuk tes
+      coordinator.db = mockDb;
+    });
+
+    afterEach(() => {
+      pullSpy.mockRestore();
     });
 
     // Pasang listener sekali, lalu fire beberapa transisi untuk simulasi
@@ -2190,6 +2199,8 @@ describe('SyncCoordinator', () => {
       const listener = networkListenerRef.current;
       if (!listener) throw new Error('Listener tidak terpasang');
       for (const status of statuses) {
+        // Status sudah berubah sebelum pendengar dipanggil, sama seperti aslinya.
+        jest.mocked(networkMonitor.getStatus).mockReturnValue(status);
         await listener(status);
       }
     }
@@ -2210,6 +2221,206 @@ describe('SyncCoordinator', () => {
       await setupAndFire('online', 'online');
       // Hanya satu drain (dari transisi pertama)
       expect(drainMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Sambung ulang dan sinkron berkala memakai putaran yang sama: outbox,
+  // baris kotor, lalu tarik data.
+  describe('putaran sinkron waktu jaringan tersambung lagi', () => {
+    const { networkMonitor } = require('../map/networkMonitor');
+    let pushSpy: jest.SpiedFunction<typeof client.pushBatch>;
+    let pullSpy: jest.SpiedFunction<typeof client.pullBatch>;
+    const tarikanKosong = { nextCursor: null, records: [], serverTime: '' };
+
+    beforeEach(async () => {
+      drainMock.mockReset();
+      drainMock.mockResolvedValue([]);
+      // Acks kosong berarti habis waktu, jadi pesannya tetap kotor dan
+      // kiriman dobel kelihatan.
+      pushSpy = jest.spyOn(client, 'pushBatch').mockResolvedValue({ acks: [], pullDelta: undefined });
+      pullSpy = jest.spyOn(client, 'pullBatch').mockResolvedValue(tarikanKosong);
+      jest.mocked(networkMonitor.getStatus).mockReturnValue('unknown');
+      // @ts-expect-error - akses field private untuk tes
+      coordinator.db = mockDb;
+      // @ts-expect-error - akses method private untuk tes
+      await coordinator.setupNetworkListener();
+
+      const pesan = createMockRow('chat-kotor', 'created');
+      pesan.clientCreatedAt = Date.now();
+      pesan.createdAt = Date.now();
+      pesan.updatedAt = Date.now();
+      state.records.get('chat_messages')!.set(pesan.id, pesan);
+    });
+
+    afterEach(() => {
+      coordinator.stop();
+      pushSpy.mockRestore();
+      pullSpy.mockRestore();
+    });
+
+    /** Ubah status jaringan. Hasilnya selesai waktu pendengarnya selesai. */
+    function jaringan(status: NetworkStatus): unknown {
+      jest.mocked(networkMonitor.getStatus).mockReturnValue(status);
+      const pendengar = networkListenerRef.current;
+      if (!pendengar) throw new Error('Pendengar tidak terpasang');
+      return pendengar(status);
+    }
+
+    /** Janji yang diselesaikan dari luar, untuk menahan satu langkah. */
+    function tahan<T>(): { janji: Promise<T>; lepas: (nilai: T) => void } {
+      let lepas: (nilai: T) => void = () => {};
+      const janji = new Promise<T>((selesai) => {
+        lepas = selesai;
+      });
+      return { janji, lepas };
+    }
+
+    /** Beri giliran ke semua langkah yang tidak sedang ditahan. */
+    const beriGiliran = (): Promise<void> => new Promise((selesai) => setImmediate(selesai));
+
+    function tik(): Promise<void> {
+      // @ts-expect-error - akses method private untuk tes
+      return coordinator.syncTick();
+    }
+
+    test.each<[string, NetworkStatus[]]>([
+      ['offline lalu online', ['offline', 'online']],
+      ['offline, unknown, lalu online', ['offline', 'unknown', 'online']],
+    ])('%s: outbox dikirim, pesan kotor dikirim, lalu data ditarik', async (_nama, urutan) => {
+      const langkah: string[] = [];
+      drainMock.mockImplementation(async () => {
+        langkah.push('outbox');
+        return [];
+      });
+      pushSpy.mockImplementation(async () => {
+        langkah.push('kirim');
+        return { acks: [], pullDelta: undefined };
+      });
+      pullSpy.mockImplementation(async () => {
+        langkah.push('tarik');
+        return tarikanKosong;
+      });
+
+      for (const status of urutan) await jaringan(status);
+
+      expect(langkah).toEqual(['outbox', 'kirim', 'tarik']);
+    });
+
+    test('jaringan putus waktu outbox masih dikirim: sambungan berikutnya tetap diproses', async () => {
+      const outbox = tahan<never[]>();
+      drainMock.mockReturnValueOnce(outbox.janji);
+      const pertama = jaringan('online');
+      await beriGiliran();
+      await jaringan('offline');
+      outbox.lepas([]);
+      await pertama;
+
+      await jaringan('online');
+
+      expect(drainMock).toHaveBeenCalledTimes(2);
+    });
+
+    test('sinkron berkala dilewati selama putaran masih jalan, lalu jalan lagi', async () => {
+      const outbox = tahan<never[]>();
+      drainMock.mockReturnValueOnce(outbox.janji);
+      const pertama = jaringan('online');
+      await beriGiliran();
+
+      await tik();
+      expect(drainMock).toHaveBeenCalledTimes(1);
+      expect(pushSpy).not.toHaveBeenCalled();
+
+      outbox.lepas([]);
+      await pertama;
+      await tik();
+      expect(drainMock).toHaveBeenCalledTimes(2);
+    });
+
+    test('tarikan lama masih menggantung: sambung ulang tidak menunggunya', async () => {
+      const tarikan = tahan<typeof tarikanKosong>();
+      pullSpy.mockReturnValueOnce(tarikan.janji);
+      await jaringan('offline');
+      const lama = tik();
+      await beriGiliran();
+      expect(pullSpy).toHaveBeenCalledTimes(1);
+
+      await jaringan('online');
+
+      expect(drainMock).toHaveBeenCalledTimes(1);
+      expect(pullSpy).toHaveBeenCalledTimes(2);
+      tarikan.lepas(tarikanKosong);
+      await lama;
+    });
+
+    test('putaran lama tertahan di outbox: tidak ikut mengirim pesan yang sama', async () => {
+      const outbox = tahan<never[]>();
+      drainMock.mockReturnValueOnce(outbox.janji);
+      const lama = jaringan('online');
+      await beriGiliran();
+      await jaringan('offline');
+      await jaringan('online');
+
+      outbox.lepas([]);
+      await lama;
+
+      expect(pushSpy).toHaveBeenCalledTimes(1);
+      expect(pullSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('putaran lama tertahan di kiriman pesan: tidak ikut menarik data', async () => {
+      const kiriman = tahan<{ acks: never[] }>();
+      pushSpy.mockReturnValueOnce(kiriman.janji);
+      await jaringan('offline');
+      const lama = tik();
+      await beriGiliran();
+      await jaringan('online');
+
+      kiriman.lepas({ acks: [] });
+      await lama;
+
+      expect(pullSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('putaran lama selesai duluan: sinkron berkala tetap menunggu putaran baru', async () => {
+      const outboxLama = tahan<never[]>();
+      const outboxBaru = tahan<never[]>();
+      drainMock.mockReturnValueOnce(outboxLama.janji).mockReturnValueOnce(outboxBaru.janji);
+      const lama = jaringan('online');
+      await beriGiliran();
+      await jaringan('offline');
+      const baru = jaringan('online');
+      await beriGiliran();
+      outboxLama.lepas([]);
+      await lama;
+
+      await tik();
+
+      expect(drainMock).toHaveBeenCalledTimes(2);
+      outboxBaru.lepas([]);
+      await baru;
+    });
+
+    test('stop() di tengah putaran: putaran lama berhenti, sesi berikutnya tidak menunggunya', async () => {
+      const outbox = tahan<never[]>();
+      drainMock.mockReturnValueOnce(outbox.janji);
+      const lama = jaringan('online');
+      await beriGiliran();
+      coordinator.stop();
+      // @ts-expect-error - mockDb hanya berisi bagian yang dipakai coordinator
+      await coordinator.start(mockDb);
+
+      const sebelumTik = drainMock.mock.calls.length;
+      const sesudahStop = tahan<never[]>();
+      drainMock.mockReturnValueOnce(sesudahStop.janji);
+      const baru = tik();
+      await beriGiliran();
+      expect(drainMock).toHaveBeenCalledTimes(sebelumTik + 1);
+
+      outbox.lepas([]);
+      await lama;
+      expect(pushSpy).not.toHaveBeenCalled();
+      sesudahStop.lepas([]);
+      await baru;
     });
   });
 
