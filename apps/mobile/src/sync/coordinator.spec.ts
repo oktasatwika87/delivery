@@ -2408,6 +2408,8 @@ describe('SyncCoordinator', () => {
       coordinator.stop();
       // @ts-expect-error - mockDb hanya berisi bagian yang dipakai coordinator
       await coordinator.start(mockDb);
+      // Sesi baru mengirim pesannya sendiri, jadi hitungannya mulai dari nol lagi.
+      pushSpy.mockClear();
 
       const sebelumTik = drainMock.mock.calls.length;
       const sesudahStop = tahan<never[]>();
@@ -2421,6 +2423,83 @@ describe('SyncCoordinator', () => {
       expect(pushSpy).not.toHaveBeenCalled();
       sesudahStop.lepas([]);
       await baru;
+    });
+
+    describe('sesi dimulai', () => {
+      function mulai(status: NetworkStatus): Promise<void> {
+        jest.mocked(networkMonitor.getStatus).mockReturnValue(status);
+        // @ts-expect-error - mockDb hanya berisi bagian yang dipakai coordinator
+        return coordinator.start(mockDb);
+      }
+
+      test('sudah online: outbox dan pesan kotor langsung dikirim, data ditarik sekali', async () => {
+        await mulai('online');
+
+        expect(drainMock).toHaveBeenCalledTimes(1);
+        expect(pushSpy).toHaveBeenCalledTimes(1);
+        expect(pullSpy).toHaveBeenCalledTimes(1);
+        expect(pullSpy).toHaveBeenCalledWith(expect.anything(), null, []);
+      });
+
+      test('sudah online: tarikan awal tidak menunggu outbox', async () => {
+        const outbox = tahan<never[]>();
+        drainMock.mockReturnValueOnce(outbox.janji);
+        const sesi = mulai('online');
+        await beriGiliran();
+
+        expect(drainMock).toHaveBeenCalledTimes(1);
+        expect(pullSpy).toHaveBeenCalledTimes(1);
+        outbox.lepas([]);
+        await sesi;
+      });
+
+      test('sudah online: kiriman tidak menunggu tarikan awal', async () => {
+        const tarikan = tahan<typeof tarikanKosong>();
+        pullSpy.mockReturnValueOnce(tarikan.janji);
+        const sesi = mulai('online');
+        await beriGiliran();
+
+        expect(drainMock).toHaveBeenCalledTimes(1);
+        expect(pushSpy).toHaveBeenCalledTimes(1);
+        tarikan.lepas(tarikanKosong);
+        await sesi;
+      });
+
+      test('sudah online: sinkron berkala dilewati selama kiriman awal belum selesai', async () => {
+        const outbox = tahan<never[]>();
+        drainMock.mockReturnValueOnce(outbox.janji);
+        const sesi = mulai('online');
+        await beriGiliran();
+
+        await tik();
+
+        expect(drainMock).toHaveBeenCalledTimes(1);
+        expect(pushSpy).not.toHaveBeenCalled();
+        outbox.lepas([]);
+        await sesi;
+      });
+
+      test('start() dipanggil lagi waktu masih jalan: tidak mengirim ulang', async () => {
+        await mulai('online');
+        await mulai('online');
+        await beriGiliran();
+
+        expect(drainMock).toHaveBeenCalledTimes(1);
+        expect(pushSpy).toHaveBeenCalledTimes(1);
+      });
+
+      test.each<NetworkStatus>(['unknown', 'offline'])(
+        'status masih %s: kiriman menunggu status jadi online',
+        async (status) => {
+          await mulai(status);
+          expect(drainMock).not.toHaveBeenCalled();
+          expect(pushSpy).not.toHaveBeenCalled();
+
+          await jaringan('online');
+          expect(drainMock).toHaveBeenCalledTimes(1);
+          expect(pushSpy).toHaveBeenCalledTimes(1);
+        },
+      );
     });
   });
 

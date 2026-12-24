@@ -66,8 +66,10 @@ jest.mock('./session', () => ({
   getCurrentToken: jest.fn().mockResolvedValue('fake-token'),
 }));
 
+// Status belum online, jadi start() hanya menarik data dan tidak mengirim
+// outbox atau baris kotor yang disiapkan tes.
 jest.mock('../map/networkMonitor', () => ({
-  networkMonitor: { getStatus: () => 'online', subscribe: () => () => {} },
+  networkMonitor: { getStatus: () => 'unknown', subscribe: () => () => {} },
 }));
 
 jest.mock('./cursor', () => ({

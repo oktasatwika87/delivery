@@ -4,7 +4,8 @@
  * - Batch push dirty records ke backend via flushNow().
  * - Pull incremental berdasarkan cursor (disimpan di AsyncStorage).
  * - Satu putaran sinkron: kirim outbox, kirim baris kotor, lalu tarik data.
- *   Dijalankan tiap 30 detik dan setiap jaringan tersambung lagi.
+ *   Dijalankan tiap 30 detik dan setiap jaringan tersambung lagi. Waktu sesi
+ *   dimulai dalam keadaan online, bagian kirimnya langsung jalan.
  *
  * Conflict resolution: kalau server return conflict, local row ditimpa
  * dengan data server (baseVersion yang salah discard).
@@ -101,6 +102,14 @@ export class SyncCoordinator implements Coordinator {
     // (mis. jaringan lambat).
     this.syncInterval = setInterval(() => this.syncTick(), 30_000);
 
+    // Status yang sudah online tidak berubah lagi, jadi pendengar jaringan
+    // tidak memulai putaran. Data yang tertunda dikirim dari sini, bersamaan
+    // dengan pull pertama supaya keduanya tidak saling menunggu.
+    const kirimanAwal =
+      networkMonitor.getStatus() === 'online'
+        ? this.putaranSinkron({ tarik: false })
+        : Promise.resolve();
+
     // Pull pertama dengan generasi yang sama yang akan diteruskan ke
     // applyPull; start() selesai setelah pull pertama selesai
     // diterapkan (tes lama `await coordinator.start(db)` bergantung).
@@ -113,6 +122,7 @@ export class SyncCoordinator implements Coordinator {
     } catch (err) {
       console.warn('[SyncCoordinator] Initial pull failed, will retry on next tick:', err);
     }
+    await kirimanAwal;
   }
 
   /**
@@ -154,9 +164,10 @@ export class SyncCoordinator implements Coordinator {
 
   /**
    * Satu putaran sinkron: outbox dan baris kotor dikirim TERLEBIH DAHULU,
-   * baru data ditarik.
+   * baru data ditarik. `tarik: false` dipakai waktu sesi dimulai, karena pull
+   * pertama sudah jalan sendiri.
    */
-  private async putaranSinkron(): Promise<void> {
+  private async putaranSinkron({ tarik = true } = {}): Promise<void> {
     if (this.stopped || !this.db) return;
     console.log('[putaranSinkron] Mulai');
     const gen = this.generation;
@@ -178,7 +189,7 @@ export class SyncCoordinator implements Coordinator {
       }
       if (nomor !== this.nomorPutaran) return;
       await this.flushNow();
-      if (nomor !== this.nomorPutaran) return;
+      if (!tarik || nomor !== this.nomorPutaran) return;
       const cursor = await loadCursor();
       const pull = await this.pull(cursor);
       await this.applyPull(pull, undefined, gen);
