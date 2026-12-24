@@ -51,6 +51,7 @@ import {
 } from '../db/models/PendingActionModel';
 import { type OrderModel } from '../db/models/OrderModel';
 import { type PaymentModel } from '../db/models/PaymentModel';
+import { siapkanCatatKonflik } from '../db/konflikTersimpan';
 import { tandaiTersinkron } from '../db/tersinkron';
 import { parseIsoMsOrNull } from '../parseIsoMs';
 import { syncEvents } from './syncEvents';
@@ -734,16 +735,7 @@ async function writeRejectConflictAndDelete(
       deletes.push(...(await siapkanHapusAksiLain(db, action)));
     }
     if (orderRow) {
-      writes.push(orderRow.prepareUpdate((r) => {
-        r._setRaw('last_conflict_reason', reason);
-        r._setRaw('last_conflict_at', Date.now());
-        if (reason === 'reassigned') {
-          // Baris keluar dari Order Saya dan tombol yang bergantung pada
-          // driverId ikut hilang. Status dan kolom lain tidak diubah.
-          r._setRaw('driver_id', null);
-        }
-        tandaiTersinkron(r);
-      }));
+      writes.push(siapkanCatatKonflik(orderRow, reason));
     }
     await batchWritesThenDeletes(db, writes, deletes);
   });
@@ -867,11 +859,7 @@ async function classifyAndHandleCodError(
         }
         const orderRow = await cariOrderLokal(db, action.targetOrderId, 'cod-already-captured');
         if (orderRow) {
-          writes.push(orderRow.prepareUpdate((r) => {
-            r._setRaw('last_conflict_reason', 'cod-already-captured');
-            r._setRaw('last_conflict_at', Date.now());
-            tandaiTersinkron(r);
-          }));
+          writes.push(siapkanCatatKonflik(orderRow, 'cod-already-captured'));
         }
         await batchWritesThenDeletes(db, writes, deletes);
       });
@@ -1166,11 +1154,7 @@ async function handleVersionConflict(action: PendingActionModel, db: Database, r
   await db.write(async () => {
     const writes: Model[] = [];
     if (cancelOrderRow) {
-      writes.push(cancelOrderRow.prepareUpdate((r) => {
-        r._setRaw('last_conflict_reason', 'cancelled-by-server');
-        r._setRaw('last_conflict_at', Date.now());
-        tandaiTersinkron(r);
-      }));
+      writes.push(siapkanCatatKonflik(cancelOrderRow, 'cancelled-by-server'));
     }
     const deletes: Model[] = [action.prepareDestroyPermanently()];
     await batchWritesThenDeletes(db, writes, deletes);

@@ -975,6 +975,7 @@ describe('heldOrderIds dan releasedOrders', () => {
     expect(row._getRaw('driver_id')).toBeNull();
     expect(row._getRaw('last_conflict_reason')).toBe('released');
     expect(typeof row._getRaw('last_conflict_at')).toBe('number');
+    expect(row._getRaw('updated_at')).toBe(RELEASED_BASE_ROW.updated_at);
     expect(row._raw._status).toBe('synced');
     expect(row._raw._changed).toBe('');
   });

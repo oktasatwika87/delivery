@@ -39,6 +39,7 @@ import { type ChatMessageModel } from '../db/models/ChatMessageModel';
 import { type OrderModel } from '../db/models/OrderModel';
 import { type PaymentModel } from '../db/models/PaymentModel';
 import { type PendingActionModel } from '../db/models/PendingActionModel';
+import { siapkanCatatKonflik } from '../db/konflikTersimpan';
 import { tandaiTersinkron } from '../db/tersinkron';
 
 /** Baris lokal yang ikut disinkronkan lewat push dan pull. */
@@ -448,14 +449,7 @@ export class SyncCoordinator implements Coordinator {
       // Status, versi, dan kolom lain tidak diubah, karena driver lama tidak
       // berhak tahu keadaan order sekarang.
       for (const row of rowsToRelease) {
-        batch.push(
-          row.prepareUpdate((r) => {
-            r._setRaw('driver_id', null);
-            r._setRaw('last_conflict_reason', 'released');
-            r._setRaw('last_conflict_at', Date.now());
-            tandaiTersinkron(r);
-          }),
-        );
+        batch.push(siapkanCatatKonflik(row, 'released'));
         releasedMarkedCount += 1;
       }
       for (const action of actionsToDelete) {
