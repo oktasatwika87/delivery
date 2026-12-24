@@ -18,6 +18,7 @@ import type { NetworkStatus } from '../map/networkMonitor';
 import type { OrderModel } from '../db/models/OrderModel';
 import { DETAK_BASI_MS } from '../sync/useDetakBasi';
 import { formatCurrency } from '../formatCurrency';
+import { motion } from '../theme/tokens';
 import * as reanimated from 'react-native-reanimated';
 import type {
   ExitAnimationsValues,
@@ -1030,6 +1031,10 @@ describe('Stale Pending Action Banner', () => {
     pendingActionsSubscriptionCallback = null;
   });
 
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   test('shows normal pending banner when pending action is fresh', async () => {
     Object.assign(mockOrder, { status: OrderStatus.ASSIGNED, driverId: 'driver-456' });
     const { getByText, queryByText } = renderScreen();
@@ -1092,6 +1097,7 @@ describe('Stale Pending Action Banner', () => {
 
   // Banner hilang sendiri saat pending action dihapus, observe bikin banner reaktif
   test('banner hilang setelah pending action dihapus tanpa unmount', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
     Object.assign(mockOrder, { status: OrderStatus.ASSIGNED, driverId: 'driver-456' });
     const { getByText, queryByText, UNSAFE_getAllByType } = renderScreen();
 
@@ -1099,27 +1105,22 @@ describe('Stale Pending Action Banner', () => {
     await act(async () => {
       pendingActionsSubscriptionCallback?.([{ id: 'pending-1', status: 'pending', actionType: 'collect_cod', createdAt: new Date() }]);
     });
-    await waitFor(() => {
-      expect(getByText('Menunggu sinkronisasi')).toBeTruthy();
-    });
+    expect(getByText('Menunggu sinkronisasi')).toBeTruthy();
 
     // Pending action dihapus (misal: drain selesai), banner hilang TANPA unmount
     await act(async () => {
       pendingActionsSubscriptionCallback?.([]);
     });
     // Banner menunggu ditahan dulu dalam bentuk selesai, baru hilang.
-    await waitFor(() => {
-      const bannerMenunggu = UNSAFE_getAllByType(Banner).find(
-        (b) => b.props.tone === 'pending',
-      );
-      expect(bannerMenunggu?.props.done).toBe(true);
-    });
-    await waitFor(
-      () => {
-        expect(queryByText('Menunggu sinkronisasi')).toBeNull();
-      },
-      { timeout: 2000 },
+    const bannerMenunggu = UNSAFE_getAllByType(Banner).find(
+      (b) => b.props.tone === 'pending',
     );
+    expect(bannerMenunggu?.props.done).toBe(true);
+
+    await act(async () => {
+      jest.advanceTimersByTime(motion.duration.holdDone);
+    });
+    expect(queryByText('Menunggu sinkronisasi')).toBeNull();
   });
 });
 
@@ -2943,6 +2944,10 @@ describe('banner detail order', () => {
     Object.assign(mockOrder, { lastConflictReason: undefined, lastConflictAt: undefined });
   });
 
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   test('payment gagal: banner danger ada tombol tutup', async () => {
     Object.assign(mockOrder, { status: OrderStatus.OUT_FOR_DELIVERY, driverId: 'driver-456' });
     mockPayments.push({
@@ -3068,6 +3073,7 @@ describe('banner detail order', () => {
   });
 
   test('antrean kosong: banner menunggu ditahan dalam bentuk selesai lalu hilang', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
     Object.assign(mockOrder, { status: OrderStatus.ASSIGNED, driverId: 'driver-456' });
     const { getByText, queryByText, UNSAFE_getAllByType } = renderScreen();
 
@@ -3076,23 +3082,18 @@ describe('banner detail order', () => {
         { id: 'pending-1', status: 'pending', actionType: 'collect_cod', createdAt: new Date() },
       ]);
     });
-    await waitFor(() => {
-      expect(getByText('Menunggu sinkronisasi')).toBeTruthy();
-    });
+    expect(getByText('Menunggu sinkronisasi')).toBeTruthy();
 
     await act(async () => {
       pendingActionsSubscriptionCallback?.([]);
     });
-    await waitFor(() => {
-      const banner = UNSAFE_getAllByType(Banner).find((b) => b.props.tone === 'pending');
-      expect(banner?.props.done).toBe(true);
+    const banner = UNSAFE_getAllByType(Banner).find((b) => b.props.tone === 'pending');
+    expect(banner?.props.done).toBe(true);
+
+    await act(async () => {
+      jest.advanceTimersByTime(motion.duration.holdDone);
     });
-    await waitFor(
-      () => {
-        expect(queryByText('Menunggu sinkronisasi')).toBeNull();
-      },
-      { timeout: 2000 },
-    );
+    expect(queryByText('Menunggu sinkronisasi')).toBeNull();
   });
 
   test('antrean berubah jadi gagal: banner menunggu langsung hilang dan banner gagal tampil', async () => {

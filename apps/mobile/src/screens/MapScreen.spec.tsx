@@ -788,11 +788,12 @@ describe('layar rute', () => {
 
       // Driver selesai mengunduh wilayah, lalu kembali ke layar rute.
       jest.mocked(offlineStorage.listPacks).mockResolvedValue([createMockPackInfo()]);
-      act(() => {
+
+      await act(async () => {
         fokusLayar();
       });
 
-      await waitFor(() => expect(queryByText('Peta belum tersimpan di HP')).toBeNull());
+      expect(queryByText('Peta belum tersimpan di HP')).toBeNull();
     });
   });
 
