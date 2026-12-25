@@ -37,9 +37,6 @@ import { ThemeProvider } from '../theme/ThemeProvider';
 import { fontFamily, themes } from '../theme/tokens';
 
 var mockAcceptedSubscribers: Array<(p: OrderAcceptedPayload) => void> = [];
-var mockRejectedSubscribers: Array<
-  (p: { orderId: string; status: 'ASSIGNED'; version: number }) => void
-> = [];
 var mockCancelledSubscribers: Array<(p: OrderCancelledPayload) => void> = [];
 var mockCodSubscribers: Array<(p: OrderCodCollectedPayload) => void> = [];
 var mockStatusSubscribers: Array<(p: OrderStatusUpdatedPayload) => void> = [];
@@ -53,14 +50,6 @@ jest.mock('../sync/ordersSocket', () => ({
       mockAcceptedSubscribers.push(cb);
       return () => {
         mockAcceptedSubscribers = mockAcceptedSubscribers.filter((s) => s !== cb);
-      };
-    },
-    onOrderRejected: (
-      cb: (p: { orderId: string; status: 'ASSIGNED'; version: number }) => void,
-    ): (() => void) => {
-      mockRejectedSubscribers.push(cb);
-      return () => {
-        mockRejectedSubscribers = mockRejectedSubscribers.filter((s) => s !== cb);
       };
     },
     onOrderCancelled: (cb: (p: OrderCancelledPayload) => void): (() => void) => {
@@ -233,7 +222,6 @@ async function tampilkan(ubah: Partial<Order> = {}): Promise<void> {
 
 function resetSubscribers(): void {
   mockAcceptedSubscribers = [];
-  mockRejectedSubscribers = [];
   mockCancelledSubscribers = [];
   mockCodSubscribers = [];
   mockStatusSubscribers = [];
@@ -247,14 +235,6 @@ function triggerAccepted(payload: OrderAcceptedPayload): void {
 
 function triggerCancelled(payload: OrderCancelledPayload): void {
   mockCancelledSubscribers.forEach((cb) => cb(payload));
-}
-
-function triggerRejected(payload: {
-  orderId: string;
-  status: 'ASSIGNED';
-  version: number;
-}): void {
-  mockRejectedSubscribers.forEach((cb) => cb(payload));
 }
 
 function triggerCodCollected(payload: OrderCodCollectedPayload): void {
@@ -1090,7 +1070,6 @@ describe('layar status order customer', () => {
     tampilan.unmount();
 
     expect(mockAcceptedSubscribers).toHaveLength(0);
-    expect(mockRejectedSubscribers).toHaveLength(0);
     expect(mockCancelledSubscribers).toHaveLength(0);
     expect(mockCodSubscribers).toHaveLength(0);
     expect(mockStatusSubscribers).toHaveLength(0);
@@ -1984,7 +1963,12 @@ describe('layar status order customer', () => {
 
       // Socket lebih dulu daripada jawaban http.
       await act(async () => {
-        triggerRejected({ orderId: ORDER.id, status: 'ASSIGNED', version: 2 });
+        triggerCancelled({
+          orderId: ORDER.id,
+          status: 'ASSIGNED',
+          version: 2,
+          reason: 'driver_unreachable',
+        });
       });
       await flush();
 
@@ -2038,7 +2022,12 @@ describe('layar status order customer', () => {
 
       // Socket menyusul, versinya sudah dipakai.
       await act(async () => {
-        triggerRejected({ orderId: ORDER.id, status: 'ASSIGNED', version: 2 });
+        triggerCancelled({
+          orderId: ORDER.id,
+          status: 'ASSIGNED',
+          version: 2,
+          reason: 'driver_unreachable',
+        });
       });
       await flush();
 

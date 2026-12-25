@@ -640,7 +640,7 @@ describe('OrdersSocketManager', () => {
 
   // ===== Customer-targeted events =====
   //
-  // order:accepted, order:rejected, order:cancelled di-emit oleh OrdersGateway
+  // order:accepted dan order:cancelled di-emit oleh OrdersGateway
   // ke room customerId. Mobile subscribe ke sini untuk live-update
   // OrderTrackingScreen.
 
@@ -683,44 +683,6 @@ describe('OrdersSocketManager', () => {
         status: 'PREPARING',
         version: 2,
       });
-
-      expect(cb).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('order:rejected event (customer-targeted)', () => {
-    test('onOrderRejected callback invoked with correct payload', async () => {
-      var cb = jest.fn();
-      ordersSocket.onOrderRejected(cb);
-
-      var promise = ordersSocket.connect();
-      await Promise.resolve();
-      await Promise.resolve();
-      trigger('connect');
-      await promise;
-
-      var payload = {
-        orderId: 'order-def',
-        status: 'CONFIRMED',
-        version: 3,
-      };
-      trigger('order:rejected', payload);
-
-      expect(cb).toHaveBeenCalledWith(payload);
-    });
-
-    test('unsubscribe removes listener', async () => {
-      var cb = jest.fn();
-      var unsubscribe = ordersSocket.onOrderRejected(cb);
-
-      var promise = ordersSocket.connect();
-      await Promise.resolve();
-      await Promise.resolve();
-      trigger('connect');
-      await promise;
-
-      unsubscribe();
-      trigger('order:rejected', { orderId: 'order-def', status: 'CONFIRMED', version: 3 });
 
       expect(cb).not.toHaveBeenCalled();
     });

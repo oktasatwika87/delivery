@@ -4,19 +4,18 @@ import { field, text, date, readonly, json } from '@nozbe/watermelondb/decorator
 /**
  * Jenis aksi di outbox driver.
  *
- * - reject: driver menolak order yang ditugaskan.
  * - cancel: driver membatalkan order di tengah pengantaran.
  * - collect_cod: driver menerima uang COD.
  * - update_status: driver menaikkan status order (Mulai antar, Selesai
  *   diantar).
  *
- * Aksi update_status, cancel, dan reject untuk order yang sama dikirim
- * berurutan: aksi yang lebih baru menunggu aksi yang lebih lama selesai
- * (lihat penjaga urutan di runDrainOnce, outbox.ts). collect_cod tidak
- * ikut menunggu, karena uangnya sudah diterima driver dan server mencatat
- * COD tanpa melihat status order.
+ * Aksi update_status dan cancel untuk order yang sama dikirim berurutan:
+ * aksi yang lebih baru menunggu aksi yang lebih lama selesai (lihat penjaga
+ * urutan di runDrainOnce, outbox.ts). collect_cod tidak ikut menunggu, karena
+ * uangnya sudah diterima driver dan server mencatat COD tanpa melihat status
+ * order.
  */
-export type ActionType = 'reject' | 'cancel' | 'collect_cod' | 'update_status';
+export type ActionType = 'cancel' | 'collect_cod' | 'update_status';
 
 /**
  * Status aksi di outbox.

@@ -401,7 +401,7 @@ export class SyncCoordinator implements Coordinator {
         }
       }
       const rowsToRelease: OrderModel[] = [];
-      // Aksi update_status/cancel/reject milik order yang dilepas.
+      // Aksi update_status/cancel milik order yang dilepas.
       const actionsToDelete: PendingActionModel[] = [];
 
       // pending_actions dibaca di dalam write yang sama dengan penulisan
@@ -419,13 +419,13 @@ export class SyncCoordinator implements Coordinator {
         // sudah lebih baru, laporan diabaikan.
         const localVersion = existing._getRaw('server_version');
         if (typeof localVersion === 'number' && localVersion > reportVersion) continue;
-        // Aksi yang menghalangi: update_status/cancel/reject dengan status
+        // Aksi yang menghalangi: update_status/cancel dengan status
         // 'pending' atau 'syncing'. 'failed' tidak menghalangi karena
         // tidak akan dikirim lagi.
         const blocking = await pendingActionsCollection
           .query(
             Q.where('target_order_id', orderId),
-            Q.where('action_type', Q.oneOf(['update_status', 'cancel', 'reject'])),
+            Q.where('action_type', Q.oneOf(['update_status', 'cancel'])),
             Q.where('status', Q.oneOf(['pending', 'syncing'])),
           )
           .fetch();
@@ -433,9 +433,9 @@ export class SyncCoordinator implements Coordinator {
 
         rowsToRelease.push(existing);
 
-        // Aksi update_status, cancel, dan reject order ini dihapus, status apa
-        // pun, sama seperti writeRejectConflictAndDelete untuk 'reassigned'.
-        // collect_cod tidak disentuh.
+        // Aksi update_status dan cancel order ini dihapus, status apa pun,
+        // sama seperti writeConflictAndDelete untuk 'reassigned'. collect_cod
+        // tidak disentuh.
         const allForOrder = await pendingActionsCollection
           .query(Q.where('target_order_id', orderId))
           .fetch();

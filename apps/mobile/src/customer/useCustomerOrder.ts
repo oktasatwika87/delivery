@@ -351,18 +351,6 @@ export function useCustomerOrder(orderId: string, terlihat: boolean): CustomerOr
       }), 'pihak_lain');
     });
 
-    const unsubRejected = ordersSocket.onOrderRejected((payload) => {
-      terapkanSocket(payload, (sekarang) => ({
-        ...sekarang,
-        status: payload.status,
-        driverId: undefined,
-        version: payload.version,
-        cancelledBy: undefined,
-        cancelReason: undefined,
-        driverUnreachableSince: undefined,
-      }), 'pihak_lain');
-    });
-
     const unsubCancelled = ordersSocket.onOrderCancelled((payload) => {
       terapkanSocket(payload, (sekarang) => {
         const olehCustomer = payload.reason === 'driver_unreachable';
@@ -449,7 +437,6 @@ export function useCustomerOrder(orderId: string, terlihat: boolean): CustomerOr
     return () => {
       genRef.current += 1;
       unsubAccepted();
-      unsubRejected();
       unsubCancelled();
       unsubStatusUpdated();
       unsubCodCollected();

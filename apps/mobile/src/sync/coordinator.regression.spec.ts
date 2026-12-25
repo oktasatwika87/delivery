@@ -1029,15 +1029,18 @@ describe('heldOrderIds dan releasedOrders', () => {
     expect(row._getRaw('last_conflict_reason')).toBeNull();
   });
 
-  it('aksi update_status "pending" untuk order: baris dan aksinya tidak disentuh', async () => {
+  it.each([
+    ['update_status', '{"status":"OUT_FOR_DELIVERY"}'],
+    ['cancel', '{}'],
+  ])('aksi %s "pending" untuk order: baris dan aksinya tidak disentuh', async (jenis, payload) => {
     await seedSnakeCaseRow(db, 'orders', 'rel-row-5', { ...RELEASED_BASE_ROW, driver_id: RELEASE_TEST_USER, status: 'PREPARING' });
-    // Aksi update_status 'pending' untuk order ini (bukan collect_cod).
+    // Aksi 'pending' untuk order ini, bukan collect_cod.
     await seedSnakeCaseRow(db, 'pending_actions', 'pa-pending-1', {
-      action_type: 'update_status',
+      action_type: jenis,
       target_order_id: 'rel-row-5',
       expected_version: 5,
-      idempotency_key: 'status:rel-row-5:OUT_FOR_DELIVERY',
-      payload_json: '{"status":"OUT_FOR_DELIVERY"}',
+      idempotency_key: `${jenis}:rel-row-5`,
+      payload_json: payload,
       status: 'pending',
       created_at: 1700000000000,
       updated_at: 1700000000000,

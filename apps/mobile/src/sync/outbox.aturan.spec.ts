@@ -14,7 +14,6 @@ import { PaymentModel } from '../db/models/PaymentModel';
 import { PendingActionModel, type ActionType } from '../db/models/PendingActionModel';
 
 const mockKirim: Record<ActionType, jest.Mock> = {
-  reject: jest.fn(),
   cancel: jest.fn(),
   collect_cod: jest.fn(),
   update_status: jest.fn(),
@@ -22,7 +21,6 @@ const mockKirim: Record<ActionType, jest.Mock> = {
 
 jest.mock('./client', () => ({
   ...jest.requireActual('./client'),
-  rejectOrder: (...isi: unknown[]) => mockKirim.reject(...isi),
   cancelOrder: (...isi: unknown[]) => mockKirim.cancel(...isi),
   collectCodOrder: (...isi: unknown[]) => mockKirim.collect_cod(...isi),
   updateOrderStatus: (...isi: unknown[]) => mockKirim.update_status(...isi),
@@ -35,10 +33,9 @@ jest.mock('../db', () => ({ database: {} })); // adapter SQLite tidak bisa dimua
 import { ApiError } from './client';
 import { drainPendingActions } from './outbox';
 
-const JENIS: ActionType[] = ['reject', 'cancel', 'collect_cod', 'update_status'];
+const JENIS: ActionType[] = ['cancel', 'collect_cod', 'update_status'];
 
-const PAYLOAD: Record<ActionType, string | null> = {
-  reject: null,
+const PAYLOAD: Record<ActionType, string> = {
   cancel: '{}',
   collect_cod: '{"amountCents":25000}',
   update_status: '{"status":"OUT_FOR_DELIVERY"}',
@@ -159,7 +156,7 @@ describe('aturan bersama outbox', () => {
     });
   }
 
-  it.each(['reject', 'cancel', 'update_status'] as const)(
+  it.each(['cancel', 'update_status'] as const)(
     '%s ditolak karena order pindah: aksi lain dibuang, COD dan order lain tetap',
     async (jenis) => {
       mockKirim[jenis].mockRejectedValue(new ApiError('pindah', 409, 'ORDER_REASSIGNED'));

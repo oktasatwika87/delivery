@@ -1,6 +1,6 @@
 /**
- * Outbox aksi driver (reject, cancel, collect_cod, update_status), supaya
- * aksi tetap bisa dicatat tanpa sinyal.
+ * Outbox aksi driver (cancel, collect_cod, update_status), supaya aksi tetap
+ * bisa dicatat tanpa sinyal.
  *
  * Aksi ditulis ke tabel pending_actions lokal, lalu dikirim lewat
  * drainPendingActions. Pengiriman berjalan berurutan per order (lihat
@@ -15,9 +15,9 @@
  *   pull;
  * - 409 ORDER_REASSIGNED dan COD_ALREADY_CAPTURED: aksi dihapus dan
  *   alasannya ditulis ke last_conflict_reason order itu; ORDER_REASSIGNED
- *   juga menghapus semua update_status/cancel/reject untuk order itu karena
- *   order sudah bukan milik driver;
- * - 409 lain untuk cancel dan reject: handleVersionConflict;
+ *   juga menghapus semua update_status/cancel untuk order itu karena order
+ *   sudah bukan milik driver;
+ * - 409 lain untuk cancel: handleVersionConflict;
  * - 4xx lain (termasuk 409 lain untuk COD dan update_status): aksi
  *   menjadi 'failed' dan tidak dikirim lagi sampai driver memilih Coba
  *   lagi. Pada COD, 403 ORDER_NOT_ASSIGNED dan 404 menjadi yatim;
@@ -25,13 +25,13 @@
  *   'pending'. Galat jaringan, batas waktu, dan 401 juga menghentikan
  *   putaran itu.
  *
- * Aksi update_status, cancel, dan reject untuk order yang sama dikirim
- * urut per order (lihat runDrainOnce). update_status DELIVERED menunggu
+ * Aksi update_status dan cancel untuk order yang sama dikirim urut per
+ * order (lihat runDrainOnce). update_status DELIVERED menunggu
  * sampai COD tercatat lokal. collect_cod tidak menunggu.
  *
  * Aksi collect_cod yang yatim (order sudah tidak ditugaskan) menghapus
- * semua update_status/cancel/reject untuk order itu dalam database.write
- * yang sama, supaya Selesai diantar yang antre di belakang COD yatim
+ * semua update_status/cancel untuk order itu dalam database.write yang
+ * sama, supaya Selesai diantar yang antre di belakang COD yatim
  * tidak menunggu selamanya. Laporannya ke server dikirim di akhir tiap
  * putaran sampai diterima (lihat laporkanCodYatim).
  */
@@ -59,7 +59,6 @@ import { parseIsoMsOrNull } from '../parseIsoMs';
 import { syncEvents } from './syncEvents';
 import { getCurrentUserId } from './session';
 import {
-  rejectOrder,
   cancelOrder,
   collectCodOrder,
   updateOrderStatus,
@@ -133,43 +132,6 @@ function siapkanAksiBaru({ id, jenis, orderId, versi, kunci, payload }: AksiBaru
     created_at: now,
     updated_at: now,
   });
-}
-
-/**
- * Enqueue a reject action for an order.
- * Call this when driver taps "Tolak" while offline.
- *
- * @param orderId - The order being rejected
- * @param expectedVersion - Current serverVersion of the order
- */
-export async function enqueueReject(orderId: string, expectedVersion: number): Promise<EnqueueResult> {
-  try {
-    const userId = await getCurrentUserId();
-    if (!userId) {
-      return { success: false, error: 'Not authenticated' };
-    }
-
-    const pendingActionId = reactNativeUUID.v4();
-
-    await database.write(async () => {
-      await database.batch(
-        siapkanAksiBaru({
-          id: pendingActionId,
-          jenis: 'reject',
-          orderId,
-          versi: expectedVersion,
-          kunci: `reject:${orderId}:${userId}`,
-          payload: null,
-        }),
-      );
-    });
-
-    console.log(`[outbox] enqueued reject action for order ${orderId}, pendingActionId=${pendingActionId}`);
-    return { success: true, pendingActionId };
-  } catch (err) {
-    console.error('[outbox] failed to enqueue reject:', err);
-    return { success: false, error: String(err) };
-  }
 }
 
 /**
@@ -427,7 +389,7 @@ async function runDrainOnce(db: Database, mulaiPanggil: number): Promise<Process
  *
  * - collect_cod: selalu lolos. COD sudah diterima driver, server mencatat
  *   tanpa melihat status order.
- * - Aksi lain (reject, cancel, update_status): menunggu kalau ada aksi lain
+ * - Aksi lain (cancel, update_status): menunggu kalau ada aksi lain
  *   untuk order yang sama dengan `created_at` lebih kecil. Status aksi apa
  *   pun, termasuk 'failed' dan COD yatim, ikut menahan, karena misalnya
  *   'failed' belum tentu permanen (driver bisa pilih Coba lagi).
@@ -505,8 +467,6 @@ async function processPendingAction(
 
   try {
     switch (action.actionType) {
-      case 'reject':
-        return await processReject(action, db);
       case 'cancel':
         return await processCancel(action, db);
       case 'collect_cod':
@@ -573,8 +533,8 @@ async function cariOrderLokal(
 }
 
 /**
- * Siapkan penghapusan aksi update_status, cancel, dan reject lain untuk order
- * yang sama, status apa pun. Aksi collect_cod tidak ikut, karena uangnya sudah
+ * Siapkan penghapusan aksi update_status dan cancel lain untuk order yang
+ * sama, status apa pun. Aksi collect_cod tidak ikut, karena uangnya sudah
  * diterima driver.
  *
  * Harus dipanggil di dalam db.write yang sama dengan batch-nya, supaya tulisan
@@ -592,9 +552,7 @@ async function siapkanHapusAksiLain(
     .filter(
       (lain) =>
         lain.id !== action.id &&
-        (lain.actionType === 'update_status' ||
-          lain.actionType === 'cancel' ||
-          lain.actionType === 'reject'),
+        (lain.actionType === 'update_status' || lain.actionType === 'cancel'),
     )
     .map((lain) => lain.prepareDestroyPermanently());
 }
@@ -605,55 +563,9 @@ function adalahGangguanSementara(status: number): boolean {
 }
 
 /**
- * Kirim aksi reject.
- *
- * Sukses: baris order lokal ditulis dari respons dan aksi dihapus dalam satu
- * batch, supaya order itu kembali terbaca sebagai order pool. Galat dipilah di
- * classifyAndHandleReleaseError.
+ * Pilah galat cancel. Aturannya ada di komentar kepala file ini.
  */
-async function processReject(action: PendingActionModel, db: Database): Promise<ProcessResult> {
-  try {
-    const response = await rejectOrder(action.targetOrderId, action.expectedVersion);
-    console.log(`[outbox] Reject succeeded for order ${action.targetOrderId}:`, response.status);
-
-    // Dibaca sebelum write supaya bisa satu batch dengan penghapusan aksi.
-    const orderRow = await cariOrderLokal(db, action.targetOrderId, 'reject write');
-
-    // Satu batch: baris order lokal ditulis dulu, lalu aksi dihapus.
-    await db.write(async () => {
-      const writes: Model[] = [];
-      if (orderRow) {
-        writes.push(orderRow.prepareUpdate((r) => {
-          r._setRaw('status', response.status);
-          r._setRaw('driver_id', null);
-          r._setRaw('server_version', response.version);
-          r._setRaw('cancelled_by', null);
-          r._setRaw('cancel_reason', null);
-          r._setRaw('last_conflict_reason', null);
-          r._setRaw('last_conflict_at', null);
-          tandaiTersinkron(r);
-        }));
-      }
-      const deletes: Model[] = [action.prepareDestroyPermanently()];
-      await batchWritesThenDeletes(db, writes, deletes);
-    });
-
-    // pool-refresh membuat OrdersScreen mengambil ulang daftar Tersedia, karena
-    // order ini sekarang ASSIGNED tanpa driver. orderConflict tidak dipancarkan:
-    // banner "Status order diperbarui server" hanya untuk perubahan dari luar,
-    // bukan untuk aksi driver sendiri yang berhasil.
-    syncEvents.emit('pool-refresh', { source: 'reject-success', orderId: action.targetOrderId });
-
-    return { pendingActionId: action.id, status: 'success' };
-  } catch (err) {
-    return await classifyAndHandleReleaseError(action, db, err);
-  }
-}
-
-/**
- * Pilah galat reject dan cancel. Aturannya sama, ada di komentar kepala file ini.
- */
-async function classifyAndHandleReleaseError(
+async function classifyAndHandleCancelError(
   action: PendingActionModel,
   db: Database,
   err: unknown,
@@ -671,18 +583,18 @@ async function classifyAndHandleReleaseError(
     // Order sudah pindah ke driver lain atau kembali ke pool.
     if (status === 409 && code === 'ORDER_REASSIGNED') {
       console.warn(`[outbox] Order reassigned: ${action.targetOrderId}`);
-      return await writeRejectConflictAndDelete(action, db, 'reassigned');
+      return await writeConflictAndDelete(action, db, 'reassigned');
     }
 
     if (status === 409 && code === 'COD_ALREADY_CAPTURED') {
       console.warn(`[outbox] ${action.actionType} after COD captured: ${action.targetOrderId}`);
-      return await writeRejectConflictAndDelete(action, db, 'cancel-cod-captured');
+      return await writeConflictAndDelete(action, db, 'cancel-cod-captured');
     }
 
     // 409 lain (VERSION_CONFLICT, ORDER_NOT_CANCELLABLE, atau tanpa code).
     if (status === 409) {
       console.warn(`[outbox] 409 on ${action.actionType} for ${action.targetOrderId} (code=${code ?? 'none'})`);
-      await handleVersionConflict(action, db, 'Order sudah berubah di server');
+      await handleVersionConflict(action, db);
       return { pendingActionId: action.id, status: 'conflict', error: 'Order conflict' };
     }
 
@@ -719,8 +631,8 @@ async function classifyAndHandleReleaseError(
  * Order Saya dan tombol yang bergantung pada driver_id hilang. Sesudah itu
  * pool-refresh dipancarkan supaya daftar Tersedia dicek ulang, karena order
  * itu mungkin sudah kembali ke pool. Selain aksi yang sedang diproses, semua
- * aksi update_status/cancel/reject lain untuk order itu ikut dihapus, karena
- * aksi itu tidak akan diterima server. Aksi collect_cod tidak dihapus,
+ * aksi update_status/cancel lain untuk order itu ikut dihapus, karena aksi
+ * itu tidak akan diterima server. Aksi collect_cod tidak dihapus,
  * karena uangnya sudah diterima driver; kalau server menolaknya, aksi itu
  * menjadi yatim lewat markActionOrphaned.
  *
@@ -729,7 +641,7 @@ async function classifyAndHandleReleaseError(
  * yang sedang diproses yang dihapus; aksi status lain untuk order itu
  * (misalnya update_status DELIVERED) tetap berlaku.
  */
-async function writeRejectConflictAndDelete(
+async function writeConflictAndDelete(
   action: PendingActionModel,
   db: Database,
   reason: 'reassigned' | 'cancel-cod-captured',
@@ -760,8 +672,11 @@ async function writeRejectConflictAndDelete(
 }
 
 /**
- * Kirim aksi cancel. Sama dengan processReject, ditambah cancelledBy dan
- * cancelReason dari respons.
+ * Kirim aksi cancel.
+ *
+ * Sukses: baris order lokal ditulis dari respons dan aksi dihapus dalam satu
+ * batch, supaya order itu kembali terbaca sebagai order pool. Galat dipilah di
+ * classifyAndHandleCancelError.
  */
 async function processCancel(action: PendingActionModel, db: Database): Promise<ProcessResult> {
   try {
@@ -769,6 +684,7 @@ async function processCancel(action: PendingActionModel, db: Database): Promise<
     const response = await cancelOrder(action.targetOrderId, action.expectedVersion, payload?.reason);
     console.log(`[outbox] Cancel succeeded for order ${action.targetOrderId}:`, response.status);
 
+    // Dibaca sebelum write supaya bisa satu batch dengan penghapusan aksi.
     const orderRow = await cariOrderLokal(db, action.targetOrderId, 'cancel write');
 
     await db.write(async () => {
@@ -791,12 +707,13 @@ async function processCancel(action: PendingActionModel, db: Database): Promise<
       await batchWritesThenDeletes(db, writes, deletes);
     });
 
-    // Sama seperti processReject: pool-refresh dipancarkan, orderConflict tidak.
+    // pool-refresh membuat OrdersScreen mengambil ulang daftar Tersedia, karena
+    // order ini sekarang ASSIGNED tanpa driver.
     syncEvents.emit('pool-refresh', { source: 'cancel-success', orderId: action.targetOrderId });
 
     return { pendingActionId: action.id, status: 'success' };
   } catch (err) {
-    return await classifyAndHandleReleaseError(action, db, err);
+    return await classifyAndHandleCancelError(action, db, err);
   }
 }
 
@@ -833,7 +750,7 @@ async function processCollectCod(action: PendingActionModel, db: Database): Prom
 }
 
 /**
- * Pilah galat collect_cod. Berbeda dengan cancel dan reject: 403
+ * Pilah galat collect_cod. Berbeda dengan cancel: 403
  * ORDER_NOT_ASSIGNED dan 404 menjadi yatim, dan 409 lain menjadi 'failed'.
  */
 async function classifyAndHandleCodError(
@@ -911,7 +828,7 @@ async function classifyAndHandleCodError(
  *
  * Sukses: baris order lokal ditulis dari respons (status, server_version,
  * updated_at, driver_id, cancelled_by, cancel_reason) dan aksi dihapus
- * dalam satu batch. Tanpa event orderConflict atau pool-refresh.
+ * dalam satu batch. Tanpa event pool-refresh.
  *
  * Versi yang dikirim dibaca dari baris lokal saat kirim (expected_version
  * aksi ini selalu 0), supaya aksi berikutnya untuk order yang sama memakai
@@ -971,14 +888,14 @@ async function processUpdateStatus(
 
 /**
  * Pilah galat update_status. Aturan khusus untuk aksi ini (lihat juga
- * writeRejectConflictAndDelete untuk ORDER_REASSIGNED):
+ * writeConflictAndDelete untuk ORDER_REASSIGNED):
  * - UnauthorizedError dan ApiError 401: kembali pending, stopDrain.
  * - Galat jaringan atau batas waktu: kembali pending, stopDrain.
  * - 408, 429, 5xx: kembali pending, lanjut.
  * - 409 ORDER_REASSIGNED: tulis 'reassigned' ke order, hapus semua aksi
- *   update_status/cancel/reject untuk order itu.
+ *   update_status/cancel untuk order itu.
  * - 409 lain (INVALID_TRANSITION, VERSION_CONFLICT, PAYMENT_NOT_CAPTURED,
- *   atau tanpa code): 'failed', pullNow. Aksi update_status/cancel/reject
+ *   atau tanpa code): 'failed', pullNow. Aksi update_status/cancel
  *   yang lebih baru untuk order itu ditahan penjaga urutan sampai driver
  *   memilih Coba lagi atau Abaikan.
  * - 4xx lain (400, 403 dengan/tanpa code, 404): 'failed'.
@@ -1008,7 +925,7 @@ async function classifyAndHandleUpdateStatusError(
 
     if (status === 409 && code === 'ORDER_REASSIGNED') {
       console.warn(`[outbox] Order reassigned on update_status: ${action.targetOrderId}`);
-      return await writeRejectConflictAndDelete(action, db, 'reassigned');
+      return await writeConflictAndDelete(action, db, 'reassigned');
     }
 
     if (status === 409) {
@@ -1140,26 +1057,18 @@ async function deleteActionAndWritePayment(
 }
 
 /**
- * 409 lain untuk cancel dan reject: aksi dihapus, lalu data order diambil ulang
- * lewat pullNow.
- *
- * Untuk cancel, last_conflict_reason 'cancelled-by-server' ditulis ke baris
- * order dan baris ditutup 'synced', supaya kolom lokal itu tidak membuat baris
- * ikut push. orderConflict hanya dipancarkan untuk reject; cancel cukup memakai
- * banner tersimpan.
+ * 409 lain untuk cancel: last_conflict_reason 'cancelled-by-server' ditulis ke
+ * baris order, aksi dihapus, lalu data order diambil ulang lewat pullNow.
  */
-async function handleVersionConflict(action: PendingActionModel, db: Database, reason: string): Promise<void> {
+async function handleVersionConflict(action: PendingActionModel, db: Database): Promise<void> {
   console.log(`[outbox] Handling version conflict for action ${action.id}`);
 
-  const cancelOrderRow =
-    action.actionType === 'cancel'
-      ? await cariOrderLokal(db, action.targetOrderId, 'cancel conflict write')
-      : null;
+  const orderRow = await cariOrderLokal(db, action.targetOrderId, 'cancel conflict write');
 
   await db.write(async () => {
     const writes: Model[] = [];
-    if (cancelOrderRow) {
-      writes.push(siapkanCatatKonflik(cancelOrderRow, 'cancelled-by-server'));
+    if (orderRow) {
+      writes.push(siapkanCatatKonflik(orderRow, 'cancelled-by-server'));
     }
     const deletes: Model[] = [action.prepareDestroyPermanently()];
     await batchWritesThenDeletes(db, writes, deletes);
@@ -1173,17 +1082,6 @@ async function handleVersionConflict(action: PendingActionModel, db: Database, r
   } catch (err) {
     console.warn('[outbox] Failed to pull after conflict:', err);
   }
-
-  // Hanya reject; cancel sudah punya banner tersimpan.
-  if (action.actionType !== 'cancel') {
-    syncEvents.emit('orderConflict', {
-      orderId: action.targetOrderId,
-      reason: 'order-status-conflict',
-      serverStatus: 'unknown',
-      serverChangedAt: new Date().toISOString(),
-      ackReason: reason,
-    });
-  }
 }
 
 /**
@@ -1193,8 +1091,8 @@ async function handleVersionConflict(action: PendingActionModel, db: Database, r
  * menghubungi support.
  *
  * Dalam database.write yang sama dengan penandaan yatim, semua aksi
- * update_status, cancel, dan reject untuk order itu dihapus, karena order
- * sudah bukan milik driver. Tanpa ini, Selesai diantar yang antre di
+ * update_status dan cancel untuk order itu dihapus, karena order sudah
+ * bukan milik driver. Tanpa ini, Selesai diantar yang antre di
  * belakang COD menunggu aksi COD yatim yang tidak akan pernah selesai.
  */
 async function markActionOrphaned(action: PendingActionModel, db: Database): Promise<void> {
@@ -1249,7 +1147,7 @@ async function laporkanCodYatim(db: Database): Promise<void> {
 
 /**
  * Tandai aksi 'failed': tidak dikirim lagi sampai driver memilih Coba lagi
- * (atau Abaikan, untuk cancel dan reject) di layar detail.
+ * (atau Abaikan, untuk cancel dan update_status) di layar detail.
  */
 async function markActionFailed(action: PendingActionModel, db: Database, error: string): Promise<void> {
   console.warn(`[outbox] Action ${action.id} permanently failed: ${error}. Will not auto-retry.`);
@@ -1284,8 +1182,8 @@ export async function retryFailedAction(actionId: string): Promise<void> {
 }
 
 /**
- * Untuk tombol Abaikan: hapus permanen aksi update_status, cancel, atau
- * reject yang 'failed'. COD tidak bisa dibuang, karena aksi itu satu-satunya
+ * Untuk tombol Abaikan: hapus permanen aksi update_status atau cancel yang
+ * 'failed'. COD tidak bisa dibuang, karena aksi itu satu-satunya
  * catatan di HP bahwa uangnya sudah diterima.
  */
 export async function discardFailedAction(actionId: string): Promise<void> {

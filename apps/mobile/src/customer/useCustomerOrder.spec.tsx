@@ -14,7 +14,6 @@ import type {
   OrderAcceptedPayload,
   OrderCancelledPayload,
   OrderCodCollectedPayload,
-  OrderRejectedPayload,
   OrderStatusUpdatedPayload,
 } from '@delivery/shared';
 
@@ -23,7 +22,6 @@ import { UnauthorizedError, ApiError } from '../sync/client';
 import type { HasilCariDriverLain } from './customerTrackView';
 
 var mockAcceptedSubscribers: Array<(p: OrderAcceptedPayload) => void> = [];
-var mockRejectedSubscribers: Array<(p: OrderRejectedPayload) => void> = [];
 var mockCancelledSubscribers: Array<(p: OrderCancelledPayload) => void> = [];
 var mockCodSubscribers: Array<(p: OrderCodCollectedPayload) => void> = [];
 var mockStatusSubscribers: Array<(p: OrderStatusUpdatedPayload) => void> = [];
@@ -37,12 +35,6 @@ jest.mock('../sync/ordersSocket', () => ({
       mockAcceptedSubscribers.push(cb);
       return () => {
         mockAcceptedSubscribers = mockAcceptedSubscribers.filter((s) => s !== cb);
-      };
-    },
-    onOrderRejected: (cb: (p: OrderRejectedPayload) => void): (() => void) => {
-      mockRejectedSubscribers.push(cb);
-      return () => {
-        mockRejectedSubscribers = mockRejectedSubscribers.filter((s) => s !== cb);
       };
     },
     onOrderCancelled: (cb: (p: OrderCancelledPayload) => void): (() => void) => {
@@ -134,7 +126,6 @@ async function flush(): Promise<void> {
 
 function resetSubscribers(): void {
   mockAcceptedSubscribers = [];
-  mockRejectedSubscribers = [];
   mockCancelledSubscribers = [];
   mockCodSubscribers = [];
   mockStatusSubscribers = [];
@@ -144,10 +135,6 @@ function resetSubscribers(): void {
 
 function triggerAccepted(payload: OrderAcceptedPayload): void {
   mockAcceptedSubscribers.forEach((cb) => cb(payload));
-}
-
-function triggerRejected(payload: OrderRejectedPayload): void {
-  mockRejectedSubscribers.forEach((cb) => cb(payload));
 }
 
 function triggerCancelled(payload: OrderCancelledPayload): void {
@@ -349,21 +336,6 @@ describe('useCustomerOrder', () => {
       expect(result.current.data?.order.cancelReason).toBeUndefined();
       expect(result.current.data?.order.cancelledBy).toBeUndefined();
       expect(result.current.data?.order.driverUnreachableSince).toBeUndefined();
-    });
-
-    it('order:rejected memakai status dari payload dan mengosongkan driver', async () => {
-      mockGetOrderById.mockResolvedValueOnce({ ...ORDER, driverId: 'driver-1' });
-
-      const { result } = renderHook(() => useCustomerOrder('order-1', true));
-      await flush();
-
-      act(() => {
-        triggerRejected({ orderId: 'order-1', status: 'ASSIGNED', version: 3 });
-      });
-
-      expect(result.current.data?.order.status).toBe('ASSIGNED');
-      expect(result.current.data?.order.driverId).toBeUndefined();
-      expect(result.current.asalPerubahan).toBe('pihak_lain');
     });
 
     it('order:cancelled mengisi cancelReason dan cancelledBy dari driver sebelumnya', async () => {
@@ -1329,7 +1301,7 @@ describe('useCustomerOrder', () => {
       });
 
       act(() => {
-        triggerRejected({
+        triggerCancelled({
           orderId: 'order-1',
           status: 'ASSIGNED',
           version: 3,

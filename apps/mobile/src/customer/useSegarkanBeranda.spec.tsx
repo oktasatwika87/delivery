@@ -11,7 +11,6 @@ import { useSegarkanBeranda } from './useSegarkanBeranda';
 
 var mockPullNow = jest.fn<Promise<null>, []>();
 var mockAcceptedSubscribers: Array<() => void> = [];
-var mockRejectedSubscribers: Array<() => void> = [];
 var mockCancelledSubscribers: Array<() => void> = [];
 var mockStatusSubscribers: Array<() => void> = [];
 var mockCodSubscribers: Array<() => void> = [];
@@ -19,7 +18,6 @@ var mockConnectSubscribers: Array<() => void> = [];
 var mockDisconnectSubscribers: Array<() => void> = [];
 var mockLepas = {
   accepted: 0,
-  rejected: 0,
   cancelled: 0,
   status: 0,
   connect: 0,
@@ -36,12 +34,6 @@ jest.mock('../sync', () => ({
       mockAcceptedSubscribers.push(cb);
       return () => {
         mockLepas.accepted += 1;
-      };
-    },
-    onOrderRejected: (cb: () => void): (() => void) => {
-      mockRejectedSubscribers.push(cb);
-      return () => {
-        mockLepas.rejected += 1;
       };
     },
     onOrderCancelled: (cb: () => void): (() => void) => {
@@ -112,10 +104,6 @@ function triggerAccepted(): void {
   mockAcceptedSubscribers.forEach((cb) => cb());
 }
 
-function triggerRejected(): void {
-  mockRejectedSubscribers.forEach((cb) => cb());
-}
-
 function triggerCancelled(): void {
   mockCancelledSubscribers.forEach((cb) => cb());
 }
@@ -137,7 +125,6 @@ describe('useSegarkanBeranda', () => {
     mockPullNow.mockReset();
     mockPullNow.mockResolvedValue(null);
     mockAcceptedSubscribers = [];
-    mockRejectedSubscribers = [];
     mockCancelledSubscribers = [];
     mockStatusSubscribers = [];
     mockCodSubscribers = [];
@@ -145,8 +132,7 @@ describe('useSegarkanBeranda', () => {
     mockDisconnectSubscribers = [];
     mockLepas = {
       accepted: 0,
-      rejected: 0,
-      cancelled: 0,
+          cancelled: 0,
       status: 0,
       connect: 0,
       disconnect: 0,
@@ -160,17 +146,6 @@ describe('useSegarkanBeranda', () => {
 
     await act(async () => {
       triggerAccepted();
-    });
-
-    expect(mockPullNow).toHaveBeenCalledTimes(1);
-  });
-
-  it('kabar rejected memanggil pull sekali', async () => {
-    renderHook(() => useSegarkanBeranda(true));
-    await flush();
-
-    await act(async () => {
-      triggerRejected();
     });
 
     expect(mockPullNow).toHaveBeenCalledTimes(1);
@@ -219,7 +194,7 @@ describe('useSegarkanBeranda', () => {
     expect(mockPullNow).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      triggerRejected();
+      triggerStatusUpdated();
       triggerCancelled();
     });
     expect(mockPullNow).toHaveBeenCalledTimes(1);
@@ -391,7 +366,6 @@ describe('useSegarkanBeranda', () => {
       unmount();
 
       expect(mockLepas.accepted).toBe(1);
-      expect(mockLepas.rejected).toBe(1);
       expect(mockLepas.cancelled).toBe(1);
       expect(mockLepas.status).toBe(1);
       expect(mockLepas.connect).toBe(1);

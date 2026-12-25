@@ -15,6 +15,7 @@ import { PaymentModel } from '../db/models/PaymentModel';
 import { PendingActionModel } from '../db/models/PendingActionModel';
 import { deriveDaySummary } from '../screens/daySummary';
 import { ApiError, cancelOrder, collectCodOrder, updateOrderStatus } from './client';
+import { syncCoordinator } from './coordinator';
 import { drainPendingActions } from './outbox';
 
 jest.mock('../db', () => ({ database: {} })); // adapter SQLite tidak bisa dimuat di Jest.
@@ -120,6 +121,17 @@ test.each([
     expect(await selesaiHariIni()).toBe(0);
   },
 );
+
+test('pembatalan yang ditolak karena order sudah berubah: data order ditarik ulang', async () => {
+  await isi('PREPARING', 'cancel', {});
+  jest.mocked(cancelOrder).mockRejectedValue(new ApiError('bentrok', 409, 'VERSION_CONFLICT'));
+  const tarik = jest.mocked(syncCoordinator.pullNow);
+  tarik.mockClear();
+
+  await drainPendingActions(db);
+
+  expect(tarik).toHaveBeenCalledTimes(1);
+});
 
 test('order yang pindah ke driver lain dilepas tanpa mengubah jamnya', async () => {
   await isi('PREPARING', 'update_status', { status: 'OUT_FOR_DELIVERY' });

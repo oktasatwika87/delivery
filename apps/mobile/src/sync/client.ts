@@ -505,7 +505,7 @@ export async function getOrderById(orderId: string): Promise<Order> {
 // Driver Actions
 
 /**
- * Respons `rejectOrder` dan `cancelOrder`.
+ * Respons `cancelOrder`.
  */
 export interface DriverActionResponse {
   id: string;
@@ -513,14 +513,6 @@ export interface DriverActionResponse {
   version: number;
   driverId?: string;
   [key: string]: unknown;
-}
-
-/**
- * Driver rejects an assigned order.
- * Order must be in status ASSIGNED.
- */
-export async function rejectOrder(orderId: string, version: number): Promise<DriverActionResponse> {
-  return kirimAksi('rejectOrder', 'POST', `/orders/${orderId}/reject`, { version });
 }
 
 /**

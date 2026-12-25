@@ -126,7 +126,7 @@ export const watermelonMigrations = schemaMigrations({
       ],
     },
     // v6 ke v7: pending_actions, outbox untuk offline-first driver actions
-    // (reject, cancel, collect_cod). Diproses FIFO saat device online.
+    // (cancel, collect_cod, update_status). Diproses FIFO saat device online.
     {
       toVersion: 7,
       steps: [

@@ -74,15 +74,6 @@ const KASUS: Kasus[] = [
     apiError: false,
   },
   {
-    nama: 'rejectOrder',
-    panggil: (k) => k.rejectOrder('o-1', 3),
-    alamat: '/orders/o-1/reject',
-    metode: 'POST',
-    isi: { version: 3 },
-    habisWaktu: 'melempar',
-    apiError: true,
-  },
-  {
     nama: 'cancelOrder',
     panggil: (k) => k.cancelOrder('o-1', 3, 'ban bocor'),
     alamat: '/orders/o-1/cancel',

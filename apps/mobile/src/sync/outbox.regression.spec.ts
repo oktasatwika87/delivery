@@ -26,13 +26,12 @@ jest.mock('./session', () => ({
 }));
 
 // requireActual untuk ApiError (dipakai test drain di file lain).
-// reject/cancel/collectCod/flagOrphanedCod di-override karena enqueue*
+// cancel/collectCod/flagOrphanedCod di-override karena enqueue*
 // tidak memanggilnya.
 jest.mock('./client', () => {
   const actual = jest.requireActual('./client');
   return {
     ...actual,
-    rejectOrder: jest.fn(),
     cancelOrder: jest.fn(),
     collectCodOrder: jest.fn(),
     updateOrderStatus: jest.fn(),
@@ -90,47 +89,6 @@ describe('outbox enqueue - regression prepareCreateFromDirtyRaw with real LokiJS
     installDatabase(db);
   });
 
-  it('enqueueReject menulis kolom snake_case action_type, target_order_id, expected_version, idempotency_key, status ke _raw', async () => {
-    // Re-import outbox setelah reset modules agar binding database fresh.
-    const { enqueueReject: enqueue } = require('./outbox');
-
-    // Seed order dummy.
-    await db.write(async () => {
-      const preparedOrder = db.get<OrderModel>('orders').prepareCreateFromDirtyRaw({
-        id: 'order-reject-1',
-        _status: 'synced',
-        _changed: '',
-        customer_id: 'cust-1',
-        driver_id: 'driver-1',
-        status: 'ASSIGNED',
-        items_json: '[]',
-        address_json: '{}',
-        total_cents: 25000,
-        currency: 'IDR',
-        server_version: 7,
-        failed_sync_attempts: 0,
-      });
-      await db.batch(preparedOrder);
-    });
-
-    const result = await enqueue('order-reject-1', 7);
-    expect(result.success).toBe(true);
-
-    // Baca lewat handle db lokal, bukan lewat import { database } yang
-    // sudah di-reset.
-    const all = await db.get<PendingActionModel>('pending_actions').query().fetch();
-    expect(all).toHaveLength(1);
-
-    const action = all[0];
-    expect(action.id).toBe(result.pendingActionId);
-    expect(action._getRaw('action_type')).toBe('reject');
-    expect(action._getRaw('target_order_id')).toBe('order-reject-1');
-    expect(action._getRaw('expected_version')).toBe(7);
-    expect(action._getRaw('idempotency_key')).toBe('reject:order-reject-1:driver-regression-test');
-    expect(action._getRaw('status')).toBe('pending');
-    expect(action._raw._status).toBe('synced');
-  });
-
   it('enqueueCancel menulis payload_json sebagai JSON string (bukan objek)', async () => {
     const { enqueueCancel: enqueue } = require('./outbox');
 
@@ -147,6 +105,11 @@ describe('outbox enqueue - regression prepareCreateFromDirtyRaw with real LokiJS
     // payload_json: string berisi JSON (prepareCreateFromDirtyRaw bypass
     // decorator @json).
     expect(action._getRaw('payload_json')).toBe('{"reason":"customer tidak ada"}');
+    expect(action._raw._status).toBe('synced');
+    expect(action.id).toBe(result.pendingActionId);
+    expect(action._getRaw('idempotency_key')).toMatch(
+      /^cancel:order-cancel-1:driver-regression-test:\d+$/,
+    );
     expect(typeof action._getRaw('payload_json')).toBe('string');
     expect(action._getRaw('status')).toBe('pending');
   });
@@ -194,29 +157,6 @@ describe('outbox enqueue - regression prepareCreateFromDirtyRaw with real LokiJS
   });
 
   describe('created_at dan updated_at terisi saat enqueue', () => {
-    it('enqueueReject menulis created_at dan updated_at ke _raw (kolom number, bukan undefined)', async () => {
-      const { enqueueReject: enqueue } = require('./outbox');
-
-      const before = Date.now();
-      await enqueue('order-ts-reject-regress', 5);
-      const after = Date.now();
-
-      const all = await db.get<PendingActionModel>('pending_actions').query().fetch();
-      const action = all.find((a) => a._getRaw('target_order_id') === 'order-ts-reject-regress');
-      expect(action).toBeDefined();
-
-      const createdAt = action!._getRaw('created_at');
-      const updatedAt = action!._getRaw('updated_at');
-      expect(typeof createdAt).toBe('number');
-      expect(typeof updatedAt).toBe('number');
-      expect(createdAt).toBeGreaterThanOrEqual(before);
-      expect(createdAt).toBeLessThanOrEqual(after);
-      expect(updatedAt).toBeGreaterThanOrEqual(before);
-      expect(updatedAt).toBeLessThanOrEqual(after);
-      // Satu nilai Date.now() untuk dua kolom.
-      expect(createdAt).toBe(updatedAt);
-    });
-
     it('enqueueCancel menulis created_at + updated_at', async () => {
       const { enqueueCancel: enqueue } = require('./outbox');
 

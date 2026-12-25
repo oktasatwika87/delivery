@@ -85,7 +85,7 @@ function makeRecord(overrides: any = {}) {
   return {
     id: 'test-' + Math.random().toString(36).slice(2),
     _raw: { id: 'test-raw', _status: 'synced' },
-    actionType: 'reject',
+    actionType: 'cancel',
     targetOrderId: 'order-test',
     expectedVersion: 1,
     idempotencyKey: 'key-test',
@@ -130,13 +130,12 @@ jest.mock('./session', () => ({
 
 jest.mock('./client', () => {
   // requireActual untuk preserve class identity, dipakai tes yang membuat
-  // ApiError langsung. rejectOrder/cancelOrder/collectCodOrder
-  // /flagOrphanedCod/updateOrderStatus diganti jest.fn() karena outbox.ts
+  // ApiError langsung. cancelOrder/collectCodOrder/flagOrphanedCod/
+  // updateOrderStatus diganti jest.fn() karena outbox.ts
   // hanya butuh panggilan dan hasilnya, bukan isi fungsinya.
   const actual = jest.requireActual('./client');
   return {
     ...actual,
-    rejectOrder: jest.fn(),
     cancelOrder: jest.fn(),
     collectCodOrder: jest.fn(),
     updateOrderStatus: jest.fn(),
@@ -166,7 +165,7 @@ jest.mock('../db', () => ({
         // find/prepareUpdate/prepareDestroyPermanently seragam.
         //
         // Backward compat: kalau order belum ada di mockState.orders,
-        // auto-create stub supaya existing tests (enqueueReject/Cancel/
+        // auto-create stub supaya existing tests (enqueueCancel/
         // CollectCod yang tidak pre-populate order) tetap jalan. Tests
         // baru di handleVersionConflict suite pre-populate order secara
         // eksplisit sebelum drain.
@@ -442,18 +441,16 @@ jest.mock('../db', () => ({
 
 // Imports
 import {
-  enqueueReject,
   enqueueCancel,
   enqueueCollectCod,
   drainPendingActions,
   retryFailedAction,
   discardFailedAction,
 } from './outbox';
-import { rejectOrder, cancelOrder, collectCodOrder, updateOrderStatus, ApiError, UnauthorizedError } from './client';
+import { cancelOrder, collectCodOrder, updateOrderStatus, ApiError, UnauthorizedError } from './client';
 import { syncEvents } from './syncEvents';
 import type { Order } from '@delivery/shared';
 
-const mockRejectOrder = rejectOrder as jest.MockedFunction<typeof rejectOrder>;
 const mockCancelOrder = cancelOrder as jest.MockedFunction<typeof cancelOrder>;
 const mockCollectCodOrder = collectCodOrder as jest.MockedFunction<typeof collectCodOrder>;
 const mockUpdateOrderStatus = updateOrderStatus as jest.MockedFunction<typeof updateOrderStatus>;
@@ -466,48 +463,9 @@ describe('outbox', () => {
     // mockRejectedValueOnce) supaya nilai yang tidak terpakai di tes
     // sebelumnya tidak terbawa ke tes ini.
     jest.clearAllMocks();
-    mockRejectOrder.mockReset();
     mockCancelOrder.mockReset();
     mockCollectCodOrder.mockReset();
     mockUpdateOrderStatus.mockReset();
-  });
-
-  describe('enqueueReject()', () => {
-    test('creates pending_action row with correct fields', async () => {
-      const result = await enqueueReject('order-abc', 5);
-      expect(result.success).toBe(true);
-      expect(result.pendingActionId).toBeDefined();
-      const actions = [...mockState.records.values()];
-      expect(actions).toHaveLength(1);
-      expect(actions[0]._raw.action_type).toBe('reject');
-      expect(actions[0]._raw.target_order_id).toBe('order-abc');
-      expect(actions[0]._raw.expected_version).toBe(5);
-      expect(actions[0]._raw.status).toBe('pending');
-    });
-
-    test('returns error when not authenticated', async () => {
-      const { getCurrentUserId } = require('./session');
-      (getCurrentUserId as jest.Mock).mockResolvedValueOnce(null);
-      const result = await enqueueReject('order-xyz', 3);
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('Not authenticated');
-    });
-
-    test('sets created_at and updated_at to the same current timestamp', async () => {
-      const before = Date.now();
-      await enqueueReject('order-ts-reject', 1);
-      const after = Date.now();
-
-      const actions = [...mockState.records.values()];
-      expect(actions).toHaveLength(1);
-      const raw = actions[0]._raw;
-      expect(raw.created_at).toBeGreaterThanOrEqual(before);
-      expect(raw.created_at).toBeLessThanOrEqual(after);
-      expect(raw.updated_at).toBeGreaterThanOrEqual(before);
-      expect(raw.updated_at).toBeLessThanOrEqual(after);
-      // Satu nilai Date.now() berlaku untuk dua kolom ini.
-      expect(raw.created_at).toBe(raw.updated_at);
-    });
   });
 
   describe('enqueueCancel()', () => {
@@ -571,19 +529,6 @@ describe('outbox', () => {
   });
 
   describe('REGRESSION: prepareCreateFromDirtyRaw pattern', () => {
-    test('enqueueReject creates record with id from prepareCreateFromDirtyRaw', async () => {
-      const result = await enqueueReject('order-reg-reject', 3);
-
-      expect(result.success).toBe(true);
-      expect(result.pendingActionId).toBeDefined();
-
-      // Record should be in mockState.records with the returned pendingActionId
-      const actions = [...mockState.records.values()];
-      expect(actions.some(a => a.id === result.pendingActionId)).toBe(true);
-      // Baca _raw langsung - mock prepareCreateFromDirtyRaw hanya isi snake_case.
-      expect(actions.some(a => a._raw.action_type === 'reject')).toBe(true);
-    });
-
     test('enqueueCancel creates record with id from prepareCreateFromDirtyRaw', async () => {
       const result = await enqueueCancel('order-reg-cancel', 7, 'Alasan test');
 
@@ -608,20 +553,6 @@ describe('outbox', () => {
       expect(actions.some(a => a._raw.action_type === 'collect_cod')).toBe(true);
     });
 
-    test('enqueueReject pendingActionId is valid UUID format', async () => {
-      const result = await enqueueReject('order-uuid-check', 1);
-
-      expect(result.success).toBe(true);
-      expect(result.pendingActionId).toBeDefined();
-      // UUID v4 format
-      expect(result.pendingActionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
-
-      // The record in mockState should have this exact UUID as id
-      const record = mockState.records.get(result.pendingActionId!);
-      expect(record).toBeDefined();
-      expect(record.id).toBe(result.pendingActionId);
-    });
-
     test('enqueueCancel pendingActionId is valid UUID format', async () => {
       const result = await enqueueCancel('order-uuid-check-2', 2);
 
@@ -639,30 +570,13 @@ describe('outbox', () => {
 
   describe('drainPendingActions()', () => {
     test('success: deletes pending_action after successful sync', async () => {
-      const action = makeRecord({ actionType: 'reject', targetOrderId: 'order-success', expectedVersion: 3 });
+      const action = makeRecord({ actionType: 'cancel', targetOrderId: 'order-success', expectedVersion: 3 });
       mockState.records.set('success-action', action);
       attachMethods(action);
-      mockRejectOrder.mockResolvedValue({ id: 'order-success', status: 'ASSIGNED', version: 4 } as any);
+      mockCancelOrder.mockResolvedValue({ id: 'order-success', status: 'ASSIGNED', version: 4 });
       const results = await drainPendingActions();
       expect(results[0].status).toBe('success');
       expect(mockState.records.has('success-action')).toBe(false);
-    });
-
-    test('conflict: marks action failed, emits conflict event', async () => {
-      const action = makeRecord({ actionType: 'reject', targetOrderId: 'order-conflict', expectedVersion: 3 });
-      mockState.records.set('conflict-action', action);
-      attachMethods(action);
-      mockRejectOrder.mockRejectedValue(
-        new ApiError(
-          'rejectOrder failed: 409 - body',
-          409,
-          'VERSION_CONFLICT',
-          { code: 'VERSION_CONFLICT', message: 'm' },
-        ),
-      );
-      const results = await drainPendingActions();
-      expect(results[0].status).toBe('conflict');
-      expect(syncEvents.emit).toHaveBeenCalledWith('orderConflict', expect.objectContaining({ orderId: 'order-conflict' }));
     });
 
     test('COD yatim: aksinya tetap ada dan tercatat sudah dilaporkan', async () => {
@@ -694,24 +608,24 @@ describe('outbox', () => {
     });
 
     test('retry persists indefinitely: action is still picked up after multiple drain cycles', async () => {
-      const action = makeRecord({ actionType: 'reject', targetOrderId: 'order-retry', expectedVersion: 3 });
+      const action = makeRecord({ actionType: 'cancel', targetOrderId: 'order-retry', expectedVersion: 3 });
       mockState.records.set('retry-action', action);
       attachMethods(action);
 
       // First drain: fail
-      mockRejectOrder.mockRejectedValue(new Error('fail'));
+      mockCancelOrder.mockRejectedValue(new Error('fail'));
       const results1 = await drainPendingActions();
       expect(results1[0].status).toBe('failed');
 
       // Simulate reconnect - drain again WITHOUT manually resetting status
-      mockRejectOrder.mockClear();
-      mockRejectOrder.mockRejectedValue(new Error('still failing'));
+      mockCancelOrder.mockClear();
+      mockCancelOrder.mockRejectedValue(new Error('still failing'));
       const results2 = await drainPendingActions();
       expect(results2[0].status).toBe('failed');
 
       // Third try - now succeed
-      mockRejectOrder.mockClear();
-      mockRejectOrder.mockResolvedValue({ id: 'order-retry', status: 'ASSIGNED', version: 4 } as any);
+      mockCancelOrder.mockClear();
+      mockCancelOrder.mockResolvedValue({ id: 'order-retry', status: 'ASSIGNED', version: 4 });
       const results3 = await drainPendingActions();
       expect(results3[0].status).toBe('success');
       // Action should now be deleted
@@ -737,63 +651,10 @@ describe('outbox', () => {
       expect(mockCollectCodOrder).toHaveBeenCalledWith('order-idempotent', 40000, 'cod:stable-key-123');
     });
 
-    // Setelah reject/cancel sukses, server kembalikan
-    // response { status:'ASSIGNED', driverId:null, version, ... } dan
-    // baris lokal order harus ter-update dari response (single batch
-    // dengan delete pending_action). Tanpa ini, pool fetch berikutnya
-    // filter status=ASSIGNED + driverId null, jadi order tidak muncul
-    // lagi di pool setelah reject offline.
-    test('reject success, tulis baris lokal dari response (status=ASSIGNED, driverId null)', async () => {
-      // Setup order lokal dengan status ASSIGNED + driverId terisi
-      // (driver sudah accept, lalu offline, tap reject)
-      const order = {
-        id: 'order-k15-reject',
-        _raw: { id: 'order-k15-reject', _status: 'synced' },
-        status: 'PREPARING',
-        serverVersion: 3,
-        driverId: 'driver-123',
-      };
-      mockState.orders.set('order-k15-reject', order);
-
-      const action = makeRecord({
-        actionType: 'reject',
-        targetOrderId: 'order-k15-reject',
-        expectedVersion: 3,
-      });
-      mockState.records.set('k15-reject-action', action);
-      attachMethods(action);
-
-      // Server response setelah releaseToPool: status ASSIGNED,
-      // driverId null, version incremented
-      mockRejectOrder.mockResolvedValue({
-        id: 'order-k15-reject',
-        status: 'ASSIGNED',
-        driverId: null,
-        version: 4,
-      } as any);
-
-      await drainPendingActions();
-
-      // Pending action harus ter-delete
-      expect(mockState.records.has('k15-reject-action')).toBe(false);
-
-      // Order row harus reflect response: status ASSIGNED, driver_id null,
-      // server_version baru. _setRaw mock menulis ke _raw[column].
-      const updatedOrder = mockState.orders.get('order-k15-reject')!;
-      expect(updatedOrder._raw.status).toBe('ASSIGNED');
-      expect(updatedOrder._raw.driver_id).toBeNull();
-      expect(updatedOrder._raw.server_version).toBe(4);
-      // Reject bukan pembatalan, cancelled_by/cancel_reason harus null
-      expect(updatedOrder._raw.cancelled_by).toBeNull();
-      expect(updatedOrder._raw.cancel_reason).toBeNull();
-
-      // pool-refresh harus ter-emit supaya OrdersScreen fetch ulang
-      expect(syncEvents.emit).toHaveBeenCalledWith(
-        'pool-refresh',
-        expect.objectContaining({ orderId: 'order-k15-reject' }),
-      );
-    });
-
+    // Setelah cancel sukses, server mengembalikan status ASSIGNED tanpa driver
+    // dan baris order lokal diperbarui dari respons itu, satu batch dengan
+    // penghapusan aksi. Tanpa ini order tidak muncul lagi di daftar Tersedia
+    // setelah dibatalkan tanpa sinyal.
     test('cancel success, tulis baris lokal (ASSIGNED + cancelledBy/cancelReason dari response)', async () => {
       const order = {
         id: 'order-k15-cancel',
@@ -842,19 +703,19 @@ describe('outbox', () => {
       );
     });
 
-    test('reject success tapi order tidak ada lokal, no crash, hanya delete pending_action', async () => {
+    test('cancel success tapi order tidak ada lokal, no crash, hanya delete pending_action', async () => {
       // Order TIDAK ada di mockState.orders (kasus langka: server data
-      // belum di-pull sebelum sync berikutnya). Pastikan processReject
+      // belum di-pull sebelum sync berikutnya). Pastikan processCancel
       // skip update order row tanpa throw.
       const action = makeRecord({
-        actionType: 'reject',
+        actionType: 'cancel',
         targetOrderId: 'order-not-local',
         expectedVersion: 1,
       });
       mockState.records.set('k15-orphan-action', action);
       attachMethods(action);
 
-      mockRejectOrder.mockResolvedValue({
+      mockCancelOrder.mockResolvedValue({
         id: 'order-not-local',
         status: 'ASSIGNED',
         driverId: null,
@@ -875,17 +736,29 @@ describe('outbox', () => {
     });
 
     test('processes actions in FIFO order (oldest first)', async () => {
-      const action1 = makeRecord({ actionType: 'reject', targetOrderId: 'order-fifo', createdAt: Date.now() - 100 });
+      const action1 = makeRecord({ actionType: 'collect_cod', targetOrderId: 'order-fifo', createdAt: Date.now() - 100, payloadJson: { amountCents: 5000 } });
       const action2 = makeRecord({ actionType: 'cancel', targetOrderId: 'order-fifo' });
       mockState.records.set('first-action', action1);
       mockState.records.set('second-action', action2);
       attachMethods(action1);
       attachMethods(action2);
-      mockRejectOrder.mockResolvedValue({ id: 'order-fifo', status: 'ASSIGNED', version: 2 } as any);
+      mockCollectCodOrder.mockResolvedValue({
+        id: 'pay-fifo',
+        orderId: 'order-fifo',
+        idempotencyKey: 'key-test',
+        method: 'CASH',
+        status: 'CAPTURED',
+        amountCents: 5000,
+        currency: 'IDR',
+        kind: 'PAYMENT',
+        version: 1,
+        createdAt: '2026-10-17T10:00:00.000Z',
+        updatedAt: '2026-10-17T10:00:00.000Z',
+      });
       mockCancelOrder.mockResolvedValue({ id: 'order-fifo', status: 'ASSIGNED', version: 3 } as any);
       const results = await drainPendingActions();
       expect(results).toHaveLength(2);
-      expect(mockRejectOrder.mock.invocationCallOrder[0]).toBeLessThan(mockCancelOrder.mock.invocationCallOrder[0]);
+      expect(mockCollectCodOrder.mock.invocationCallOrder[0]).toBeLessThan(mockCancelOrder.mock.invocationCallOrder[0]);
     });
 
     // drainPendingActions berjalan berurutan: panggilan kedua menunggu yang
@@ -893,13 +766,13 @@ describe('outbox', () => {
     // panggilan yang mulai bersamaan sama-sama melihat aksi itu dan
     // mengirimnya dua kali.
     test('dua drainPendingActions bersamaan: API terpanggil sekali', async () => {
-      const action = makeRecord({ actionType: 'reject', targetOrderId: 'order-dedup', expectedVersion: 1 });
+      const action = makeRecord({ actionType: 'cancel', targetOrderId: 'order-dedup', expectedVersion: 1 });
       mockState.records.set('dedup-action', action);
       attachMethods(action);
       let concurrentCalls = 0;
       let release: () => void = () => {};
       const blocker = new Promise<void>((resolve) => { release = resolve; });
-      mockRejectOrder.mockImplementation(async () => {
+      mockCancelOrder.mockImplementation(async () => {
         concurrentCalls += 1;
         await blocker;
         concurrentCalls -= 1;
@@ -918,23 +791,23 @@ describe('outbox', () => {
       // dihapus), jadi API tidak dipanggil lagi.
       await secondDrain;
 
-      expect(mockRejectOrder).toHaveBeenCalledTimes(1);
+      expect(mockCancelOrder).toHaveBeenCalledTimes(1);
     });
 
     // Aksi yang tertinggal 'syncing' karena aplikasi mati di tengah pengiriman
     // harus ikut dikirim.
     test('aksi syncing sisa pengiriman yang terputus ikut dikirim', async () => {
-      const action = makeRecord({ actionType: 'reject', targetOrderId: 'order-stuck-syncing', expectedVersion: 1, status: 'syncing' });
+      const action = makeRecord({ actionType: 'cancel', targetOrderId: 'order-stuck-syncing', expectedVersion: 1, status: 'syncing' });
       mockState.records.set('stuck-syncing', action);
       attachMethods(action);
-      mockRejectOrder.mockResolvedValue({ id: 'order-stuck-syncing', status: 'ASSIGNED', version: 2 });
+      mockCancelOrder.mockResolvedValue({ id: 'order-stuck-syncing', status: 'ASSIGNED', version: 2 });
 
       const results = await drainPendingActions();
 
       // Dikirim walaupun statusnya 'syncing', bukan 'pending'.
       expect(results).toHaveLength(1);
       expect(results[0].status).toBe('success');
-      expect(mockRejectOrder).toHaveBeenCalledTimes(1);
+      expect(mockCancelOrder).toHaveBeenCalledTimes(1);
     });
 
     // Log sebab tertunda, buat melacak aksi yang lama tidak terkirim.
@@ -992,10 +865,10 @@ describe('outbox', () => {
     });
 
     // Jawaban server memuat data pelanggan, jadi yang dicatat cukup id order dan status.
-    test.each(['reject', 'cancel'] as const)(
-      '%s sukses: log memuat id order dan status, tanpa data pelanggan',
-      async (jenis) => {
-        const action = makeRecord({ actionType: jenis, targetOrderId: 'order-log-data' });
+    test(
+      'cancel sukses: log memuat id order dan status, tanpa data pelanggan',
+      async () => {
+        const action = makeRecord({ actionType: 'cancel', targetOrderId: 'order-log-data' });
         mockState.records.set('aksi-log-data', action);
         attachMethods(action);
 
@@ -1016,7 +889,6 @@ describe('outbox', () => {
             notes: 'Catatan Uji',
           }),
         };
-        mockRejectOrder.mockResolvedValue(jawaban);
         mockCancelOrder.mockResolvedValue(jawaban);
 
         const catatan: string[] = [];
@@ -1047,7 +919,7 @@ describe('outbox', () => {
 
   // handleVersionConflict di outbox.ts menulis
   // persisted banner signal (lastConflictReason + lastConflictAt) HANYA
-  // untuk pending action bertipe 'cancel'. Aksi 'reject' / 'collect_cod'
+  // untuk pending action bertipe 'cancel'. Aksi 'collect_cod'
   // TIDAK menulis field ini, diverifikasi via integration drain flow.
   describe('handleVersionConflict(), cancel-offline banner signal', () => {
     test('cancel conflict, tulis lastConflictReason=cancelled-by-server + lastConflictAt', async () => {
@@ -1094,52 +966,6 @@ describe('outbox', () => {
       // Pending action harus ter-delete
       expect(mockState.records.has('cancel-banner-action')).toBe(false);
 
-      // Untuk cancel, orderConflict tidak dipancarkan; banner tersimpan sudah
-      // cukup.
-      const orderConflictCalls = (syncEvents.emit as jest.Mock).mock.calls.filter(
-        ([event]) => event === 'orderConflict',
-      );
-      expect(orderConflictCalls).toHaveLength(0);
-    });
-
-    test('reject 409 VERSION_CONFLICT: last_conflict_reason tidak ditulis', async () => {
-      // Setup order lokal
-      const order = {
-        id: 'order-reject-banner-test',
-        _raw: { id: 'order-reject-banner-test', _status: 'synced' },
-        status: 'ASSIGNED',
-        serverVersion: 3,
-      };
-      mockState.orders.set('order-reject-banner-test', order);
-
-      // Setup pending action bertipe reject
-      const action = makeRecord({
-        actionType: 'reject',
-        targetOrderId: 'order-reject-banner-test',
-        expectedVersion: 3,
-      });
-      mockState.records.set('reject-banner-action', action);
-      attachMethods(action);
-
-      // rejectOrder ditolak 409 VERSION_CONFLICT
-      mockRejectOrder.mockRejectedValue(
-        new ApiError(
-          'rejectOrder failed: 409 - body',
-          409,
-          'VERSION_CONFLICT',
-          { code: 'VERSION_CONFLICT', message: 'm' },
-        ),
-      );
-
-      await drainPendingActions();
-
-      // last_conflict_reason dan last_conflict_at tidak ditulis
-      const updatedOrder = mockState.orders.get('order-reject-banner-test')!;
-      expect(updatedOrder._raw.last_conflict_reason).toBeUndefined();
-      expect(updatedOrder._raw.last_conflict_at).toBeUndefined();
-
-      // Pending action tetap ter-delete (handleVersionConflict tetap berjalan)
-      expect(mockState.records.has('reject-banner-action')).toBe(false);
     });
 
     test('collect_cod 409 bukan yatim, TIDAK tulis last_conflict_reason', async () => {
@@ -1238,45 +1064,10 @@ describe('outbox', () => {
     });
   });
 
-  // Regression: processReject/processCancel dulu hardcoded 'ASSIGNED',
+  // Regression: processCancel dulu hardcoded 'ASSIGNED',
   // response.status seharusnya tertulis apa adanya. Juga regresi: cancel
   // network failure tidak tulis baris, 409 konflik tidak lewat sukses path.
   describe('regression: response.status written as-is, network failure / 409 tidak write baris', () => {
-    // Respons sukses dengan status non-ASSIGNED (mis. backend mengembalikan
-    // status lain seperti 'X') harus tertulis apa adanya, merah di kode
-    // lama yang hardcode 'ASSIGNED'.
-    test('reject success dengan status X, tulis response.status (bukan hardcoded ASSIGNED)', async () => {
-      const order = {
-        id: 'order-reject-status-x',
-        _raw: { id: 'order-reject-status-x', _status: 'synced' },
-        status: 'PREPARING',
-        serverVersion: 1,
-      };
-      mockState.orders.set('order-reject-status-x', order);
-
-      const action = makeRecord({
-        actionType: 'reject',
-        targetOrderId: 'order-reject-status-x',
-        expectedVersion: 1,
-      });
-      mockState.records.set('reject-status-x-action', action);
-      attachMethods(action);
-
-      // Server kembalikan status non-ASSIGNED, harus tertulis apa adanya.
-      mockRejectOrder.mockResolvedValue({
-        id: 'order-reject-status-x',
-        status: 'X',
-        driverId: null,
-        version: 2,
-      } as any);
-
-      await drainPendingActions();
-
-      expect(mockState.records.has('reject-status-x-action')).toBe(false);
-      const updatedOrder = mockState.orders.get('order-reject-status-x')!;
-      expect(updatedOrder._raw.status).toBe('X'); // bukan 'ASSIGNED'
-    });
-
     test('cancel success dengan status Y, tulis response.status (bukan hardcoded ASSIGNED)', async () => {
       const order = {
         id: 'order-cancel-status-y',
@@ -1383,52 +1174,6 @@ describe('outbox', () => {
     // ============ pemilahan hasil kirim ============
 
     describe('409 ORDER_REASSIGNED dan COD_ALREADY_CAPTURED: aksi dihapus, alasan ditulis ke order', () => {
-      // 409 ORDER_REASSIGNED: order bukan milik driver lagi, jadi driver_id
-      // dikosongkan supaya baris keluar dari Order Saya dan tidak mengganggu
-      // syarat tombol. pool-refresh dipancarkan agar OrdersScreen memuat ulang
-      // daftar Tersedia. Aksi collect_cod tidak dihapus, dan driver tidak boleh
-      // melihat status atau data order baru (cuma driver_id null).
-      test('reject 409 ORDER_REASSIGNED: driver_id null, pool-refresh dipancarkan, aksi dihapus', async () => {
-        const order = {
-          id: 'order-reassigned-driver-null',
-          _raw: { id: 'order-reassigned-driver-null', _status: 'synced' },
-          status: 'PREPARING',
-          serverVersion: 3,
-        };
-        mockState.orders.set('order-reassigned-driver-null', order);
-
-        const action = makeRecord({
-          actionType: 'reject',
-          targetOrderId: 'order-reassigned-driver-null',
-          expectedVersion: 3,
-        });
-        mockState.records.set('reassigned-driver-null-action', action);
-        attachMethods(action);
-
-        mockRejectOrder.mockRejectedValue(new ApiError(
-          'rejectOrder failed: 409 - body',
-          409,
-          'ORDER_REASSIGNED',
-          { code: 'ORDER_REASSIGNED', message: 'Order reassigned' },
-        ));
-
-        const results = await drainPendingActions();
-        expect(results[0].status).toBe('conflict');
-        expect(mockState.records.has('reassigned-driver-null-action')).toBe(false);
-        const updated = mockState.orders.get('order-reassigned-driver-null')!;
-        // driver_id dikosongkan, status tidak diubah
-        expect(updated._raw.driver_id).toBeNull();
-        expect(updated._raw.last_conflict_reason).toBe('reassigned');
-        // pool-refresh dipancarkan dengan source 'reassigned' dan orderId
-        expect(syncEvents.emit).toHaveBeenCalledWith(
-          'pool-refresh',
-          expect.objectContaining({
-            source: 'reassigned',
-            orderId: 'order-reassigned-driver-null',
-          }),
-        );
-      });
-
       test('cancel 409 ORDER_REASSIGNED: driver_id null, pool-refresh dipancarkan, aksi dihapus', async () => {
         const order = {
           id: 'order-cancel-reassigned-driver-null',
@@ -1510,82 +1255,6 @@ describe('outbox', () => {
         );
       });
 
-      // 'cancel-cod-captured' artinya order masih milik driver, jadi driver_id
-      // tidak dikosongkan dan pool-refresh tidak dipancarkan.
-      test('reject 409 COD_ALREADY_CAPTURED: driver_id tetap, pool-refresh tidak dipancarkan', async () => {
-        const order = {
-          id: 'order-reject-cod-captured',
-          _raw: { id: 'order-reject-cod-captured', _status: 'synced', driver_id: 'driver-123' },
-          status: 'OUT_FOR_DELIVERY',
-          serverVersion: 8,
-        };
-        mockState.orders.set('order-reject-cod-captured', order);
-
-        const action = makeRecord({
-          actionType: 'reject',
-          targetOrderId: 'order-reject-cod-captured',
-          expectedVersion: 8,
-        });
-        mockState.records.set('reject-cod-captured-action', action);
-        attachMethods(action);
-
-        mockRejectOrder.mockRejectedValue(new ApiError(
-          'rejectOrder failed: 409 - body',
-          409,
-          'COD_ALREADY_CAPTURED',
-          { code: 'COD_ALREADY_CAPTURED', message: 'm' },
-        ));
-
-        await drainPendingActions();
-
-        const updated = mockState.orders.get('order-reject-cod-captured')!;
-        // driver_id tetap untuk cancel-cod-captured, order masih milik driver
-        expect(updated._raw.driver_id).toBe('driver-123');
-        expect(updated._raw.last_conflict_reason).toBe('cancel-cod-captured');
-        // pool-refresh tidak dipancarkan untuk 'cancel-cod-captured'
-        expect(syncEvents.emit).not.toHaveBeenCalledWith(
-          'pool-refresh',
-          expect.objectContaining({ source: 'reassigned' }),
-        );
-      });
-
-      test('reject 409 ORDER_REASSIGNED: aksi dihapus, order dapat last_conflict_reason "reassigned"', async () => {
-        const order = {
-          id: 'order-reassigned-reject',
-          _raw: { id: 'order-reassigned-reject', _status: 'synced' },
-          status: 'PREPARING',
-          serverVersion: 3,
-        };
-        mockState.orders.set('order-reassigned-reject', order);
-
-        const action = makeRecord({
-          actionType: 'reject',
-          targetOrderId: 'order-reassigned-reject',
-          expectedVersion: 3,
-        });
-        mockState.records.set('reassigned-reject-action', action);
-        attachMethods(action);
-
-        mockRejectOrder.mockRejectedValue(new ApiError(
-          'rejectOrder failed: 409 - body',
-          409,
-          'ORDER_REASSIGNED',
-          { code: 'ORDER_REASSIGNED', message: 'Order reassigned' },
-        ));
-
-        const results = await drainPendingActions();
-        expect(results[0].status).toBe('conflict');
-        // Aksi dihapus
-        expect(mockState.records.has('reassigned-reject-action')).toBe(false);
-        // Order dapat last_conflict_reason
-        const updated = mockState.orders.get('order-reassigned-reject')!;
-        expect(updated._raw.last_conflict_reason).toBe('reassigned');
-        expect(typeof updated._raw.last_conflict_at).toBe('number');
-        // Baris ditutup _status synced dan _changed kosong
-        expect(updated._raw._status).toBe('synced');
-        expect(updated._raw._changed).toBe('');
-      });
-
       test('cancel 409 ORDER_REASSIGNED: aksi dihapus, order dapat last_conflict_reason "reassigned"', async () => {
         const order = {
           id: 'order-reassigned-cancel',
@@ -1651,40 +1320,6 @@ describe('outbox', () => {
         expect(updated._raw.last_conflict_reason).toBe('cancel-cod-captured');
         expect(typeof updated._raw.last_conflict_at).toBe('number');
       });
-
-      test('reject 409 COD_ALREADY_CAPTURED: aksi dihapus, order dapat last_conflict_reason "cancel-cod-captured"', async () => {
-        const order = {
-          id: 'order-reject-cod-captured',
-          _raw: { id: 'order-reject-cod-captured', _status: 'synced' },
-          status: 'OUT_FOR_DELIVERY',
-          serverVersion: 8,
-        };
-        mockState.orders.set('order-reject-cod-captured', order);
-
-        const action = makeRecord({
-          actionType: 'reject',
-          targetOrderId: 'order-reject-cod-captured',
-          expectedVersion: 8,
-        });
-        mockState.records.set('reject-cod-captured-action', action);
-        attachMethods(action);
-
-        mockRejectOrder.mockRejectedValue(new ApiError(
-          'rejectOrder failed: 409 - body',
-          409,
-          'COD_ALREADY_CAPTURED',
-          { code: 'COD_ALREADY_CAPTURED', message: 'm' },
-        ));
-
-        const results = await drainPendingActions();
-        expect(results[0].status).toBe('conflict');
-        expect(mockState.records.has('reject-cod-captured-action')).toBe(false);
-        const updated = mockState.orders.get('order-reject-cod-captured')!;
-        expect(updated._raw.last_conflict_reason).toBe('cancel-cod-captured');
-        expect(typeof updated._raw.last_conflict_at).toBe('number');
-        expect(updated._raw._status).toBe('synced');
-        expect(updated._raw._changed).toBe('');
-      });
     });
 
     describe('4xx non-409: status failed, tidak dikirim ulang', () => {
@@ -1747,9 +1382,9 @@ describe('outbox', () => {
 
       test('cancel 401: aksi kembali pending dan putaran berhenti', async () => {
         const action1 = makeRecord({ actionType: 'cancel', targetOrderId: 'order-cancel-401', payloadJson: { reason: 'r' } });
-        const action2 = makeRecord({ actionType: 'reject', targetOrderId: 'order-reject-401', expectedVersion: 1 });
+        const action2 = makeRecord({ actionType: 'cancel', targetOrderId: 'order-cancel-401-kedua', expectedVersion: 1 });
         mockState.records.set('cancel-401-action', action1);
-        mockState.records.set('reject-401-action', action2);
+        mockState.records.set('cancel-401-kedua', action2);
         attachMethods(action1);
         attachMethods(action2);
 
@@ -1758,8 +1393,8 @@ describe('outbox', () => {
         const results = await drainPendingActions();
         expect(results[0].status).toBe('failed');
         expect(results[0].stopDrain).toBe(true);
-        expect(mockRejectOrder).not.toHaveBeenCalled();
-        expect(mockState.records.get('reject-401-action')!.status).toBe('pending');
+        expect(mockCancelOrder).toHaveBeenCalledTimes(1);
+        expect(mockState.records.get('cancel-401-kedua')!.status).toBe('pending');
         expect(mockState.records.get('cancel-401-action')!.status).toBe('pending');
       });
     });
@@ -1784,7 +1419,7 @@ describe('outbox', () => {
 
       test('galat jaringan pada aksi pertama: aksi kedua tidak dikirim di putaran itu', async () => {
         const action1 = makeRecord({ actionType: 'cancel', targetOrderId: 'order-net-1', payloadJson: { reason: 'r' } });
-        const action2 = makeRecord({ actionType: 'reject', targetOrderId: 'order-net-2', expectedVersion: 1 });
+        const action2 = makeRecord({ actionType: 'cancel', targetOrderId: 'order-net-2', expectedVersion: 1 });
         mockState.records.set('net-1-action', action1);
         mockState.records.set('net-2-action', action2);
         attachMethods(action1);
@@ -1797,7 +1432,7 @@ describe('outbox', () => {
         expect(results[0].status).toBe('failed');
         expect(results[0].stopDrain).toBe(true);
         // Aksi kedua TIDAK diproses (stopDrain)
-        expect(mockRejectOrder).not.toHaveBeenCalled();
+        expect(mockCancelOrder).toHaveBeenCalledTimes(1);
         // Aksi kedua tetap 'pending' untuk putaran berikutnya
         expect(mockState.records.get('net-2-action')!.status).toBe('pending');
       });
@@ -2138,79 +1773,6 @@ describe('outbox', () => {
       });
     });
 
-    describe('sukses cancel/reject: orderConflict TIDAK dipancarkan', () => {
-      test('reject sukses: pool-refresh tetap, orderConflict TIDAK dipancarkan', async () => {
-        const order = {
-          id: 'order-reject-success-noconflict',
-          _raw: { id: 'order-reject-success-noconflict', _status: 'synced' },
-          status: 'PREPARING',
-          serverVersion: 1,
-        };
-        mockState.orders.set('order-reject-success-noconflict', order);
-
-        const action = makeRecord({
-          actionType: 'reject',
-          targetOrderId: 'order-reject-success-noconflict',
-          expectedVersion: 1,
-        });
-        mockState.records.set('reject-success-noconflict-action', action);
-        attachMethods(action);
-
-        mockRejectOrder.mockResolvedValue({
-          id: 'order-reject-success-noconflict',
-          status: 'ASSIGNED',
-          version: 2,
-        });
-
-        await drainPendingActions();
-        // pool-refresh tetap
-        expect(syncEvents.emit).toHaveBeenCalledWith('pool-refresh', expect.objectContaining({
-          orderId: 'order-reject-success-noconflict',
-        }));
-        // orderConflict TIDAK dipancarkan
-        const orderConflictCalls = (syncEvents.emit as jest.Mock).mock.calls.filter(
-          ([event]) => event === 'orderConflict',
-        );
-        expect(orderConflictCalls).toHaveLength(0);
-      });
-
-      test('cancel sukses: pool-refresh tetap, orderConflict TIDAK dipancarkan', async () => {
-        const order = {
-          id: 'order-cancel-success-noconflict',
-          _raw: { id: 'order-cancel-success-noconflict', _status: 'synced' },
-          status: 'PREPARING',
-          serverVersion: 1,
-        };
-        mockState.orders.set('order-cancel-success-noconflict', order);
-
-        const action = makeRecord({
-          actionType: 'cancel',
-          targetOrderId: 'order-cancel-success-noconflict',
-          expectedVersion: 1,
-          payloadJson: { reason: 'r' },
-        });
-        mockState.records.set('cancel-success-noconflict-action', action);
-        attachMethods(action);
-
-        mockCancelOrder.mockResolvedValue({
-          id: 'order-cancel-success-noconflict',
-          status: 'ASSIGNED',
-          version: 2,
-          cancelledBy: 'driver-123',
-          cancelReason: 'r',
-        });
-
-        await drainPendingActions();
-        expect(syncEvents.emit).toHaveBeenCalledWith('pool-refresh', expect.objectContaining({
-          orderId: 'order-cancel-success-noconflict',
-        }));
-        const orderConflictCalls = (syncEvents.emit as jest.Mock).mock.calls.filter(
-          ([event]) => event === 'orderConflict',
-        );
-        expect(orderConflictCalls).toHaveLength(0);
-      });
-    });
-
     describe('retryFailedAction / discardFailedAction', () => {
       // retryFailedAction mengubah aksi ke 'pending' lalu memanggil
       // drainPendingActions, jadi yang diperiksa adalah aksi itu ikut dikirim.
@@ -2251,16 +1813,6 @@ describe('outbox', () => {
         await discardFailedAction('discard-action-id');
 
         expect(mockState.records.has('discard-action-id')).toBe(false);
-      });
-
-      test('discardFailedAction: aksi failed reject -> dihapus', async () => {
-        const action = makeRecord({ id: 'discard-reject-id', actionType: 'reject', targetOrderId: 'order-discard-reject', expectedVersion: 1, status: 'failed' });
-        mockState.records.set('discard-reject-id', action);
-        attachMethods(action);
-
-        await discardFailedAction('discard-reject-id');
-
-        expect(mockState.records.has('discard-reject-id')).toBe(false);
       });
 
       test('discardFailedAction: aksi COD failed TIDAK dihapus', async () => {
@@ -2774,7 +2326,7 @@ describe('outbox', () => {
 
         await drainPendingActions();
 
-        // Cancel dihapus (writeRejectConflictAndDelete).
+        // Cancel dihapus (writeConflictAndDelete).
         expect(mockState.records.has('cancel-action')).toBe(false);
         // Aksi update_status untuk order itu ikut dihapus.
         expect(mockState.records.has('cancel-status-action')).toBe(false);
@@ -2826,7 +2378,7 @@ describe('outbox', () => {
 
         // COD menjadi yatim.
         expect(mockState.records.get('orphan-cod')!.status).toBe('orphaned_reported');
-        // DELIVERED hilang (markActionOrphaned menghapus semua update_status/cancel/reject untuk order).
+        // DELIVERED hilang (markActionOrphaned menghapus semua update_status/cancel untuk order).
         expect(mockState.records.has('orphan-deliver')).toBe(false);
         // flagOrphanedCod dipanggil.
         expect(flagOrphanedCod).toHaveBeenCalled();

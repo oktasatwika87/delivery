@@ -96,7 +96,7 @@ describe('hitungan antrean bilah koneksi', () => {
     });
     await seedAksi(db, {
       id: 'pa-gagal',
-      actionType: 'reject',
+      actionType: 'cancel',
       targetOrderId: 'order-1',
       status: 'failed',
       createdAt: SEKARANG,

@@ -189,9 +189,6 @@ function teksAksiGagal(action: PendingActionModel): string | null {
   if (action.actionType === 'cancel') {
     return 'Pembatalan ditolak server dan tidak dicoba lagi otomatis.';
   }
-  if (action.actionType === 'reject') {
-    return 'Penolakan order ditolak server dan tidak dicoba lagi otomatis.';
-  }
   if (action.actionType === 'update_status') {
     // Teks per target yang dituju aksi. Target yang tidak terbaca
     // (payload korup) memakai pesan bawaan.
@@ -233,8 +230,8 @@ function duaAksi(pertama: BannerAction, kedua: BannerAction): readonly [BannerAc
 }
 
 /**
- * Tombol banner aksi gagal. Cancel, reject, dan update_status punya tombol
- * Coba lagi dan Abaikan; COD hanya Coba lagi karena tidak bisa dibuang.
+ * Tombol banner aksi gagal. Cancel dan update_status punya tombol Coba
+ * lagi dan Abaikan; COD hanya Coba lagi karena tidak bisa dibuang.
  * Jenis lain tidak tampil.
  */
 function tombolAksiGagal(
@@ -249,11 +246,7 @@ function tombolAksiGagal(
   if (action.actionType === 'collect_cod') {
     return satuAksi(cobaLagi);
   }
-  if (
-    action.actionType === 'cancel' ||
-    action.actionType === 'reject' ||
-    action.actionType === 'update_status'
-  ) {
+  if (action.actionType === 'cancel' || action.actionType === 'update_status') {
     return duaAksi(cobaLagi, {
       label: 'Abaikan',
       onPress: () => {
@@ -474,7 +467,7 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   const codCaptured = payments.some(
     (p) => p.method === PaymentMethod.CASH && p.status === PaymentStatus.CAPTURED,
   );
-  // failedActions: aksi 'failed' jenis apa pun (cancel, reject, update_status, COD).
+  // failedActions: aksi 'failed' jenis apa pun (cancel, update_status, COD).
   const failedActions = pendingActions.filter((a) => a.status === 'failed');
   // hasFailedOrOrphanedAction: ada aksi 'failed' atau yatim untuk order ini.
   // Tombol aksi (Mulai antar, COD, Selesai diantar, Batalkan) tidak tampil
@@ -524,8 +517,8 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
 
   /**
    * Terima Tunai (COD): displayStatus OUT_FOR_DELIVERY, order milik driver,
-   * COD belum tercatat, tidak ada aksi collect_cod, cancel, atau reject
-   * yang antre, dan tidak ada aksi 'failed' atau yatim. Mulai antar yang
+   * COD belum tercatat, tidak ada aksi collect_cod atau cancel yang
+   * antre, dan tidak ada aksi 'failed' atau yatim. Mulai antar yang
    * masih antre tidak menghalangi, karena displayStatus sudah
    * OUT_FOR_DELIVERY.
    */
@@ -534,7 +527,7 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
     if (!currentUserId || order.driverId !== currentUserId) return false;
     if (codCaptured) return false;
     if (pendingActions.some((a) => a.actionType === 'collect_cod')) return false;
-    if (pendingActions.some((a) => a.actionType === 'cancel' || a.actionType === 'reject')) return false;
+    if (pendingActions.some((a) => a.actionType === 'cancel')) return false;
     if (hasFailedOrOrphanedAction) return false;
     return true;
   };
@@ -544,7 +537,7 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
    * aksi outbox apa pun untuk order ini.
    * Selesai diantar: displayStatus OUT_FOR_DELIVERY, COD tercatat (payment
    * CAPTURED) atau ada aksi collect_cod aktif ('pending'/'syncing'),
-   * tidak ada aksi cancel/reject, tidak ada aksi 'failed' atau yatim.
+   * tidak ada aksi cancel, tidak ada aksi 'failed' atau yatim.
    * Mulai antar yang masih antre tidak menghalangi: displayStatus
    * OUT_FOR_DELIVERY berarti Mulai antar sudah diantre atau terkirim.
    */
@@ -556,10 +549,10 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
       return true;
     }
     if (displayStatus === OrderStatus.OUT_FOR_DELIVERY) {
-      // Selesai diantar: aksi cancel/reject/failed/yatim tetap menghalangi,
+      // Selesai diantar: aksi cancel/failed/yatim tetap menghalangi,
       // tapi aksi collect_cod aktif tidak (driver bisa lanjut mengetuk
       // Selesai diantar saat COD-nya antre).
-      if (pendingActions.some((a) => a.actionType === 'cancel' || a.actionType === 'reject')) return false;
+      if (pendingActions.some((a) => a.actionType === 'cancel')) return false;
       if (hasFailedOrOrphanedAction) return false;
       if (!codCaptured &&
           !pendingActions.some((a) =>

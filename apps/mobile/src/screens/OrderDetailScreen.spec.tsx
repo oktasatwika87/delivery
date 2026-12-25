@@ -102,7 +102,7 @@ const STALE_THRESHOLD_MS = 60 * 60 * 1000;
 // Minimal shape pending action buat test mock, hanya field yang dipakai tes.
 interface MockPendingAction {
   id: string;
-  actionType?: 'reject' | 'cancel' | 'collect_cod' | 'update_status';
+  actionType?: 'cancel' | 'collect_cod' | 'update_status';
   status?: 'pending' | 'syncing' | 'failed' | 'orphaned_needs_review';
   createdAt: Date | number | string;
   payloadJson?: unknown;
@@ -1152,13 +1152,6 @@ describe('Chat and Map button visibility', () => {
   });
 });
 
-// Tests: OrderConflictBanner suppression
-// orderConflict event dari processReject/processCancel menyebabkan banner "Status
-// diperbarui server". Kalau ada pending action, event ini terjadi karena aksi
-// driver sendiri (reject/cancel yang sukses), jadi banner dit-suppress via
-// !hasPending gate di JSX. Tidak dites di sini karena butuh syncEvents mock
-// yang lengkap, sudah ter-cover desain.
-
 // Tests: Item Price Display
 
 describe('Item price display', () => {
@@ -1831,6 +1824,29 @@ describe('syarat tombol mengikuti payment CAPTURED', () => {
     expect(queryByText('Batalkan Order')).toBeNull();
   });
 
+  test.each([
+    ['Terima Tunai (COD)', PaymentStatus.PENDING],
+    ['Selesai diantar', PaymentStatus.CAPTURED],
+  ])('%s hilang selama pembatalan masih antre', async (tombol, status) => {
+    mockPayments.push({ id: 'cod-1', orderId: 'order-123', method: PaymentMethod.CASH, status });
+    Object.assign(mockOrder, { status: OrderStatus.OUT_FOR_DELIVERY, driverId: 'driver-456' });
+
+    const { queryByText, findByText } = renderScreen();
+    await act(async () => {
+      paymentsSubscriptionCallback?.([...mockPayments]);
+    });
+    expect(await findByText(tombol)).toBeTruthy();
+
+    await act(async () => {
+      pendingActionsSubscriptionCallback?.([
+        { id: 'batal-1', actionType: 'cancel', status: 'pending', createdAt: new Date() },
+      ]);
+    });
+    await waitFor(() => {
+      expect(queryByText(tombol)).toBeNull();
+    });
+  });
+
   // Payment CASH PENDING (misalnya sisa laporan COD yatim driver sebelumnya)
   // bukan COD tercatat: Selesai diantar tidak tampil, COD tampil.
   test('payment CASH PENDING: Selesai diantar tidak tampil, COD tampil', async () => {
@@ -2261,7 +2277,7 @@ describe('displayStatus dan syarat tombol dari aksi status antre', () => {
       expect(getByText('Sedang diantar')).toBeTruthy();
     });
     // COD tampil (displayStatus OUT_FOR_DELIVERY, tidak ada aksi collect_cod
-    // yang menghalangi, tidak ada aksi cancel/reject/failed/yatim).
+    // yang menghalangi, tidak ada aksi cancel/failed/yatim).
     expect(getByText('Terima Tunai (COD)')).toBeTruthy();
     // Mulai antar/Selesai diantar/Batalkan TIDAK tampil.
     expect(queryByText('Mulai antar')).toBeNull();

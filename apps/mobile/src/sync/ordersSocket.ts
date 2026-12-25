@@ -41,7 +41,6 @@ import type {
   OrderAvailablePayload,
   OrderUnavailablePayload,
   OrderAcceptedPayload,
-  OrderRejectedPayload,
   OrderCancelledPayload,
   OrderCodCollectedPayload,
   OrderStatusUpdatedPayload,
@@ -69,7 +68,6 @@ export type {
   OrderAvailablePayload,
   OrderUnavailablePayload,
   OrderAcceptedPayload,
-  OrderRejectedPayload,
   OrderCancelledPayload,
   OrderCodCollectedPayload,
   OrderStatusUpdatedPayload,
@@ -80,7 +78,6 @@ export type OrdersSocketEvent =
   | 'orderAvailable'
   | 'orderUnavailable'
   | 'orderAccepted'
-  | 'orderRejected'
   | 'orderCancelled'
   | 'orderCodCollected'
   | 'orderStatusUpdated'
@@ -268,10 +265,6 @@ class OrdersSocketManager {
         this.emit('orderAccepted', payload);
       });
 
-      socket.on('order:rejected', (payload: OrderRejectedPayload) => {
-        this.emit('orderRejected', payload);
-      });
-
       socket.on('order:cancelled', (payload: OrderCancelledPayload) => {
         this.emit('orderCancelled', payload);
       });
@@ -359,16 +352,6 @@ class OrdersSocketManager {
    */
   onOrderAccepted(callback: (payload: OrderAcceptedPayload) => void): () => void {
     return this.on<OrderAcceptedPayload>('orderAccepted', callback);
-  }
-
-  /**
-   * Subscribe ke order:rejected event (customer-side).
-   * Fire ketika driver reject, order balik ke pool (ASSIGNED + driverId null,
-   * BUKAN CANCELLED/terminal, dan BUKAN CONFIRMED lagi, lihat order-events.ts
-   * untuk riwayat lengkap kenapa).
-   */
-  onOrderRejected(callback: (payload: OrderRejectedPayload) => void): () => void {
-    return this.on<OrderRejectedPayload>('orderRejected', callback);
   }
 
   /**

@@ -131,7 +131,7 @@ describe('deriveOrderSyncView', () => {
   it('ada aksi gagal: status baris dipakai dan lencana ditolak server', async () => {
     await seedAksi(db, {
       id: 'pa-gagal',
-      actionType: 'reject',
+      actionType: 'cancel',
       targetOrderId: 'order-1',
       status: 'failed',
       createdAt: SEKARANG,
@@ -224,7 +224,7 @@ describe('deriveOrderSyncView', () => {
   it('hanya aksi gagal: lencana ditolak server', async () => {
     await seedAksi(db, {
       id: 'pa-gagal',
-      actionType: 'reject',
+      actionType: 'cancel',
       targetOrderId: 'order-1',
       status: 'failed',
       createdAt: SEKARANG,
@@ -239,7 +239,7 @@ describe('deriveOrderSyncView', () => {
   it('aksi gagal bersama aksi aktif basi tetap ditolak server', async () => {
     await seedAksi(db, {
       id: 'pa-gagal',
-      actionType: 'reject',
+      actionType: 'cancel',
       targetOrderId: 'order-1',
       status: 'failed',
       createdAt: SEKARANG,
@@ -339,7 +339,7 @@ describe('keadaan antrean di deriveOrderSyncView', () => {
   it('aksi gagal bersama aksi pending: lencana ditolak server, antrean tetap menunggu', async () => {
     await seedAksi(db, {
       id: 'pa-gagal-antrean',
-      actionType: 'reject',
+      actionType: 'cancel',
       targetOrderId: 'order-1',
       status: 'failed',
       createdAt: SEKARANG,

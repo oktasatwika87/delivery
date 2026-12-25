@@ -86,7 +86,6 @@ export function useSegarkanBeranda(terlihat: boolean): SegarkanBeranda {
   useEffect(() => {
     const lepas = [
       ordersSocket.onOrderAccepted(mintaPull),
-      ordersSocket.onOrderRejected(mintaPull),
       ordersSocket.onOrderCancelled(mintaPull),
       ordersSocket.onOrderStatusUpdated(mintaPull),
     ];
