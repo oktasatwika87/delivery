@@ -6,6 +6,8 @@
 
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
+// failed_sync_attempts di orders dan payments tidak dipakai lagi. Kolomnya
+// dibiarkan supaya tidak perlu migrasi.
 export const schema = appSchema({
   version: 9,
   tables: [

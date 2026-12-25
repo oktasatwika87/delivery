@@ -1,17 +1,9 @@
 /**
- * Acara dari lapisan sinkron untuk layar dan App, misalnya konflik order dan
- * sesi yang berakhir. Satu pemancar untuk seluruh app.
+ * Acara dari lapisan sinkron untuk layar dan App, misalnya order yang
+ * lepas dan sesi yang berakhir. Satu pemancar untuk seluruh app.
  */
 
 import { PemancarAcara } from './pemancarAcara';
-
-export interface OrderConflictEvent {
-  orderId: string;
-  reason: 'reassigned' | 'order-status-conflict' | 'rejected-oc' | 'cancelled-by-server';
-  serverStatus: string;
-  serverChangedAt: string;
-  ackReason?: string; // dari server, kalau ada
-}
 
 /**
  * Dipancarkan saat server menolak token (HTTP 401 atau socket ditolak).
@@ -25,10 +17,6 @@ export interface AuthExpiredEvent {
   token: string;
 }
 
-type NamaAcara =
-  | 'orderConflict'
-  | 'orderRejected'
-  | 'pool-refresh'
-  | 'auth-expired';
+type NamaAcara = 'pool-refresh' | 'auth-expired';
 
 export const syncEvents = new PemancarAcara<NamaAcara>();

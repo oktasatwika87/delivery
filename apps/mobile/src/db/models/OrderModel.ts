@@ -16,7 +16,6 @@ export class OrderModel extends Model {
   @text('notes') notes?: string | null;
   @field('server_version') serverVersion!: number;
   @date('deleted_at') deletedAt?: Date | null;
-  @field('failed_sync_attempts') failedSyncAttempts!: number;
   @text('cancelled_by') cancelledBy?: string | null;
   @text('cancel_reason') cancelReason?: string | null;
 

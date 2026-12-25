@@ -1,8 +1,8 @@
 import type { Model } from '@nozbe/watermelondb';
 
 /**
- * Tutup baris yang isinya sudah sama dengan server, supaya tidak ikut dikirim
- * di sinkron berikutnya.
+ * Tutup baris yang isinya sudah sama dengan server. Pesan chat yang tidak
+ * ditutup ikut dikirim lagi di sinkron berikutnya.
  *
  * Dipanggil paling akhir di dalam prepareUpdate, karena setiap kolom yang
  * diubah sesudahnya menandai baris itu kotor lagi.

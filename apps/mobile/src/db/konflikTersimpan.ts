@@ -13,7 +13,7 @@ export type AlasanKonflik =
 
 /**
  * Siapkan pencatatan konflik ke satu order, lalu tutup barisnya sebagai
- * tersinkron supaya kolom yang cuma ada di HP ini tidak ikut dikirim.
+ * tersinkron, karena kolom yang berubah cuma ada di HP ini.
  *
  * 'released' dan 'reassigned' berarti order bukan milik driver lagi, jadi
  * driver_id dikosongkan supaya baris keluar dari Order Saya dan tombolnya

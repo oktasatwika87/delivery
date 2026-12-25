@@ -10,7 +10,6 @@ import { OrderDetailScreen } from './OrderDetailScreen';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { JARAK_BILAH_BAWAH } from '../components/ScreenFrame';
-import { syncEvents } from '../sync/syncEvents';
 import { InitialWindowProvider } from '../components/motion/InitialWindow';
 import { hapticDelivered } from '../haptics';
 import { OrderStatus, PaymentMethod, PaymentStatus } from '@delivery/shared';
@@ -795,117 +794,6 @@ describe('COD button behavior (outbox wiring)', () => {
       fireEvent.press(getByLabelText('Ya, uang diterima'));
     });
     expect(mockEnqueueCollectCod).toHaveBeenCalledTimes(2);
-  });
-});
-
-// Tests: Failed Payment Banner
-
-describe('Failed Payment Banner', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockGetCurrentUserId.mockResolvedValue('driver-456');
-    mockPayments.length = 0; // reset payments
-    paymentsSubscriptionCallback = null; // reset subscription
-    mockPaymentsQuery = null; // reset query mock
-  });
-
-  test('shows banner when payment status is FAILED', async () => {
-    Object.assign(mockOrder, { status: OrderStatus.OUT_FOR_DELIVERY, driverId: 'driver-456' });
-    mockPayments.push({
-      id: 'payment-failed-1',
-      orderId: 'order-123',
-      method: PaymentMethod.CASH,
-      status: PaymentStatus.FAILED,
-    });
-
-    const { getByText } = renderScreen();
-    await waitFor(() => {
-      expect(getByText('COD gagal diverifikasi. Hubungi support kalau uang tunai sudah di tangan.')).toBeTruthy();
-    });
-  });
-
-  test('does NOT show banner when no FAILED payments', async () => {
-    Object.assign(mockOrder, { status: OrderStatus.OUT_FOR_DELIVERY, driverId: 'driver-456' });
-    mockPayments.push({
-      id: 'payment-ok-1',
-      orderId: 'order-123',
-      method: PaymentMethod.CASH,
-      status: PaymentStatus.CAPTURED,
-    });
-
-    const { queryByText } = renderScreen();
-    await waitFor(() => {
-      expect(queryByText('COD gagal diverifikasi. Hubungi support kalau uang tunai sudah di tangan.')).toBeNull();
-    });
-  });
-
-  test('banner shows independent of order status (even when order is CANCELLED)', async () => {
-    Object.assign(mockOrder, { status: OrderStatus.CANCELLED, driverId: 'driver-456' });
-    mockPayments.push({
-      id: 'payment-failed-2',
-      orderId: 'order-123',
-      method: PaymentMethod.CASH,
-      status: PaymentStatus.FAILED,
-    });
-
-    const { getByText } = renderScreen();
-    await waitFor(() => {
-      expect(getByText('COD gagal diverifikasi. Hubungi support kalau uang tunai sudah di tangan.')).toBeTruthy();
-    });
-  });
-
-  test('banner can be dismissed', async () => {
-    Object.assign(mockOrder, { status: OrderStatus.OUT_FOR_DELIVERY, driverId: 'driver-456' });
-    mockPayments.push({
-      id: 'payment-failed-3',
-      orderId: 'order-123',
-      method: PaymentMethod.CASH,
-      status: PaymentStatus.FAILED,
-    });
-
-    const { getByText, queryByText, getByLabelText } = renderScreen();
-    await waitFor(() => {
-      expect(getByText('COD gagal diverifikasi. Hubungi support kalau uang tunai sudah di tangan.')).toBeTruthy();
-    });
-
-    // Press dismiss button
-    await act(async () => {
-      fireEvent.press(getByLabelText('Tutup'));
-    });
-
-    await waitFor(() => {
-      expect(queryByText('COD gagal diverifikasi. Hubungi support kalau uang tunai sudah di tangan.')).toBeNull();
-    });
-  });
-
-  test('banner reappears on screen re-mount when payment still FAILED', async () => {
-    Object.assign(mockOrder, { status: OrderStatus.OUT_FOR_DELIVERY, driverId: 'driver-456' });
-    mockPayments.push({
-      id: 'payment-failed-4',
-      orderId: 'order-123',
-      method: PaymentMethod.CASH,
-      status: PaymentStatus.FAILED,
-    });
-
-    const { getByText, queryByText, getByLabelText } = renderScreen();
-    await waitFor(() => {
-      expect(getByText('COD gagal diverifikasi. Hubungi support kalau uang tunai sudah di tangan.')).toBeTruthy();
-    });
-
-    // Dismiss
-    await act(async () => {
-      fireEvent.press(getByLabelText('Tutup'));
-    });
-
-    await waitFor(() => {
-      expect(queryByText('COD gagal diverifikasi. Hubungi support kalau uang tunai sudah di tangan.')).toBeNull();
-    });
-
-    // Simulate re-mount by re-rendering
-    const { getByText: getByText2 } = renderScreen();
-    await waitFor(() => {
-      expect(getByText2('COD gagal diverifikasi. Hubungi support kalau uang tunai sudah di tangan.')).toBeTruthy();
-    });
   });
 });
 
@@ -2088,19 +1976,6 @@ describe('LastConflictBanner menampilkan teks per alasan', () => {
     });
   });
 
-  test('sync-rejected: tampil banner', async () => {
-    setLastConflict('sync-rejected');
-    Object.assign(mockOrder, { status: OrderStatus.ASSIGNED, driverId: 'driver-456' });
-    const { getByText } = renderScreen();
-    await waitFor(() => {
-      expect(
-        getByText(
-          /Perubahan data order ini di HP ditolak server\. Kalau data order terlihat salah, hubungi support\./,
-        ),
-      ).toBeTruthy();
-    });
-  });
-
   test('LastConflictBanner alasan lain: teks bawaan', async () => {
     setLastConflict('unknown-reason');
     Object.assign(mockOrder, { status: OrderStatus.ASSIGNED, driverId: 'driver-456' });
@@ -2965,23 +2840,6 @@ describe('banner detail order', () => {
     jest.useRealTimers();
   });
 
-  test('payment gagal: banner danger ada tombol tutup', async () => {
-    Object.assign(mockOrder, { status: OrderStatus.OUT_FOR_DELIVERY, driverId: 'driver-456' });
-    mockPayments.push({
-      id: 'payment-gagal',
-      orderId: 'order-123',
-      method: PaymentMethod.CASH,
-      status: PaymentStatus.FAILED,
-    });
-
-    const { UNSAFE_getAllByType } = renderScreen();
-    await waitFor(() => {
-      const banner = UNSAFE_getAllByType(Banner)[0];
-      expect(banner.props.tone).toBe('danger');
-      expect(banner.props.onClose).toBeDefined();
-    });
-  });
-
   test('COD yatim: banner danger tanpa tombol tutup dan tanpa tombol aksi', async () => {
     mockPendingActions.push({
       id: 'cod-yatim',
@@ -3039,7 +2897,7 @@ describe('banner detail order', () => {
     Object.assign(mockOrder, {
       status: OrderStatus.ASSIGNED,
       driverId: 'driver-456',
-      lastConflictReason: 'sync-rejected',
+      lastConflictReason: 'cancelled-by-server',
       lastConflictAt: Date.now(),
     });
 
@@ -3144,84 +3002,12 @@ describe('banner detail order', () => {
     expect(queryByText('Menunggu sinkronisasi')).toBeNull();
   });
 
-  test('konflik status dari server: banner info dengan label status driver', async () => {
-    Object.assign(mockOrder, { status: OrderStatus.ASSIGNED, driverId: 'driver-456' });
-    const { getByText, UNSAFE_getAllByType } = renderScreen();
-
-    await act(async () => {
-      syncEvents.emit('orderConflict', {
-        orderId: 'order-123',
-        reason: 'order-status-conflict',
-        serverStatus: 'OUT_FOR_DELIVERY',
-        serverChangedAt: new Date().toISOString(),
-      });
-    });
-    await waitFor(() => {
-      expect(getByText('Status order diperbarui server, sekarang sedang diantar.')).toBeTruthy();
-    });
-    const banner = UNSAFE_getAllByType(Banner)[0];
-    expect(banner.props.tone).toBe('info');
-  });
-
-  test('konflik status dari server dengan status tak dikenal: teks umum', async () => {
-    Object.assign(mockOrder, { status: OrderStatus.ASSIGNED, driverId: 'driver-456' });
-    const { getByText } = renderScreen();
-
-    await act(async () => {
-      syncEvents.emit('orderConflict', {
-        orderId: 'order-123',
-        reason: 'order-status-conflict',
-        serverStatus: 'entah',
-        serverChangedAt: new Date().toISOString(),
-      });
-    });
-    await waitFor(() => {
-      expect(getByText('Status order diperbarui server.')).toBeTruthy();
-    });
-  });
-
-  test('konflik reassigned: banner danger dan bisa ditutup', async () => {
-    Object.assign(mockOrder, { status: OrderStatus.ASSIGNED, driverId: 'driver-456' });
-    const { getByText, queryByText, getByLabelText, UNSAFE_getAllByType } = renderScreen();
-
-    await act(async () => {
-      syncEvents.emit('orderConflict', {
-        orderId: 'order-123',
-        reason: 'reassigned',
-        serverStatus: 'OUT_FOR_DELIVERY',
-        serverChangedAt: new Date().toISOString(),
-      });
-    });
-    await waitFor(() => {
-      expect(getByText('Order ini sudah dipindahkan ke driver lain.')).toBeTruthy();
-    });
-    expect(UNSAFE_getAllByType(Banner)[0].props.tone).toBe('danger');
-
-    await act(async () => {
-      fireEvent.press(getByLabelText('Tutup'));
-    });
-    await waitFor(() => {
-      expect(queryByText('Order ini sudah dipindahkan ke driver lain.')).toBeNull();
-    });
-  });
-
-  test('tidak ada kode status mentah di layar, juga saat ada konflik', async () => {
+  test('tidak ada kode status mentah di layar', async () => {
     Object.assign(mockOrder, { status: OrderStatus.OUT_FOR_DELIVERY, driverId: 'driver-456' });
-    const { queryByText } = renderScreen();
+    const { findAllByText, queryByText } = renderScreen();
 
+    expect((await findAllByText('Sedang diantar')).length).toBeGreaterThan(0);
     expect(queryByText(/OUT_FOR_DELIVERY|OUT FOR_DELIVERY/)).toBeNull();
-
-    await act(async () => {
-      syncEvents.emit('orderConflict', {
-        orderId: 'order-123',
-        reason: 'order-status-conflict',
-        serverStatus: 'OUT_FOR_DELIVERY',
-        serverChangedAt: new Date().toISOString(),
-      });
-    });
-    await waitFor(() => {
-      expect(queryByText(/OUT_FOR_DELIVERY|OUT FOR_DELIVERY/)).toBeNull();
-    });
   });
 });
 

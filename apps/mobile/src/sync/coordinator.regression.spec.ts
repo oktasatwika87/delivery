@@ -1731,12 +1731,51 @@ describe('baris yang sudah ada diperbarui dari server', () => {
     );
   });
 
-  it('balasan konflik dari server: kolom order mengikuti serverData, server_version dari balasan, _status synced', async () => {
-    // Baris order lokal sudah dirty, jadi ikut terkirim ke server.
+  it('order dan payment kotor tidak ikut dikirim, pesan chat tetap dikirim', async () => {
     await seedSnakeCaseRow(db, 'orders', ORDER_ID, { ...ORDER_LAMA, _status: 'updated' });
+    await seedSnakeCaseRow(db, 'payments', PAYMENT_ID, { ...PAYMENT_LAMA, _status: 'created' });
+    await seedSnakeCaseRow(db, 'chat_messages', CHAT_ID, { ...CHAT_LAMA, _status: 'created' });
+    pullBatchMock.mockResolvedValue({
+      nextCursor: null,
+      records: [],
+      serverTime: '2026-01-20T10:00:00.000Z',
+    });
+    pushBatchMock.mockReset();
+    pushBatchMock.mockResolvedValue({ acks: [] });
 
-    // Pull pertama tidak membawa apa-apa, supaya baris tetap dirty
-    // sampai flushNow() mengirimnya.
+    await coordinator.start(db);
+    await coordinator.flushNow();
+
+    expect(pushBatchMock).toHaveBeenCalledTimes(1);
+    const dikirim = pushBatchMock.mock.calls[0][0].records;
+    expect(dikirim.map((r: { entityType: string }) => r.entityType)).toEqual(['chat_message']);
+  });
+
+  it('order kotor di HP dibetulkan oleh data dari server', async () => {
+    await seedSnakeCaseRow(db, 'orders', ORDER_ID, {
+      ...ORDER_LAMA,
+      _status: 'updated',
+      _changed: 'status',
+    });
+    pullBatchMock.mockResolvedValue(ORDER_PULL_RESPONSE);
+    pushBatchMock.mockReset();
+
+    await coordinator.start(db);
+    await coordinator.flushNow();
+
+    const row = await db.get<OrderModel>('orders').find(ORDER_ID);
+    expect(row._raw).toMatchObject({
+      status: 'CONFIRMED',
+      server_version: 4,
+      _status: 'synced',
+      _changed: '',
+    });
+    expect(pushBatchMock).not.toHaveBeenCalled();
+  });
+
+  it('balasan konflik dari server: pesan chat mengikuti serverData, server_version dari balasan, _status synced', async () => {
+    // Pesan lokal kotor, jadi ikut dikirim ke server.
+    await seedSnakeCaseRow(db, 'chat_messages', CHAT_ID, { ...CHAT_LAMA, _status: 'updated' });
     pullBatchMock.mockResolvedValue({
       nextCursor: 'cursor-kosong',
       records: [],
@@ -1746,12 +1785,12 @@ describe('baris yang sudah ada diperbarui dari server', () => {
     const pushResponse: SyncPushResponse = {
       acks: [
         {
-          id: ORDER_ID,
-          entityType: 'order',
+          id: CHAT_ID,
+          entityType: 'chat_message',
           status: 'conflict',
           serverVersion: 9,
           serverChangedAt: '2026-02-01T00:00:00.000Z',
-          serverData: ORDER_PAYLOAD_DATA,
+          serverData: CHAT_PAYLOAD_DATA,
         },
       ],
     };
@@ -1760,34 +1799,17 @@ describe('baris yang sudah ada diperbarui dari server', () => {
     await coordinator.start(db);
     await coordinator.flushNow();
 
-    const row = await db.get<OrderModel>('orders').find(ORDER_ID);
-    expect({
-      customer_id: row._getRaw('customer_id'),
-      driver_id: row._getRaw('driver_id'),
-      status: row._getRaw('status'),
-      items_json: row._getRaw('items_json'),
-      address_json: row._getRaw('address_json'),
-      total_cents: row._getRaw('total_cents'),
-      currency: row._getRaw('currency'),
-      notes: row._getRaw('notes'),
-      cancelled_by: row._getRaw('cancelled_by'),
-      cancel_reason: row._getRaw('cancel_reason'),
-      server_version: row._getRaw('server_version'),
-    }).toEqual({
-      customer_id: 'cust-regression-pull-1',
-      driver_id: 'driver-regression-pull-1',
-      status: 'CONFIRMED',
-      items_json: JSON.stringify(ORDER_PAYLOAD_DATA.items),
-      address_json: JSON.stringify(ORDER_PAYLOAD_DATA.deliveryAddress),
-      total_cents: 33333,
-      currency: 'IDR',
-      notes: 'regression order notes',
-      cancelled_by: 'driver-regression-pull-1',
-      cancel_reason: 'regression cancel reason',
+    const row = await db.get<ChatMessageModel>('chat_messages').find(CHAT_ID);
+    expect(row._raw).toMatchObject({
+      room_id: CHAT_PAYLOAD_DATA.roomId,
+      sender_id: CHAT_PAYLOAD_DATA.senderId,
+      body: CHAT_PAYLOAD_DATA.body,
+      attachment_json: JSON.stringify(CHAT_PAYLOAD_DATA.attachment),
+      status: CHAT_PAYLOAD_DATA.status,
       server_version: 9,
+      _status: 'synced',
+      _changed: '',
     });
-    expect(row._raw._status).toBe('synced');
-    expect(row._raw._changed).toBe('');
   });
 
   it('chat diterima server: status SENT, baris tidak ikut terkirim lagi', async () => {

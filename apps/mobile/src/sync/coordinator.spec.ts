@@ -64,7 +64,6 @@ jest.mock('./outbox', () => ({
 
 import { SyncCoordinator } from './coordinator';
 import * as client from './client';
-import type { Payment } from '@delivery/shared';
 
 type SyncRecordPull = {
   entityType: string;
@@ -827,131 +826,6 @@ describe('SyncCoordinator', () => {
   });
 
   describe('resolveAcks()', () => {
-    test('dengan status accepted -> row lokal ter-update, _status synced', async () => {
-      // Setup: ada row lokal yang di-push
-      const pendingRow = createMockRow('order-pushed-1', 'created');
-      pendingRow.serverVersion = 1;
-      state.records.get('orders')!.set('order-pushed-1', pendingRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-pushed-1',
-          status: 'accepted',
-          serverVersion: 2,
-          serverChangedAt: new Date().toISOString(),
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      // Verifikasi: row ter-update dengan serverVersion baru dan _status synced
-      const updated = state.records.get('orders')!.get('order-pushed-1');
-      expect(updated).toBeDefined();
-      expect(updated!.serverVersion).toBe(2);
-      expect(updated!._raw._status).toBe('synced');
-    });
-
-    test('dengan status conflict -> row lokal di-overwrite dengan serverData, _status synced', async () => {
-      // Setup: ada row lokal dengan data lama
-      const localRow = createMockRow('order-conflict-1', 'updated');
-      localRow.status = 'PENDING';
-      localRow.totalCents = 20000;
-      localRow.serverVersion = 1;
-      state.records.get('orders')!.set('order-conflict-1', localRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-conflict-1',
-          status: 'conflict',
-          serverVersion: 10,
-          serverChangedAt: new Date().toISOString(),
-          serverData: {
-            customerId: 'cust-conflict',
-            driverId: 'driver-new',
-            status: 'IN_DELIVERY',
-            items: [{ id: 'item-new', name: 'Mie Goreng', priceCents: 30000, quantity: 1 }],
-            deliveryAddress: { street: 'Jl Baru No. 99', city: 'Bandung' },
-            totalCents: 30000,
-            currency: 'IDR',
-            notes: 'Hot',
-          },
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      // Verifikasi: row di-overwrite dengan data server
-      const overwritten = state.records.get('orders')!.get('order-conflict-1');
-      expect(overwritten).toBeDefined();
-      expect(overwritten!.serverVersion).toBe(10);
-      expect(overwritten!.status).toBe('IN_DELIVERY');
-      expect(overwritten!.totalCents).toBe(30000);
-      expect(overwritten!._raw._status).toBe('synced');
-    });
-
-    test('accept dengan payment entity -> _status synced + domain status CAPTURED', async () => {
-      // Setup: payment row
-      const paymentRow = createMockRow('payment-1', 'created');
-      paymentRow.serverVersion = 1;
-      paymentRow.status = 'PENDING';
-      paymentRow.amountCents = 50000;
-      state.records.get('payments')!.set('payment-1', paymentRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'payment',
-          id: 'payment-1',
-          status: 'accepted',
-          serverVersion: 3,
-          serverChangedAt: new Date().toISOString(),
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      // Verifikasi
-      const updated = state.records.get('payments')!.get('payment-1');
-      expect(updated).toBeDefined();
-      expect(updated!.serverVersion).toBe(3);
-      expect(updated!._raw._status).toBe('synced');
-      // C3 fix: domain status flip ke CAPTURED setelah accepted
-      expect((updated as any).status).toBe('CAPTURED');
-    });
-
-    test('accept dengan payment entity + serverData status -> uses serverData', async () => {
-      // Setup: payment row
-      const paymentRow = createMockRow('payment-2', 'created');
-      paymentRow.serverVersion = 1;
-      paymentRow.status = 'PENDING';
-      paymentRow.amountCents = 50000;
-      state.records.get('payments')!.set('payment-2', paymentRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'payment',
-          id: 'payment-2',
-          status: 'accepted',
-          serverVersion: 3,
-          serverChangedAt: new Date().toISOString(),
-          serverData: {
-            status: 'PENDING', // server says still pending
-          },
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      const updated = state.records.get('payments')!.get('payment-2');
-      // Uses serverData status, not hardcoded CAPTURED
-      expect((updated as any).status).toBe('PENDING');
-    });
-
     test('accept dengan chat_message entity -> _status synced + domain status SENT', async () => {
       // Setup: chat_message row dengan status pending_send
       const chatRow = createMockRow('chat-accepted-1', 'created');
@@ -984,39 +858,6 @@ describe('SyncCoordinator', () => {
       // C3 fix: domain status flip ke SENT setelah accepted
       // Ini yang fix bug 'mengirim...' stuck, sync path sekarang benar flip status
       expect((updated as any).status).toBe('SENT');
-    });
-
-    test('accept dengan order entity -> TIDAK flip domain status (orders have different flow)', async () => {
-      // Setup: order row
-      const orderRow = createMockRow('order-accepted-1', 'created');
-      orderRow.serverVersion = 1;
-      orderRow.status = 'CONFIRMED';
-      orderRow.itemsJson = '[]';
-      orderRow.addressJson = '{}';
-      orderRow.totalCents = 50000;
-      orderRow.currency = 'IDR';
-      state.records.get('orders')!.set('order-accepted-1', orderRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-accepted-1',
-          status: 'accepted',
-          serverVersion: 2,
-          serverChangedAt: new Date().toISOString(),
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      // Verifikasi: order TIDAK punya domain status flip di accepted path
-      const updated = state.records.get('orders')!.get('order-accepted-1');
-      expect(updated).toBeDefined();
-      expect(updated!.serverVersion).toBe(2);
-      expect(updated!._raw._status).toBe('synced');
-      // Order status tetap seperti sebelum, tidak ada perubahan di accepted path
-      expect(updated!.status).toBe('CONFIRMED');
     });
 
     test('conflict dengan chat_message entity -> _status synced', async () => {
@@ -1092,66 +933,6 @@ describe('SyncCoordinator', () => {
       );
       expect(dirtyRecords).toHaveLength(0);
     });
-
-    test('record tidak dianggap dirty setelah resolveAcks accepted', async () => {
-      const pendingRow = createMockRow('order-pending-2', 'created');
-      state.records.get('orders')!.set('order-pending-2', pendingRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-pending-2',
-          status: 'accepted',
-          serverVersion: 2,
-          serverChangedAt: new Date().toISOString(),
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      // Simulasi collectDirty
-      const records = state.records.get('orders');
-      const dirtyRecords = [...(records ?? new Map()).values()].filter(
-        (r) => r._raw._status !== 'synced',
-      );
-      expect(dirtyRecords).toHaveLength(0);
-    });
-
-    test('record tidak dianggap dirty setelah resolveAcks conflict', async () => {
-      const localRow = createMockRow('order-conflict-2', 'updated');
-      state.records.get('orders')!.set('order-conflict-2', localRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-conflict-2',
-          status: 'conflict',
-          serverVersion: 5,
-          serverChangedAt: new Date().toISOString(),
-          serverData: {
-            customerId: 'cust-new',
-            driverId: null,
-            status: 'DELIVERED',
-            items: [],
-            deliveryAddress: {},
-            totalCents: 15000,
-            currency: 'IDR',
-            notes: null,
-          },
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      // Simulasi collectDirty
-      const records = state.records.get('orders');
-      const dirtyRecords = [...(records ?? new Map()).values()].filter(
-        (r) => r._raw._status !== 'synced',
-      );
-      expect(dirtyRecords).toHaveLength(0);
-    });
   });
 
   describe('localRowToSyncRecord, op classification', () => {
@@ -1173,7 +954,7 @@ describe('SyncCoordinator', () => {
       newRow.status = 'pending_send';
 
       // @ts-expect-error - accessing private method for testing
-      const record = coordinator.localRowToSyncRecord(newRow, 'chat_messages');
+      const record = coordinator.localRowToSyncRecord(newRow);
 
       // Assert: harus dikirim sebagai CREATE, bukan UPDATE
       expect(record.op).toBe('create');
@@ -1181,44 +962,27 @@ describe('SyncCoordinator', () => {
       expect(record.id).toBe('chat-new-offline');
     });
 
-    test('record dengan _raw._status="updated" menghasilkan op="update" dan baseVersion=serverVersion', async () => {
-      const updatedRow = createMockRow('order-modified-offline', 'updated');
-      updatedRow.serverVersion = 3;
-      updatedRow.failedSyncAttempts = 0;
-      updatedRow.createdAt = now;
-      updatedRow.updatedAt = now;
-      updatedRow.status = 'CONFIRMED';
-      updatedRow.itemsJson = '[]';
-      updatedRow.addressJson = '{}';
-      updatedRow.totalCents = 10000;
-      updatedRow.currency = 'IDR';
-      updatedRow.notes = null;
+    test.each([
+      ['updated', 'update'],
+      ['deleted', 'delete'],
+    ])('record dengan _raw._status="%s" menghasilkan op="%s" dan baseVersion=serverVersion', (status, op) => {
+      const row = createMockRow('chat-lama', status);
+      Object.assign(row, {
+        serverVersion: 3,
+        createdAt: now,
+        updatedAt: now,
+        clientCreatedAt: now,
+        roomId: 'room-1',
+        senderId: 'user-1',
+        body: 'pesan',
+        status: 'SENT',
+      });
 
       // @ts-expect-error - accessing private method for testing
-      const record = coordinator.localRowToSyncRecord(updatedRow, 'orders');
+      const record = coordinator.localRowToSyncRecord(row);
 
-      expect(record.op).toBe('update');
+      expect(record.op).toBe(op);
       expect(record.baseVersion).toBe(3);
-    });
-
-    test('record dengan _raw._status="deleted" menghasilkan op="delete"', async () => {
-      const deletedRow = createMockRow('payment-deleted-offline', 'deleted');
-      deletedRow.serverVersion = 1;
-      deletedRow.failedSyncAttempts = 0;
-      deletedRow.createdAt = now;
-      deletedRow.updatedAt = now;
-      deletedRow.orderId = 'order-1';
-      deletedRow.idempotencyKey = 'idem-1';
-      deletedRow.method = 'CASH';
-      deletedRow.status = 'COMPLETED';
-      deletedRow.amountCents = 5000;
-      deletedRow.currency = 'IDR';
-      deletedRow.kind = 'PAYMENT';
-
-      // @ts-expect-error - accessing private method for testing
-      const record = coordinator.localRowToSyncRecord(deletedRow, 'payments');
-
-      expect(record.op).toBe('delete');
     });
   });
 
@@ -1279,32 +1043,25 @@ describe('SyncCoordinator', () => {
       expect((updatedRow as any).status).toBe('FAILED');
     });
 
-    test('record yang sudah hit retry cap TIDAK akan dikumpulkan oleh collectDirty (skipped via failedSyncAttempts >= MAX_SYNC_ATTEMPTS)', async () => {
-      // Simulasi: record dengan failedSyncAttempts = 5 sudah di cap.
-      // collectDirty menskip record dengan failedSyncAttempts >= 5.
-      // Test ini memverifikasi state yang collectDirty akan skip.
-      const row = createMockRow('order-capped', 'created');
-      row.serverVersion = 0;
-      row.failedSyncAttempts = 5; // sudah di cap
-      row.createdAt = Date.now();
-      row.updatedAt = Date.now();
-      row.status = 'CONFIRMED';
-      row.itemsJson = '[]';
-      row.addressJson = '{}';
-      row.totalCents = 10000;
-      row.currency = 'IDR';
-      state.records.get('orders')!.set('order-capped', row);
+    test('ack untuk pesan yang tidak ada di HP dilewati, ack sesudahnya tetap diproses', async () => {
+      const row = createMockRow('chat-ada', 'created');
+      state.records.get('chat_messages')!.set('chat-ada', row);
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
-      // collectDirty skip logic: attempts >= 5, continue (skip).
-      // Verifikasi state: row._raw._status tetap 'created' (tidak berubah),
-      // tapi collectDirty akan skip karena failedSyncAttempts >= 5.
-      expect(row.failedSyncAttempts).toBe(5);
-      expect(row._raw._status).toBe('created'); // masih dirty tapi di-skip
-      // Ini adalah state yang collectDirty check: attempts >= MAX_SYNC_ATTEMPTS
-      // Simulasi skip check:
-      const MAX_SYNC_ATTEMPTS = 5;
-      const shouldSkip = row.failedSyncAttempts >= MAX_SYNC_ATTEMPTS;
-      expect(shouldSkip).toBe(true); // confirm skip condition
+      const acks: SyncPushResponse['acks'] = ['chat-hilang', 'chat-ada'].map((id) => ({
+        entityType: 'chat_message',
+        id,
+        status: 'accepted',
+        serverVersion: 1,
+        serverChangedAt: new Date().toISOString(),
+      }));
+
+      // @ts-expect-error - accessing private method for testing
+      await coordinator.resolveAcks(acks, mockDb);
+      warn.mockRestore();
+
+      expect(row.status).toBe('SENT');
+      expect(row._raw._status).toBe('synced');
     });
 
     test('record accepted setelah sebelumnya failed tidak di-count ulang (serverVersion naik)', async () => {
@@ -1337,101 +1094,6 @@ describe('SyncCoordinator', () => {
     });
   });
 
-  describe('payment FAILED surfacing', () => {
-    test('payment domain status menjadi FAILED setelah MAX_SYNC_ATTEMPTS rejections', async () => {
-      const row = createMockRow('payment-perma-fail', 'created');
-      row.serverVersion = 0;
-      row.failedSyncAttempts = 4; // satu lagi akan mentrigger cap
-      row.status = 'CAPTURED';
-      row.orderId = 'order-1';
-      row.idempotencyKey = 'idem-1';
-      row.method = 'CASH';
-      row.amountCents = 50000;
-      row.currency = 'IDR';
-      row.kind = 'PAYMENT';
-      state.records.get('payments')!.set('payment-perma-fail', row);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'payment',
-          id: 'payment-perma-fail',
-          status: 'rejected',
-          reason: 'Server validation error',
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      const updatedRow = state.records.get('payments')!.get('payment-perma-fail')!;
-      expect(updatedRow.failedSyncAttempts).toBe(5);
-      expect((updatedRow as any).status).toBe('FAILED');
-    });
-
-    test('payment dengan rejected ack increment failedSyncAttempts', async () => {
-      const row = createMockRow('payment-retry-1', 'created');
-      row.serverVersion = 0;
-      row.failedSyncAttempts = 0;
-      row.status = 'CAPTURED';
-      row.orderId = 'order-1';
-      row.idempotencyKey = 'idem-1';
-      row.method = 'CASH';
-      row.amountCents = 50000;
-      row.currency = 'IDR';
-      row.kind = 'PAYMENT';
-      state.records.get('payments')!.set('payment-retry-1', row);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'payment',
-          id: 'payment-retry-1',
-          status: 'rejected',
-          reason: 'Entity not found',
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      // Verifikasi failedSyncAttempts naik
-      const updatedRow = state.records.get('payments')!.get('payment-retry-1')!;
-      expect(updatedRow.failedSyncAttempts).toBe(1);
-      // Status domain tidak berubah ke FAILED sebelum cap (MAX=5)
-      expect((updatedRow as any).status).not.toBe('FAILED');
-    });
-
-    test('payment accepted tidak me-reset failedSyncAttempts', async () => {
-      const row = createMockRow('payment-accepted', 'created');
-      row.serverVersion = 0;
-      row.failedSyncAttempts = 2;
-      row.status = 'CAPTURED';
-      row.orderId = 'order-1';
-      row.idempotencyKey = 'idem-1';
-      row.method = 'CASH';
-      row.amountCents = 50000;
-      row.currency = 'IDR';
-      row.kind = 'PAYMENT';
-      state.records.get('payments')!.set('payment-accepted', row);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'payment',
-          id: 'payment-accepted',
-          status: 'accepted',
-          serverVersion: 3,
-          serverChangedAt: new Date().toISOString(),
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      const updatedRow = state.records.get('payments')!.get('payment-accepted')!;
-      expect(updatedRow.failedSyncAttempts).toBe(2); // tidak berubah
-      expect(updatedRow._raw._status).toBe('synced');
-    });
-  });
-
   describe('flushNow: push habis waktu', () => {
     let pushSpy: jest.SpiedFunction<typeof client.pushBatch>;
 
@@ -1445,22 +1107,6 @@ describe('SyncCoordinator', () => {
     afterEach(() => {
       pushSpy.mockRestore();
     });
-
-    function seedPayment(id: string, failedSyncAttempts: number): void {
-      const row = createMockRow(id, 'created');
-      row.serverVersion = 0;
-      row.failedSyncAttempts = failedSyncAttempts;
-      row.status = 'CAPTURED';
-      row.orderId = 'order-1';
-      row.idempotencyKey = 'idem-1';
-      row.method = 'CASH';
-      row.amountCents = 50000;
-      row.currency = 'IDR';
-      row.kind = 'PAYMENT';
-      row.createdAt = Date.now();
-      row.updatedAt = Date.now();
-      state.records.get('payments')!.set(id, row);
-    }
 
     function seedChat(id: string, failedSyncAttempts: number): void {
       const row = createMockRow(id, 'created');
@@ -1477,24 +1123,22 @@ describe('SyncCoordinator', () => {
     }
 
     test('push habis waktu tidak menaikkan failedSyncAttempts', async () => {
-      seedPayment('payment-timeout-1', 0);
+      seedChat('chat-timeout-1', 0);
 
       await coordinator.flushNow();
 
-      const updatedRow = state.records.get('payments')!.get('payment-timeout-1')!;
+      const updatedRow = state.records.get('chat_messages')!.get('chat-timeout-1')!;
       expect(pushSpy).toHaveBeenCalledTimes(1);
       expect(updatedRow.failedSyncAttempts).toBe(0);
     });
 
-    test('push habis waktu tidak menandai payment FAILED', async () => {
-      seedPayment('payment-timeout-fail', 4);
+    test('pesan chat yang sudah ditolak lima kali tidak dikirim lagi', async () => {
+      seedChat('chat-batas', 5);
 
-      await coordinator.flushNow();
+      expect(await coordinator.flushNow()).toBeNull();
 
-      const updatedRow = state.records.get('payments')!.get('payment-timeout-fail')!;
-      expect(pushSpy).toHaveBeenCalledTimes(1);
-      expect(updatedRow.failedSyncAttempts).toBe(4);
-      expect(updatedRow.status).toBe('CAPTURED');
+      expect(pushSpy).not.toHaveBeenCalled();
+      expect(state.records.get('chat_messages')!.get('chat-batas')!._raw._status).toBe('created');
     });
 
     test('push habis waktu tidak menandai pesan chat FAILED', async () => {
@@ -1522,647 +1166,6 @@ describe('SyncCoordinator', () => {
           records: [expect.objectContaining({ id: 'chat-timeout-ulang' })],
         }),
       );
-    });
-  });
-
-  describe('idempotency key defensive fallback', () => {
-    test('localRowToSyncRecord generates fallback idempotencyKey when row.idempotencyKey is empty', async () => {
-      const row = createMockRow('payment-no-key', 'created');
-      row.serverVersion = 0;
-      row.failedSyncAttempts = 0;
-      row.status = 'CAPTURED';
-      row.orderId = 'order-1';
-      row.idempotencyKey = ''; // empty, simulates old data / debug insert
-      row.method = 'CASH';
-      row.amountCents = 50000;
-      row.currency = 'IDR';
-      row.kind = 'PAYMENT';
-      row.createdAt = Date.now();
-      row.updatedAt = Date.now();
-
-      // @ts-expect-error - accessing private method for testing
-      const record = coordinator.localRowToSyncRecord(row, 'payments');
-
-      // Fallback key should be valid format cod:uuid
-      expect((record.data as Payment).idempotencyKey).toMatch(/^cod:[0-9a-f-]+$/i);
-      expect((record.data as Payment).idempotencyKey).not.toBe('');
-    });
-
-    test('localRowToSyncRecord uses row idempotencyKey when present', async () => {
-      const row = createMockRow('payment-with-key', 'created');
-      row.serverVersion = 0;
-      row.failedSyncAttempts = 0;
-      row.status = 'CAPTURED';
-      row.orderId = 'order-1';
-      row.idempotencyKey = 'cod:550e8400-e29b-41d4-a716-446655440000';
-      row.method = 'CASH';
-      row.amountCents = 50000;
-      row.currency = 'IDR';
-      row.kind = 'PAYMENT';
-      row.createdAt = Date.now();
-      row.updatedAt = Date.now();
-
-      // @ts-expect-error - accessing private method for testing
-      const record = coordinator.localRowToSyncRecord(row, 'payments');
-
-      // Should use the row's key, not generate a fallback
-      expect((record.data as Payment).idempotencyKey).toBe('cod:550e8400-e29b-41d4-a716-446655440000');
-    });
-  });
-
-  describe('ack-id mismatch recovery (findLocalPaymentByAck)', () => {
-    test('accepted ack with ack-id mismatch recovers via idempotencyKey match', async () => {
-      // Setup: local row exists but with different UUID than server
-      const localRow = createMockRow('local-uuid-123', 'created');
-      localRow.serverVersion = 0;
-      localRow.status = 'CAPTURED';
-      localRow.orderId = 'order-1';
-      localRow.idempotencyKey = 'cod:server-matched-key-456'; // server will return this
-      localRow.method = 'CASH';
-      localRow.amountCents = 50000;
-      localRow.currency = 'IDR';
-      localRow.kind = 'PAYMENT';
-      state.records.get('payments')!.set('local-uuid-123', localRow);
-
-      // Ack from server: accepted but with server's UUID, not local's
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'payment',
-          id: 'server-uuid-789', // different from local
-          status: 'accepted',
-          serverVersion: 5,
-          serverChangedAt: new Date().toISOString(),
-          serverData: {
-            idempotencyKey: 'cod:server-matched-key-456',
-            orderId: 'order-1',
-            method: 'CASH',
-            status: 'CAPTURED',
-            amountCents: 50000,
-            currency: 'IDR',
-            kind: 'PAYMENT',
-          },
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      // Local row should be marked synced
-      const updatedRow = state.records.get('payments')!.get('local-uuid-123')!;
-      expect(updatedRow.serverVersion).toBe(5);
-      expect(updatedRow._raw._status).toBe('synced');
-    });
-
-    test('conflict ack with ack-id mismatch recovers via idempotencyKey match', async () => {
-      // Setup: local row exists but with different UUID than server
-      const localRow = createMockRow('local-uuid-abc', 'created');
-      localRow.serverVersion = 0;
-      localRow.status = 'CAPTURED';
-      localRow.orderId = 'order-1';
-      localRow.idempotencyKey = 'cod:conflict-matched-key-def';
-      localRow.method = 'CASH';
-      localRow.amountCents = 50000;
-      localRow.currency = 'IDR';
-      localRow.kind = 'PAYMENT';
-      state.records.get('payments')!.set('local-uuid-abc', localRow);
-
-      // Ack from server: conflict with server's data and UUID
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'payment',
-          id: 'server-uuid-ghi', // different from local
-          status: 'conflict',
-          serverVersion: 10,
-          serverChangedAt: new Date().toISOString(),
-          serverData: {
-            idempotencyKey: 'cod:conflict-matched-key-def',
-            orderId: 'order-1',
-            method: 'CASH',
-            status: 'CAPTURED',
-            amountCents: 60000, // server has different amount
-            currency: 'IDR',
-            kind: 'PAYMENT',
-          },
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      // Local row should be marked synced
-      const updatedRow = state.records.get('payments')!.get('local-uuid-abc')!;
-      expect(updatedRow.serverVersion).toBe(10);
-      expect(updatedRow._raw._status).toBe('synced');
-    });
-
-    test('ack without serverData does not match by idempotencyKey', async () => {
-      // Setup: local row with a known idempotencyKey
-      const localRow = createMockRow('local-row-xyz', 'created');
-      localRow.serverVersion = 0;
-      localRow.status = 'CAPTURED';
-      localRow.orderId = 'order-1';
-      localRow.idempotencyKey = 'cod:orphan-key-999';
-      localRow.method = 'CASH';
-      localRow.amountCents = 50000;
-      localRow.currency = 'IDR';
-      localRow.kind = 'PAYMENT';
-      state.records.get('payments')!.set('local-row-xyz', localRow);
-
-      // Ack without serverData (no idempotencyKey to match)
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'payment',
-          id: 'server-unknown-id',
-          status: 'accepted',
-          serverVersion: 3,
-          serverChangedAt: new Date().toISOString(),
-          // No serverData, can't match by idempotencyKey
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      // Local row should NOT be synced (no match possible)
-      const updatedRow = state.records.get('payments')!.get('local-row-xyz')!;
-      expect(updatedRow.serverVersion).toBe(0); // unchanged
-      expect(updatedRow._raw._status).toBe('created'); // still dirty
-    });
-  });
-
-  describe('resolveAcks, order entity', () => {
-    beforeEach(() => {
-      emitMock.mockClear();
-    });
-
-    test('rejected ack on order increments failedSyncAttempts', async () => {
-      const orderRow = createMockRow('order-rejected-1', 'updated');
-      orderRow.serverVersion = 3;
-      orderRow.failedSyncAttempts = 1;
-      orderRow.status = 'OUT_FOR_DELIVERY';
-      orderRow.itemsJson = '[]';
-      orderRow.addressJson = '{}';
-      orderRow.totalCents = 50000;
-      orderRow.currency = 'IDR';
-      state.records.get('orders')!.set('order-rejected-1', orderRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-rejected-1',
-          status: 'rejected',
-          reason: 'Order sudah di-reassign ke driver lain',
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      // Verifikasi failedSyncAttempts naik
-      const updatedRow = state.records.get('orders')!.get('order-rejected-1')!;
-      expect(updatedRow.failedSyncAttempts).toBe(2);
-      // Status domain tidak berubah ke FAILED (order tidak punya domain status FAILED)
-      expect((updatedRow as any).status).not.toBe('FAILED');
-    });
-
-    test('rejected ack on order at cap does NOT flip status (no FAILED domain status exists)', async () => {
-      const orderRow = createMockRow('order-rejected-cap', 'updated');
-      orderRow.serverVersion = 3;
-      orderRow.failedSyncAttempts = 4; // satu lagi akan mentrigger cap
-      orderRow.status = 'CANCELLED';
-      orderRow.itemsJson = '[]';
-      orderRow.addressJson = '{}';
-      orderRow.totalCents = 50000;
-      orderRow.currency = 'IDR';
-      state.records.get('orders')!.set('order-rejected-cap', orderRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-rejected-cap',
-          status: 'rejected',
-          reason: 'Tidak bisa mengubah status order dari DELIVERED ke CANCELLED',
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      const updatedRow = state.records.get('orders')!.get('order-rejected-cap')!;
-      expect(updatedRow.failedSyncAttempts).toBe(5);
-      // Order tidak punya FAILED domain status, status TIDAK boleh berubah
-      expect(updatedRow.status).toBe('CANCELLED');
-    });
-
-    test('conflict ack on order emits orderConflict event', async () => {
-      const orderRow = createMockRow('order-conflict-emit', 'updated');
-      orderRow.serverVersion = 5;
-      orderRow.status = 'OUT_FOR_DELIVERY';
-      orderRow.itemsJson = '[]';
-      orderRow.addressJson = '{}';
-      orderRow.totalCents = 50000;
-      orderRow.currency = 'IDR';
-      state.records.get('orders')!.set('order-conflict-emit', orderRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-conflict-emit',
-          status: 'conflict',
-          serverVersion: 10,
-          serverChangedAt: new Date().toISOString(),
-          serverData: {
-            customerId: 'cust-1',
-            driverId: 'test-user-id',
-            status: 'DELIVERED',
-            items: [],
-            deliveryAddress: {},
-            totalCents: 50000,
-            currency: 'IDR',
-            notes: null,
-          },
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      // Verify orderConflict event was emitted
-      expect(emitMock).toHaveBeenCalledWith('orderConflict', expect.objectContaining({
-        orderId: 'order-conflict-emit',
-        reason: 'order-status-conflict',
-        serverStatus: 'DELIVERED',
-      }));
-    });
-
-    test('rejected ack on order emits orderRejected event', async () => {
-      const orderRow = createMockRow('order-rejected-emit', 'updated');
-      orderRow.serverVersion = 5;
-      orderRow.failedSyncAttempts = 4;
-      orderRow.status = 'CANCELLED';
-      orderRow.itemsJson = '[]';
-      orderRow.addressJson = '{}';
-      orderRow.totalCents = 50000;
-      orderRow.currency = 'IDR';
-      state.records.get('orders')!.set('order-rejected-emit', orderRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-rejected-emit',
-          status: 'rejected',
-          reason: 'Order sudah di-reassign ke driver lain',
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      // Verify orderRejected event was emitted
-      expect(emitMock).toHaveBeenCalledWith('orderRejected', expect.objectContaining({
-        orderId: 'order-rejected-emit',
-        reason: 'Order sudah di-reassign ke driver lain',
-      }));
-    });
-
-    test('balasan conflict untuk order: updated_at ikut waktu server', async () => {
-      const orderRow = createMockRow('order-conflict-updated-at', 'updated');
-      orderRow.serverVersion = 5;
-      orderRow.status = 'OUT_FOR_DELIVERY';
-      orderRow.itemsJson = '[]';
-      orderRow.addressJson = '{}';
-      orderRow.totalCents = 50000;
-      orderRow.currency = 'IDR';
-      state.records.get('orders')!.set('order-conflict-updated-at', orderRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-conflict-updated-at',
-          status: 'conflict',
-          serverVersion: 10,
-          serverChangedAt: '2026-02-01T00:00:00.000Z',
-          serverData: {
-            customerId: 'cust-1',
-            driverId: 'bob',
-            status: 'DELIVERED',
-            items: [],
-            deliveryAddress: {},
-            totalCents: 75000,
-            currency: 'IDR',
-            notes: null,
-            updatedAt: '2026-02-01T00:00:00.000Z',
-          },
-        },
-      ];
-
-      // @ts-expect-error metode privat dipanggil langsung untuk tes
-      await coordinator.resolveAcks(acks, mockDb);
-
-      const overwritten = state.records.get('orders')!.get('order-conflict-updated-at')!;
-      expect(overwritten._raw.updated_at).toBe(Date.parse('2026-02-01T00:00:00.000Z'));
-    });
-
-    test('conflict ack on order overwrites local data with server data', async () => {
-      const orderRow = createMockRow('order-overwrite', 'updated');
-      orderRow.serverVersion = 5;
-      orderRow.status = 'OUT_FOR_DELIVERY';
-      orderRow.totalCents = 50000;
-      orderRow.itemsJson = '[]';
-      orderRow.addressJson = '{}';
-      orderRow.currency = 'IDR';
-      state.records.get('orders')!.set('order-overwrite', orderRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-overwrite',
-          status: 'conflict',
-          serverVersion: 10,
-          serverChangedAt: new Date().toISOString(),
-          serverData: {
-            customerId: 'cust-1',
-            driverId: 'bob',
-            status: 'DELIVERED',
-            items: [],
-            deliveryAddress: {},
-            totalCents: 75000,
-            currency: 'IDR',
-            notes: null,
-          },
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      const overwritten = state.records.get('orders')!.get('order-overwrite')!;
-      expect(overwritten.serverVersion).toBe(10);
-      expect(overwritten.status).toBe('DELIVERED');
-      expect(overwritten.totalCents).toBe(75000);
-      expect(overwritten._raw._status).toBe('synced');
-    });
-
-    test('conflict ack, driverId berbeda dari currentUserId -> reason order-status-conflict', async () => {
-      const orderRow = createMockRow('order-accepted-other', 'updated');
-      orderRow.serverVersion = 5;
-      orderRow.status = 'ASSIGNED';
-      orderRow.itemsJson = '[]';
-      orderRow.addressJson = '{}';
-      orderRow.totalCents = 50000;
-      orderRow.currency = 'IDR';
-      state.records.get('orders')!.set('order-accepted-other', orderRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-accepted-other',
-          status: 'conflict',
-          serverVersion: 10,
-          serverChangedAt: new Date().toISOString(),
-          serverData: {
-            customerId: 'cust-1',
-            driverId: 'different-driver', // bukan 'test-user-id'
-            status: 'ASSIGNED',
-            items: [],
-            deliveryAddress: {},
-            totalCents: 50000,
-            currency: 'IDR',
-            notes: null,
-          },
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      expect(emitMock).toHaveBeenCalledWith('orderConflict', expect.objectContaining({
-        orderId: 'order-accepted-other',
-        reason: 'order-status-conflict',
-        serverStatus: 'ASSIGNED',
-      }));
-    });
-
-    test('conflict ack, driverId sama dengan currentUserId -> reason order-status-conflict', async () => {
-      const orderRow = createMockRow('order-same-driver', 'updated');
-      orderRow.serverVersion = 5;
-      orderRow.status = 'PREPARING';
-      orderRow.itemsJson = '[]';
-      orderRow.addressJson = '{}';
-      orderRow.totalCents = 50000;
-      orderRow.currency = 'IDR';
-      state.records.get('orders')!.set('order-same-driver', orderRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-same-driver',
-          status: 'conflict',
-          serverVersion: 10,
-          serverChangedAt: new Date().toISOString(),
-          serverData: {
-            customerId: 'cust-1',
-            driverId: 'test-user-id', // sama dengan mock getCurrentUserId
-            status: 'PREPARING',
-            items: [],
-            deliveryAddress: {},
-            totalCents: 50000,
-            currency: 'IDR',
-            notes: null,
-          },
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      expect(emitMock).toHaveBeenCalledWith('orderConflict', expect.objectContaining({
-        orderId: 'order-same-driver',
-        reason: 'order-status-conflict',
-        serverStatus: 'PREPARING',
-      }));
-    });
-
-    // Temuan 1: discriminator test untuk cancel-offline conflict sudah
-    // dipindah ke outbox.spec.ts (handleVersionConflict test suite).
-    // resolveAcks tidak lagi menulis lastConflictReason / lastConflictAt.
-
-    test('conflict ack, driverId undefined -> reason order-status-conflict', async () => {
-      const orderRow = createMockRow('order-undefined-driver', 'updated');
-      orderRow.serverVersion = 5;
-      orderRow.status = 'CONFIRMED';
-      orderRow.itemsJson = '[]';
-      orderRow.addressJson = '{}';
-      orderRow.totalCents = 50000;
-      orderRow.currency = 'IDR';
-      state.records.get('orders')!.set('order-undefined-driver', orderRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-undefined-driver',
-          status: 'conflict',
-          serverVersion: 10,
-          serverChangedAt: new Date().toISOString(),
-          serverData: {
-            customerId: 'cust-1',
-            driverId: undefined, // undefined
-            status: 'CONFIRMED',
-            items: [],
-            deliveryAddress: {},
-            totalCents: 50000,
-            currency: 'IDR',
-            notes: null,
-          },
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      expect(emitMock).toHaveBeenCalledWith('orderConflict', expect.objectContaining({
-        orderId: 'order-undefined-driver',
-        reason: 'order-status-conflict',
-        serverStatus: 'CONFIRMED',
-      }));
-    });
-
-    test('conflict ack, driverId berbeda -> orderRemovedFromView tidak pernah dipancarkan', async () => {
-      const orderRow = createMockRow('order-removed-view', 'updated');
-      orderRow.serverVersion = 5;
-      orderRow.status = 'ASSIGNED';
-      orderRow.itemsJson = '[]';
-      orderRow.addressJson = '{}';
-      orderRow.totalCents = 50000;
-      orderRow.currency = 'IDR';
-      state.records.get('orders')!.set('order-removed-view', orderRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-removed-view',
-          status: 'conflict',
-          serverVersion: 10,
-          serverChangedAt: new Date().toISOString(),
-          serverData: {
-            customerId: 'cust-1',
-            driverId: 'other-driver', // bukan 'test-user-id'
-            status: 'ASSIGNED',
-            items: [],
-            deliveryAddress: {},
-            totalCents: 50000,
-            currency: 'IDR',
-            notes: null,
-          },
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      const removedCalls = emitMock.mock.calls.filter(
-        ([event]) => event === 'orderRemovedFromView'
-      );
-      expect(removedCalls).toHaveLength(0);
-    });
-
-    test('conflict ack, driverId sama -> orderRemovedFromView tidak pernah dipancarkan', async () => {
-      const orderRow = createMockRow('order-keep-view', 'updated');
-      orderRow.serverVersion = 5;
-      orderRow.status = 'PREPARING';
-      orderRow.itemsJson = '[]';
-      orderRow.addressJson = '{}';
-      orderRow.totalCents = 50000;
-      orderRow.currency = 'IDR';
-      state.records.get('orders')!.set('order-keep-view', orderRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-keep-view',
-          status: 'conflict',
-          serverVersion: 10,
-          serverChangedAt: new Date().toISOString(),
-          serverData: {
-            customerId: 'cust-1',
-            driverId: 'test-user-id', // sama dengan mock getCurrentUserId
-            status: 'PREPARING',
-            items: [],
-            deliveryAddress: {},
-            totalCents: 50000,
-            currency: 'IDR',
-            notes: null,
-          },
-        },
-      ];
-
-      // @ts-expect-error - accessing private method for testing
-      await coordinator.resolveAcks(acks, mockDb);
-
-      // orderRemovedFromView JANGAN emit
-      const orderRemovedCalls = emitMock.mock.calls.filter(
-        ([event]) => event === 'orderRemovedFromView'
-      );
-      expect(orderRemovedCalls).toHaveLength(0);
-    });
-
-    // Order yang ditolak sampai batas diberi last_conflict_reason
-    // 'sync-rejected' supaya bannernya tampil.
-    test('order ditolak untuk kelima kalinya: last_conflict_reason "sync-rejected" dan last_conflict_at diisi', async () => {
-      const orderRow = createMockRow('order-sync-rejected-1', 'updated');
-      orderRow.serverVersion = 3;
-      orderRow.failedSyncAttempts = 4; // percobaan kelima mencapai batas
-      orderRow.status = 'CONFIRMED';
-      orderRow.itemsJson = '[]';
-      orderRow.addressJson = '{}';
-      orderRow.totalCents = 50000;
-      orderRow.currency = 'IDR';
-      state.records.get('orders')!.set('order-sync-rejected-1', orderRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-sync-rejected-1',
-          status: 'rejected',
-          reason: 'Order sudah di-reassign',
-        },
-      ];
-
-      // @ts-expect-error - akses method private untuk tes
-      await coordinator.resolveAcks(acks, mockDb);
-
-      const updated = state.records.get('orders')!.get('order-sync-rejected-1')!;
-      expect(updated._raw.last_conflict_reason).toBe('sync-rejected');
-      expect(typeof updated._raw.last_conflict_at).toBe('number');
-    });
-
-    test('order ditolak untuk keempat kalinya: last_conflict_reason belum diisi', async () => {
-      const orderRow = createMockRow('order-sync-rejected-2', 'updated');
-      orderRow.serverVersion = 3;
-      orderRow.failedSyncAttempts = 3; // percobaan keempat, belum sampai batas
-      orderRow.status = 'CONFIRMED';
-      orderRow.itemsJson = '[]';
-      orderRow.addressJson = '{}';
-      orderRow.totalCents = 50000;
-      orderRow.currency = 'IDR';
-      state.records.get('orders')!.set('order-sync-rejected-2', orderRow);
-
-      const acks: SyncPushResponse['acks'] = [
-        {
-          entityType: 'order',
-          id: 'order-sync-rejected-2',
-          status: 'rejected',
-          reason: 'Order sudah di-reassign',
-        },
-      ];
-
-      // @ts-expect-error - akses method private untuk tes
-      await coordinator.resolveAcks(acks, mockDb);
-
-      const updated = state.records.get('orders')!.get('order-sync-rejected-2')!;
-      // Belum sampai batas, last_conflict_reason belum ditulis
-      expect(updated._raw.last_conflict_reason).toBeUndefined();
-      expect(updated._raw.last_conflict_at).toBeUndefined();
     });
   });
 

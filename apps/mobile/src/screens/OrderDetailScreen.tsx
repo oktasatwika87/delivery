@@ -31,8 +31,6 @@ import { formatOrderTime } from '../formatOrderTime';
 import { batasTahanMulaiAntar, deriveOrderSyncView } from '../sync/orderSyncView';
 import { useDetakBasi } from '../sync/useDetakBasi';
 import { getCurrentUserId } from '../sync/session';
-import { syncEvents } from '../sync/syncEvents';
-import type { OrderConflictEvent } from '../sync/syncEvents';
 import { useConnectionBar } from '../sync/useConnectionBar';
 import { OrderStatus, PaymentMethod, PaymentStatus } from '@delivery/shared';
 import {
@@ -63,7 +61,6 @@ import { useInitialWindow } from '../components/motion/InitialWindow';
 import { useHoldDone } from '../components/motion/useHoldDone';
 import { fadeIn, exitDown, shift } from '../components/motion/presets';
 import { langkahOrder } from './langkahOrder';
-import { isOrderStatus } from './orderRowRead';
 
 // Types
 
@@ -141,23 +138,6 @@ const SPASI_TAK_PUTUS = String.fromCharCode(0xa0);
 
 // Teks banner
 
-/** Teks banner konflik dari kejadian sinkron. */
-function teksKonflikKejadian(event: OrderConflictEvent): string {
-  if (event.reason === 'reassigned') {
-    return 'Order ini sudah dipindahkan ke driver lain.';
-  }
-  if (event.reason === 'rejected-oc') {
-    return event.ackReason || 'Order tidak bisa diperbarui karena status di server sudah berubah.';
-  }
-  // Konflik status: kode status mentah tidak pernah tampil, yang dipakai
-  // label driver dengan huruf pertama dikecilkan karena di tengah kalimat.
-  if (isOrderStatus(event.serverStatus)) {
-    const label = driverStatusLabel(event.serverStatus);
-    return `Status order diperbarui server, sekarang ${label.charAt(0).toLowerCase()}${label.slice(1)}.`;
-  }
-  return 'Status order diperbarui server.';
-}
-
 /** Teks banner konflik tersimpan, satu per alasan. */
 function teksKonflikTersimpan(reason: string): string {
   switch (reason) {
@@ -171,8 +151,6 @@ function teksKonflikTersimpan(reason: string): string {
       return 'Order ini tidak bisa dibatalkan karena COD-nya sudah tercatat. Selesaikan pengantarannya.';
     case 'cod-already-captured':
       return 'COD order ini sudah tercatat sebelumnya, jadi catatan dari HP ini tidak disimpan. Kalau Anda menerima uang dua kali, hubungi support.';
-    case 'sync-rejected':
-      return 'Perubahan data order ini di HP ditolak server. Kalau data order terlihat salah, hubungi support.';
     default:
       return 'Order ini sudah berubah di server.';
   }
@@ -280,8 +258,6 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
   // akan menggambar ulang tombol dan banner.
   const [payments, setPayments] = useState<PaymentModel[]>([]);
   const [pendingActions, setPendingActions] = useState<PendingActionModel[]>([]);
-  const [failedBannerDismissed, setFailedBannerDismissed] = useState(false);
-  const [conflictEvent, setConflictEvent] = useState<OrderConflictEvent | null>(null);
   // last_conflict_at dari konflik yang ditutup di layar ini. Yang disimpan
   // waktunya, supaya konflik yang datang sesudahnya tetap tampil.
   const [konflikDitutup, setKonflikDitutup] = useState<number | null>(null);
@@ -397,30 +373,6 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
       subscription?.unsubscribe();
     };
   }, [database, orderId]);
-
-  // Subscribe to sync conflict/rejected events
-  useEffect(() => {
-    const conflictHandler = (event: OrderConflictEvent) => {
-      if (event.orderId !== orderId) return;
-      setConflictEvent(event);
-    };
-    const rejectedHandler = (event: { orderId: string; reason: string }) => {
-      if (event.orderId !== orderId) return;
-      setConflictEvent({
-        orderId: event.orderId,
-        reason: 'rejected-oc',
-        serverStatus: order?.status ?? 'unknown',
-        serverChangedAt: new Date().toISOString(),
-        ackReason: event.reason,
-      });
-    };
-    syncEvents.on('orderConflict', conflictHandler);
-    syncEvents.on('orderRejected', rejectedHandler);
-    return () => {
-      syncEvents.off('orderConflict', conflictHandler);
-      syncEvents.off('orderRejected', rejectedHandler);
-    };
-  }, [orderId, order?.status]);
 
   // Aksi outbox order ini, termasuk perubahan statusnya.
   useEffect(() => {
@@ -906,15 +858,6 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
     Alert.alert('Gagal', isi);
   };
 
-  // Banner COD gagal: ada payment yang gagal dan COD belum tercatat.
-  const paymentGagal =
-    payments.some((p) => p.status === PaymentStatus.FAILED) &&
-    !failedBannerDismissed &&
-    !codCaptured;
-  // Konflik dari kejadian sinkron perlu tindakan driver kalau order
-  // dipindahkan atau aksinya ditolak.
-  const konflikButuhTindak =
-    conflictEvent?.reason === 'reassigned' || conflictEvent?.reason === 'rejected-oc';
   // Konflik tersimpan berlaku selama 24 jam sejak last_conflict_at. Alasan
   // 'released' dan 'reassigned' hanya relevan kalau baris sudah bukan
   // milik driver.
@@ -1020,26 +963,6 @@ function OrderDetailBase({ database }: Props): React.JSX.Element {
         style={styles.daftar}
         contentContainerStyle={styles.daftarIsi}
       >
-        {/* Banner COD gagal diverifikasi */}
-        {paymentGagal ? (
-          <Banner
-            key="cod-gagal"
-            tone="danger"
-            body="COD gagal diverifikasi. Hubungi support kalau uang tunai sudah di tangan."
-            onClose={() => setFailedBannerDismissed(true)}
-          />
-        ) : null}
-
-        {/* Banner konflik dari kejadian sinkron */}
-        {conflictEvent ? (
-          <Banner
-            key="konflik-kejadian"
-            tone={konflikButuhTindak ? 'danger' : 'info'}
-            body={teksKonflikKejadian(conflictEvent)}
-            onClose={() => setConflictEvent(null)}
-          />
-        ) : null}
-
         {/* Banner konflik tersimpan */}
         {konflikTersimpan ? (
           <Banner

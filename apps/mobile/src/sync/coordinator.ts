@@ -1,9 +1,10 @@
 /**
  * Offline-first sync coordinator.
  *
- * - Batch push dirty records ke backend via flushNow().
+ * - Kirim pesan chat yang belum terkirim lewat flushNow(). Order dan payment
+ *   tidak pernah dikirim dari sini, hanya lewat endpoint-nya.
  * - Pull incremental berdasarkan cursor (disimpan di AsyncStorage).
- * - Satu putaran sinkron: kirim outbox, kirim baris kotor, lalu tarik data.
+ * - Satu putaran sinkron: kirim outbox, kirim pesan chat, lalu tarik data.
  *   Dijalankan tiap 30 detik dan setiap jaringan tersambung lagi. Waktu sesi
  *   dimulai dalam keadaan online, bagian kirimnya langsung jalan.
  *
@@ -13,12 +14,9 @@
 
 import { Q } from '@nozbe/watermelondb';
 import type { Collection, Database, Model } from '@nozbe/watermelondb';
-import reactNativeUUID from 'react-native-uuid';
 import type {
   ChatMessage,
-  DeliveryAddress,
   Order,
-  OrderItem,
   Payment,
   SyncPullResponse,
   SyncRecordPull,
@@ -42,16 +40,13 @@ import { type PendingActionModel } from '../db/models/PendingActionModel';
 import { siapkanCatatKonflik } from '../db/konflikTersimpan';
 import { tandaiTersinkron } from '../db/tersinkron';
 
-/** Baris lokal yang ikut disinkronkan lewat push dan pull. */
+/** Baris lokal yang ditulis dari hasil pull. */
 type BarisSinkron = OrderModel | PaymentModel | ChatMessageModel;
-
-/** Tabel yang ikut dikirim ke server. */
-type TabelSinkron = 'orders' | 'payments' | 'chat_messages';
 
 interface Coordinator {
   start(db: Database): Promise<void>;
   stop(): void;
-  /** Kirim baris kotor ke server. */
+  /** Kirim pesan chat yang belum terkirim ke server. */
   flushNow(): Promise<SyncPushResponse | null>;
   /**
    * Pull data incremental dari server (reuse pull()+applyPull()).
@@ -164,7 +159,7 @@ export class SyncCoordinator implements Coordinator {
   }
 
   /**
-   * Satu putaran sinkron: outbox dan baris kotor dikirim TERLEBIH DAHULU,
+   * Satu putaran sinkron: outbox dan pesan chat dikirim TERLEBIH DAHULU,
    * baru data ditarik. `tarik: false` dipakai waktu sesi dimulai, karena pull
    * pertama sudah jalan sendiri.
    */
@@ -221,7 +216,7 @@ export class SyncCoordinator implements Coordinator {
     this.db = null;
   }
 
-  /** Kirim baris kotor ke server. */
+  /** Kirim pesan chat yang belum terkirim ke server. */
   async flushNow(): Promise<SyncPushResponse | null> {
     if (this.stopped || !this.db) return null;
 
@@ -256,8 +251,6 @@ export class SyncCoordinator implements Coordinator {
       return null;
     }
 
-    // Process acks: conflict = timpa local row dengan data server
-    // Events (orderConflict, orderRejected) di-emit di resolveAcks()
     await this.resolveAcks(resp.acks, this.db);
 
     // Kursor disimpan applyPull, jadi push tanpa pullDelta tidak mengubahnya.
@@ -733,48 +726,43 @@ export class SyncCoordinator implements Coordinator {
     const cursor = await loadCursor();
     const records: SyncRecordPush[] = [];
 
-    // Query dirty records dari semua collection
-    const collections = ['orders', 'payments', 'chat_messages'] as const;
-
-    for (const colName of collections) {
-      const collection = db.get<BarisSinkron>(colName);
-
-      // WatermelonDB internal _status (pada row._raw._status, BUKAN row._status):
-      // 'created' = baru dibuat lokal, blm pernah sync
-      // 'updated' = dimodifikasi lokal, blm sync
-      // 'deleted' = ditandai hapus lokal
-      // null / undefined = synced
-      const dirty = await collection.query(
+    // WatermelonDB internal _status (pada row._raw._status, BUKAN row._status):
+    // 'created' = baru dibuat lokal, blm pernah sync
+    // 'updated' = dimodifikasi lokal, blm sync
+    // 'deleted' = ditandai hapus lokal
+    // null / undefined = synced
+    const dirty = await db
+      .get<ChatMessageModel>('chat_messages')
+      .query(
         Q.or(
           Q.where('_status', 'created'),
           Q.where('_status', 'updated'),
           Q.where('_status', 'deleted'),
         ),
-      ).fetch();
+      )
+      .fetch();
 
-      for (const row of dirty) {
-        // Baris yang sudah ditolak server sampai batas percobaan tidak
-        // dikirim lagi (lihat failedSyncAttempts di prepareAckWrites).
-        const attempts = row.failedSyncAttempts ?? 0;
-        if (attempts >= MAX_SYNC_ATTEMPTS) {
-          console.warn(
-            `[collectDirty] Skipping ${colName}: id=${row.id}, hit retry cap (${attempts}/${MAX_SYNC_ATTEMPTS})`,
-          );
-          continue;
-        }
-
-        // DEBUG: Log all dirty records
-        const syncRecord = this.localRowToSyncRecord(row, colName);
-        console.log(`[collectDirty] ${colName}: id=${syncRecord.id}, _status=${row._raw._status}, op=${syncRecord.op}, baseVersion=${syncRecord.baseVersion}, attempts=${attempts}`);
-        records.push(syncRecord);
+    for (const row of dirty) {
+      // Pesan yang sudah ditolak server sampai batas percobaan tidak dikirim
+      // lagi (lihat failedSyncAttempts di prepareAckWrites).
+      const attempts = row.failedSyncAttempts ?? 0;
+      if (attempts >= MAX_SYNC_ATTEMPTS) {
+        console.warn(
+          `[collectDirty] Skipping chat_messages: id=${row.id}, hit retry cap (${attempts}/${MAX_SYNC_ATTEMPTS})`,
+        );
+        continue;
       }
+
+      const syncRecord = this.localRowToSyncRecord(row);
+      console.log(`[collectDirty] chat_messages: id=${syncRecord.id}, _status=${row._raw._status}, op=${syncRecord.op}, baseVersion=${syncRecord.baseVersion}, attempts=${attempts}`);
+      records.push(syncRecord);
     }
 
     return { deviceId, userId, sinceCursor: cursor, records };
   }
 
   /**
-   * Convert local WatermelonDB row ke SyncRecordPush.
+   * Ubah baris chat lokal ke SyncRecordPush.
    *
    * DATA MAPPING (inverse dari applyServerDataToLocalRow):
    * - camelCase domain types -> snake_case DB columns
@@ -790,7 +778,7 @@ export class SyncCoordinator implements Coordinator {
    * `row._status` selalu undefined dan akan selalu jatuh ke `op='update'`,
    * yang menyebabkan server reject "Entity not found" terus-menerus.
    */
-  private localRowToSyncRecord(row: BarisSinkron, colName: TabelSinkron): SyncRecordPush {
+  private localRowToSyncRecord(row: ChatMessageModel): SyncRecordPush {
     const status = row._raw._status;
     const baseVersion = status === 'created' ? null : row.serverVersion;
 
@@ -800,127 +788,31 @@ export class SyncCoordinator implements Coordinator {
     else if (status === 'deleted') op = 'delete';
     else op = 'update';
 
-    // Map columns based on entity type
-    let data: Order | Payment | ChatMessage;
-
-    if (colName === 'orders') {
-      const order = row as OrderModel;
-      data = {
-        id: order.id,
-        customerId: order.customerId,
-        driverId: order.driverId ?? undefined,
-        status: order.status,
-        // @json decorator auto-parse on read, use directly
-        items: (order.itemsJson ?? []) as OrderItem[],
-        deliveryAddress: (order.addressJson ?? {}) as DeliveryAddress,
-        totalCents: order.totalCents,
-        currency: order.currency,
-        notes: order.notes ?? undefined,
-        cancelledBy: order.cancelledBy ?? undefined,
-        cancelReason: order.cancelReason ?? undefined,
-        version: order.serverVersion,
-        createdAt: new Date(order.createdAt).toISOString(),
-        updatedAt: new Date(order.updatedAt).toISOString(),
-      };
-    } else if (colName === 'payments') {
-      const payment = row as PaymentModel;
-      let idempotencyKey = payment.idempotencyKey;
-      if (!idempotencyKey) {
-        // Defensive: a payment row without idempotencyKey is a data integrity
-        // issue (every COD row should have one from creation). Generate a
-        // fallback so the push payload is well-formed and server-side
-        // dedup still has something to work with.
-        //
-        // Do NOT writeback to the row here, collectDirty() is called from
-        // concurrent sync paths and writeback during read phase is racy.
-        // The next legitimate edit to this row (or another sync cycle) will
-        // re-trigger this fallback, which is acceptable for the recovery path.
-        const fallbackKey = `cod:${reactNativeUUID.v4()}`;
-        console.warn(
-          `[localRowToSyncRecord] payment row ${payment.id} missing idempotencyKey, ` +
-          `generating fallback "${fallbackKey}". This indicates a data integrity ` +
-          `issue (should have been set at create time).`
-        );
-        idempotencyKey = fallbackKey;
-      }
-      data = {
-        id: payment.id,
-        orderId: payment.orderId,
-        idempotencyKey,
-        method: payment.method,
-        status: payment.status,
-        amountCents: payment.amountCents,
-        currency: payment.currency,
-        kind: payment.kind,
-        externalRef: payment.externalRef ?? undefined,
-        version: payment.serverVersion,
-        createdAt: new Date(payment.createdAt).toISOString(),
-        updatedAt: new Date(payment.updatedAt).toISOString(),
-      };
-    } else {
-      const chat = row as ChatMessageModel;
-      data = {
-        id: chat.id,
-        roomId: chat.roomId,
-        senderId: chat.senderId,
-        body: chat.body,
-        // @json decorator auto-parse on read, use directly
-        attachment: (chat.attachmentJson ?? undefined) as ChatMessage['attachment'],
-        status: chat.status,
-        clientCreatedAt: new Date(chat.clientCreatedAt).toISOString(),
-        serverCreatedAt: chat.serverCreatedAt
-          ? new Date(chat.serverCreatedAt).toISOString()
-          : undefined,
-        version: chat.serverVersion,
-        createdAt: new Date(chat.createdAt).toISOString(),
-        updatedAt: new Date(chat.updatedAt).toISOString(),
-      };
-    }
+    const data: ChatMessage = {
+      id: row.id,
+      roomId: row.roomId,
+      senderId: row.senderId,
+      body: row.body,
+      // @json decorator auto-parse on read, use directly
+      attachment: (row.attachmentJson ?? undefined) as ChatMessage['attachment'],
+      status: row.status,
+      clientCreatedAt: new Date(row.clientCreatedAt).toISOString(),
+      serverCreatedAt: row.serverCreatedAt
+        ? new Date(row.serverCreatedAt).toISOString()
+        : undefined,
+      version: row.serverVersion,
+      createdAt: new Date(row.createdAt).toISOString(),
+      updatedAt: new Date(row.updatedAt).toISOString(),
+    };
 
     return {
-      entityType: colName === 'orders' ? 'order'
-        : colName === 'payments' ? 'payment'
-        : 'chat_message',
+      entityType: 'chat_message',
       id: row.id,
       data,
       op,
       clientChangedAt: new Date().toISOString(),
       baseVersion,
     };
-  }
-
-  /**
-   * Find a local dirty payment row matching an ack. Used when the ack's `id`
-   * doesn't match any local row but `serverData.idempotencyKey` does match
-   * a dirty local row. This handles the "first push succeeded on server but
-   * ack was lost, second push gets existing-server-id as ack.id" case.
-   */
-  private async findLocalPaymentByAck(
-    collection: Collection<BarisSinkron>,
-    ack: SyncPushResponse['acks'][number],
-  ): Promise<BarisSinkron | null> {
-    // First try by ack.id (fast path)
-    const byId = await collection.find(ack.id).catch(() => null);
-    if (byId) return byId;
-
-    // Fallback: match by idempotencyKey from serverData (payment-specific)
-    if (ack.entityType !== 'payment' || !(ack.serverData as Payment)?.idempotencyKey) {
-      return null;
-    }
-    const idempotencyKey = (ack.serverData as Payment).idempotencyKey;
-    const dirtyRows = await collection
-      .query(
-        Q.where('_status', Q.notEq('synced')),
-      )
-      .fetch();
-    const matched = dirtyRows.find((r) => (r as PaymentModel).idempotencyKey === idempotencyKey);
-    if (matched) {
-      console.log(
-        `[resolveAcks] payment ack-id mismatch: server id=${ack.id}, ` +
-        `matched local row by idempotencyKey=${idempotencyKey}, local id=${matched.id}`,
-      );
-    }
-    return matched ?? null;
   }
 
   // ============ resolveAcks ============
@@ -956,116 +848,59 @@ export class SyncCoordinator implements Coordinator {
     db: Database,
   ): Promise<Model[]> {
     const batch: Model[] = [];
+    const collection = db.get<ChatMessageModel>('chat_messages');
 
     for (const ack of acks) {
+      const existing = await collection.find(ack.id).catch(() => null);
+      if (!existing) {
+        console.warn(
+          `[resolveAcks] Pesan ${ack.id} tidak ada di HP, balasan ${ack.status} dilewati`,
+          ack.reason ? `reason=${ack.reason}` : '',
+        );
+        continue;
+      }
+
       if (ack.status === 'conflict' && ack.serverData) {
-        // Overwrite local row dengan data server terbaru
-        const collection = this.collectionFor(ack.entityType, db);
-        if (!collection) continue;
-
-        const existing = await this.findLocalPaymentByAck(collection, ack);
-        if (existing) {
-          batch.push(existing.prepareUpdate((r) => {
-            r.serverVersion = ack.serverVersion;
-            this.applyServerDataToLocalRow(r, {
-              entityType: ack.entityType,
-              id: ack.id,
-              serverVersion: ack.serverVersion,
-              serverChangedAt: ack.serverChangedAt,
-              deleted: false,
-              data: ack.serverData!,
-            });
-            tandaiTersinkron(r);
-          }));
-
-          // Emit event untuk order entity
-          if (ack.entityType === 'order') {
-            // Order yang lepas dari driver ditandai lewat pull dan tampil
-            // di kotak "Order sudah tidak ditugaskan ke Anda", jadi di sini
-            // tidak ada lagi pemberitahuan order diambil driver lain.
-            syncEvents.emit('orderConflict', {
-              orderId: ack.id,
-              reason: 'order-status-conflict',
-              serverStatus: ack.serverData.status ?? 'unknown',
-              serverChangedAt: ack.serverChangedAt ?? new Date().toISOString(),
-            });
-          }
-        }
+        // Isi lokal ditimpa data server terbaru.
+        const serverData = ack.serverData;
+        batch.push(existing.prepareUpdate((r) => {
+          this.applyServerDataToLocalRow(r, {
+            entityType: ack.entityType,
+            id: ack.id,
+            serverVersion: ack.serverVersion,
+            serverChangedAt: ack.serverChangedAt,
+            deleted: false,
+            data: serverData,
+          });
+          tandaiTersinkron(r);
+        }));
       } else if (ack.status === 'accepted') {
-        // Accepted: update serverVersion, mark synced
-        const collection = this.collectionFor(ack.entityType, db);
-        if (!collection) continue;
-
-        const existing = await this.findLocalPaymentByAck(collection, ack);
-        if (existing) {
-          batch.push(existing.prepareUpdate((r) => {
-            r.serverVersion = ack.serverVersion;
-            // Status ikut diganti: chat jadi SENT, payment jadi CAPTURED. Tanpa
-            // ini pesan yang terkirim lewat sinkron tetap tampil belum terkirim.
-            if (ack.entityType === 'chat_message') {
-              r.status = 'SENT';
-            } else if (ack.entityType === 'payment') {
-              // Use serverData status if available, fallback to CAPTURED
-              const serverStatus = (ack.serverData as Payment | undefined)?.status;
-              r.status = serverStatus ?? 'CAPTURED';
-            }
-            tandaiTersinkron(r);
-          }));
-        }
+        batch.push(existing.prepareUpdate((r) => {
+          r.serverVersion = ack.serverVersion;
+          // Status ikut diganti. Tanpa ini pesan yang terkirim lewat sinkron
+          // tetap tampil belum terkirim.
+          r.status = 'SENT';
+          tandaiTersinkron(r);
+        }));
       } else if (ack.status === 'rejected') {
-        // Rejected: increment retry counter, cap at MAX_SYNC_ATTEMPTS.
-        // After hitting the cap, stop collecting, avoids infinite retry storms.
-        const collection = this.collectionFor(ack.entityType, db);
-        if (!collection) continue;
+        // Hitungan percobaan naik. Sesudah MAX_SYNC_ATTEMPTS pesan tidak
+        // dikirim lagi dan ditandai FAILED supaya tampil gagal di layar.
+        const nextAttempts = (existing.failedSyncAttempts ?? 0) + 1;
+        const habis = nextAttempts >= MAX_SYNC_ATTEMPTS;
+        batch.push(existing.prepareUpdate((r) => {
+          r.failedSyncAttempts = nextAttempts;
+          if (habis) r.status = 'FAILED';
+        }));
 
-        const existing = await collection.find(ack.id).catch(() => null);
-        if (existing) {
-          const currentAttempts = existing.failedSyncAttempts ?? 0;
-          const nextAttempts = currentAttempts + 1;
-
-          batch.push(existing.prepareUpdate((r) => {
-            r.failedSyncAttempts = nextAttempts;
-            // Order yang ditolak sampai batas diberi last_conflict_reason
-            // 'sync-rejected' supaya driver melihat bannernya. _status dan
-            // _changed tidak diubah: baris ini memang kotor, dan setelah batas
-            // tidak diambil collectDirty lagi.
-            if (ack.entityType === 'order' && nextAttempts >= MAX_SYNC_ATTEMPTS) {
-              r._setRaw('last_conflict_reason', 'sync-rejected');
-              r._setRaw('last_conflict_at', Date.now());
-            }
-            // For chat messages and payments, flip domain status to FAILED so UI can surface it
-            // Orders do NOT have a FAILED domain status, no status flip for orders
-            if ((ack.entityType === 'chat_message' || ack.entityType === 'payment') && nextAttempts >= MAX_SYNC_ATTEMPTS) {
-              r.status = 'FAILED';
-              console.error(
-                `[resolveAcks] Record permanently rejected after ${MAX_SYNC_ATTEMPTS} attempts, ${ack.entityType} id=${ack.id} marked FAILED. ` +
-                `User should be notified. Server reason: ${ack.reason ?? 'unknown'}`,
-              );
-            } else if (nextAttempts >= MAX_SYNC_ATTEMPTS) {
-              console.error(
-                `[resolveAcks] Record permanently rejected after ${MAX_SYNC_ATTEMPTS} attempts, ${ack.entityType} id=${ack.id}. ` +
-                `Sync coordinator will stop retrying. Server reason: ${ack.reason ?? 'unknown'}`,
-              );
-            }
-          }));
-
-          console.warn(
-            `[resolveAcks] Record rejected by server: entityType=${ack.entityType}, id=${ack.id}`,
-            ack.reason ? `reason=${ack.reason}` : '',
-            `attempt ${nextAttempts}/${MAX_SYNC_ATTEMPTS}`,
-          );
-
-          // Emit event untuk order entity
-          if (ack.entityType === 'order') {
-            syncEvents.emit('orderRejected', {
-              orderId: ack.id,
-              reason: ack.reason ?? 'unknown',
-            });
-          }
-        } else {
-          console.warn(
-            `[resolveAcks] Record rejected but not found locally: entityType=${ack.entityType}, id=${ack.id}`,
-            ack.reason ? `reason=${ack.reason}` : '',
+        console.warn(
+          `[resolveAcks] Pesan ditolak server: id=${ack.id}`,
+          ack.reason ? `reason=${ack.reason}` : '',
+          `attempt ${nextAttempts}/${MAX_SYNC_ATTEMPTS}`,
+        );
+        if (habis) {
+          console.error(
+            `[resolveAcks] Pesan ${ack.id} ditolak ${MAX_SYNC_ATTEMPTS} kali dan ditandai FAILED. ` +
+            `Server reason: ${ack.reason ?? 'unknown'}`,
           );
         }
       }

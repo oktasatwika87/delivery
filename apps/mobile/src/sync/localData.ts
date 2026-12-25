@@ -105,8 +105,7 @@ export async function hitungDataTersisa(db: Database): Promise<DataTersisa> {
  * - chat_messages dengan _status 'created'/'updated' tapi sudah
  *   gagal >= MAX_SYNC_ATTEMPTS kali
  * - chat_messages dengan _status 'synced' (sudah terkirim)
- * - order/payment kotor (push order/payment dari app selalu ditolak
- *   server, sehingga tidak relevan untuk pemblokiran login)
+ * - order dan payment, karena HP tidak pernah mengirim barisnya
  */
 export async function countUnsentData(db: Database): Promise<number> {
   const aksi = await hitungAksi(db, [

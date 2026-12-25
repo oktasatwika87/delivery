@@ -623,8 +623,8 @@ async function classifyAndHandleCancelError(
 
 /**
  * Tulis last_conflict_reason dan last_conflict_at ke baris order lokal lalu
- * hapus aksinya, dalam satu batch. Baris ditutup 'synced' supaya kolom lokal
- * ini tidak membuat baris ikut push.
+ * hapus aksinya, dalam satu batch. Baris ditutup 'synced', karena kolom itu cuma
+ * ada di HP.
  *
  * Untuk alasan 'reassigned' (ORDER_REASSIGNED dari server): order bukan
  * milik driver lagi, jadi driver_id dikosongkan supaya baris keluar dari
