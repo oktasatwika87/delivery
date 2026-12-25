@@ -247,15 +247,22 @@ describe('ChatService.send()', () => {
         updatedAt: new Date(),
       };
 
-      const p2002Error = new Prisma.PrismaClientKnownRequestError('Unique constraint', 'P2002', 'ChatMessage');
+      const p2002Error = new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+        code: 'P2002',
+        clientVersion: '5',
+      });
 
       (prisma.order.findUnique as jest.Mock).mockResolvedValue(mockOrder);
       (prisma.chatMessage.create as jest.Mock).mockRejectedValue(p2002Error);
-      (prisma.chatMessage.findUnique as jest.Mock).mockResolvedValue(existingRow);
+      // Belum ada waktu dicek, baru ada sesudah create gagal.
+      (prisma.chatMessage.findUnique as jest.Mock)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(existingRow);
 
       const input = { ...chatInput, id: 'race-id', roomId: orderId };
       const result = await service.send(input, customerId);
 
+      expect(prisma.chatMessage.create).toHaveBeenCalledTimes(1);
       expect(result.created).toBe(false);
       expect(result.message.id).toBe('race-id');
       expect(result.message.body).toBe('Pesan pertama');
@@ -277,14 +284,21 @@ describe('ChatService.send()', () => {
         updatedAt: new Date(),
       };
 
-      const p2002Error = new Prisma.PrismaClientKnownRequestError('Unique constraint', 'P2002', 'ChatMessage');
+      const p2002Error = new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+        code: 'P2002',
+        clientVersion: '5',
+      });
 
       (prisma.order.findUnique as jest.Mock).mockResolvedValue(mockOrder);
       (prisma.chatMessage.create as jest.Mock).mockRejectedValue(p2002Error);
-      (prisma.chatMessage.findUnique as jest.Mock).mockResolvedValue(existingRow);
+      // Belum ada waktu dicek, baru ada sesudah create gagal.
+      (prisma.chatMessage.findUnique as jest.Mock)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(existingRow);
 
       const input = { ...chatInput, id: 'race-id', roomId: orderId };
       await expect(service.send(input, customerId)).rejects.toThrow(ForbiddenException);
+      expect(prisma.chatMessage.create).toHaveBeenCalledTimes(1);
     });
 
     test('status SENT dan serverCreatedAt terisi', async () => {
