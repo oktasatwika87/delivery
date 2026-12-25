@@ -373,70 +373,6 @@ export class OrdersService {
   }
 
   /**
-   * Driver menolak order yang ditugaskan kepadanya. Order kembali ke pool
-   * (ASSIGNED, driverId null) dengan `cancelledBy` dan `cancelReason` null.
-   *
-   * Urutan cek:
-   * 1. Order tidak ada: 404.
-   * 2. Driver order bukan pemanggil: versi beda 409 ORDER_REASSIGNED (order
-   *    sudah berpindah sejak aplikasi membacanya), versi sama 403
-   *    ORDER_NOT_ASSIGNED.
-   * 3. Status bukan ASSIGNED: 409 ORDER_NOT_CANCELLABLE.
-   * 4. releaseToPool, lalu event ke customer.
-   *
-   * `acceptOrder` langsung memindahkan order ke PREPARING, jadi saat ini
-   * tidak ada order ASSIGNED yang punya driver, dan penolakan tidak pernah
-   * lolos cek 3. Berbeda dengan `cancelOrder`, kiriman ulang penolakan tidak
-   * bisa dikenali karena `cancelledBy` ditulis null. Aplikasi saat ini tidak
-   * mengirim penolakan.
-   */
-  async rejectOrder(
-    id: string,
-    expectedVersion: number,
-    driverId: string,
-  ): Promise<Order> {
-    const current = await this.prisma.order.findUnique({ where: { id } });
-    if (!current) throw new NotFoundException(`Order ${id} tidak ditemukan`);
-
-    // Cek 2: pemilik dulu.
-    if (current.driverId !== driverId) {
-      throw galatBukanPemegang(current.version, expectedVersion);
-    }
-
-    // Cek 3: status bukan ASSIGNED -> 409.
-    if (current.status !== OrderStatusDb.ASSIGNED) {
-      throw new ConflictException({
-        code: 'ORDER_NOT_CANCELLABLE',
-        message: `Order berstatus ${current.status} tidak bisa ditolak, harus ASSIGNED.`,
-      });
-    }
-
-    const updated = await this.releaseToPool({
-      orderId: id,
-      expectedVersion,
-      // reject bukan pembatalan, kedua field ditulis null supaya tidak
-      // bocor dari cancel/timeout sebelumnya.
-      cancelledBy: null,
-      cancelReason: null,
-    });
-
-    // Emit event ke customer via WebSocket (reject-specific payload).
-    this.ordersGateway.emitOrderRejected(
-      current.customerId,
-      id,
-      updated.version,
-    );
-
-    // NOTE: tidak ada emitOrderUnavailable() di sini, order yang di-reject
-    // di sini punya driverId terisi (bukan pool item), jadi tidak pernah
-    // terlihat di pool drivers:available untuk mulai dengan; releaseToPool
-    // sudah memanggil emitOrderAvailable untuk broadcast availability ke
-    // pool (order sekarang ASSIGNED + driverId null).
-
-    return updated;
-  }
-
-  /**
    * Driver membatalkan order miliknya yang berstatus ASSIGNED, PREPARING,
    * atau OUT_FOR_DELIVERY. Order kembali ke pool (ASSIGNED, driverId null)
    * dengan `cancelledBy` berisi id driver.
@@ -466,10 +402,9 @@ export class OrdersService {
     // Cek 2: driver order bukan pemanggil, tiga cabang seperti di komentar fungsi.
     if (current.driverId !== driverId) {
       // 2a: kiriman ulang pembatalan yang sudah berhasil. Hanya cancelOrder
-      // yang menulis `cancelledBy` dengan id driver (jalur pelepasan lain
-      // menulis null atau id yang bukan id driver), dan versi harus tepat satu
-      // di atas kiriman. Kalau lebih, order sudah diubah lagi setelah
-      // pembatalan itu.
+      // yang menulis `cancelledBy` dengan id driver (permintaan driver lain
+      // menulis id customer), dan versi harus tepat satu di atas kiriman.
+      // Kalau lebih, order sudah diubah lagi setelah pembatalan itu.
       if (
         current.status === OrderStatusDb.ASSIGNED &&
         current.driverId === null &&
@@ -644,23 +579,21 @@ export class OrdersService {
   /**
    * Lepas order kembali ke pool dengan atomic OCC update.
    *
-   * Helper terpusat untuk semua "release-to-pool" operations: rejectOrder,
-   * cancelOrder, dan requestNewDriver semua lewat sini. Single pool state =
-   * ASSIGNED + driverId null, jadi semua release berakhir di shape yang sama
-   * dan findAvailable() bisa find mereka semua dengan satu query.
+   * Helper terpusat untuk semua "release-to-pool" operations: cancelOrder
+   * dan requestNewDriver lewat sini. Single pool state = ASSIGNED + driverId
+   * null, jadi semua release berakhir di shape yang sama dan findAvailable()
+   * bisa find mereka semua dengan satu query.
    *
-   * Setelah sukses, broadcast ke pool (emitOrderAvailable). Untuk reject,
-   * cancel, dan requestNewDriver, customer juga dikabari lewat
-   * emitOrderRejected/emitOrderCancelled. Itu tetap tanggung jawab caller,
-   * bukan releaseToPool, karena ada payload spesifik per event (reason untuk
-   * cancel, dll).
+   * Setelah sukses, broadcast ke pool (emitOrderAvailable). Customer juga
+   * dikabari lewat emitOrderCancelled. Itu tetap tanggung jawab caller, bukan
+   * releaseToPool, karena alasannya berbeda per jalur.
    *
    * Sesudah transaksi selesai, soket selain customer dikeluarkan dari ruang
    * chat order ini, supaya driver lama tidak kebagian pesan customer untuk
    * driver berikutnya.
    *
-   * P2025 jadi ConflictException(VERSION_CONFLICT); rejectOrder, cancelOrder,
-   * dan requestNewDriver meneruskannya sebagai HTTP 409.
+   * P2025 jadi ConflictException(VERSION_CONFLICT); cancelOrder dan
+   * requestNewDriver meneruskannya sebagai HTTP 409.
    *
    * Order dengan COD tercatat (payment CASH PAYMENT CAPTURED) tidak boleh
    * dilepas, supaya COD order itu tidak bisa dicatat lagi oleh driver lain.

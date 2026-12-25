@@ -1,5 +1,5 @@
 /**
- * E2E tests untuk Orders accept/reject endpoints.
+ * E2E tests untuk Orders.
  *
  * Coverage:
  * 1. Driver accept order ASSIGNED jadi PREPARING
@@ -8,11 +8,9 @@
  *    (sebelumnya 400, naik jadi 409 agar match dengan ConflictException
  *    body code di OrdersService.acceptOrder)
  * 4. Order sudah di-assign driver lain jadi 409 ORDER_UNAVAILABLE
- * 5. Driver reject order ASSIGNED jadi balik ke pool (ASSIGNED + driverId null)
- *    (sebelumnya CANCELLED, lalu CONFIRMED; sekarang ASSIGNED)
- * 6. Race condition: 2 driver accept bersamaan jadi cuma 1 sukses, 1 dapat
+ * 5. Race condition: 2 driver accept bersamaan jadi cuma 1 sukses, 1 dapat
  *    409 (OCC) atau 400 (status check)
- * 7. Driver cancel jadi balik ke pool (ASSIGNED + driverId null)
+ * 6. Driver cancel jadi balik ke pool (ASSIGNED + driverId null)
  */
 
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -25,7 +23,7 @@ import { randomUUID } from 'node:crypto';
 import { AppModule } from '../src/app.module';
 import { UserRole, OrderStatus, type ReleasedOrder, type SyncRecordPull } from '@delivery/shared';
 
-describe('Orders (e2e) - accept/reject', () => {
+describe('Orders (e2e)', () => {
   let app: INestApplication;
   let driverToken: string;
   let driver2Token: string;
@@ -254,58 +252,20 @@ describe('Orders (e2e) - accept/reject', () => {
     });
   });
 
-  describe('POST /orders/:id/reject', () => {
-    // rejectOrder now requires ownership (lihat orders.service.ts doc
-    // comment) dan mengembalikan order ke pool (status ASSIGNED + driverId
-    // null), bukan terminal CANCELLED atau CONFIRMED, sehingga pool fetch
-    // berikutnya bisa langsung pick-up order ini kembali.
-    test('200: driver reject order ASSIGNED yang di-assign ke dirinya jadi balik ke pool (ASSIGNED + driverId null)', async () => {
-      const orderId = 'e2e00000-0000-0000-0000-000000000b01';
-      await createAssignedOrder(orderId, customerUserId, driverUserId);
-      try {
-        const resp = await request(app.getHttpServer())
-          .post(`/orders/${orderId}/reject`)
-          .set('Authorization', `Bearer ${driverToken}`)
-          .send({ version: 1 })
-          .expect(200);
-
-        // Balik ke pool = ASSIGNED + driverId null.
-        expect(resp.body.status).toBe(OrderStatus.ASSIGNED);
-        expect(resp.body.driverId).toBeFalsy();
-      } finally {
-        await cleanupOrder(orderId);
-      }
-    });
-
-    test('403: customer (bukan DRIVER) ditolak reject', async () => {
-      const orderId = 'e2e00000-0000-0000-0000-000000000b02';
-      await createAssignedOrder(orderId, customerUserId, driverUserId);
-      try {
-        await request(app.getHttpServer())
-          .post(`/orders/${orderId}/reject`)
-          .set('Authorization', `Bearer ${customerToken}`)
-          .send({ version: 1 })
-          .expect(403);
-      } finally {
-        await cleanupOrder(orderId);
-      }
-    });
-
-    test('403: driver bukan owner order ini (mencegah reject order pool/orang lain)', async () => {
-      const orderId = 'e2e00000-0000-0000-0000-000000000b03';
-      // Order pool: driverId null, sebelum fix ini, driver mana pun bisa
-      // reject (dan permanently CANCELLED-kan) order pool orang lain.
-      await createAssignedOrder(orderId, customerUserId);
-      try {
-        await request(app.getHttpServer())
-          .post(`/orders/${orderId}/reject`)
-          .set('Authorization', `Bearer ${driverToken}`)
-          .send({ version: 1 })
-          .expect(403);
-      } finally {
-        await cleanupOrder(orderId);
-      }
-    });
+  test('alamat tolak order tidak ada: 404 dan ordernya tidak berubah', async () => {
+    const orderId = 'e2e00000-0000-0000-0000-000000000b01';
+    await createAssignedOrder(orderId, customerUserId, driverUserId);
+    try {
+      const sebelum = await prisma.order.findUnique({ where: { id: orderId } });
+      await request(app.getHttpServer())
+        .post(`/orders/${orderId}/reject`)
+        .set('Authorization', `Bearer ${driverToken}`)
+        .send({ version: 1 })
+        .expect(404);
+      expect(await prisma.order.findUnique({ where: { id: orderId } })).toEqual(sebelum);
+    } finally {
+      await cleanupOrder(orderId);
+    }
   });
 
   describe('race condition: 2 driver accept bersamaan', () => {

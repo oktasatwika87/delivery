@@ -13,7 +13,6 @@ import {
   type OrderAvailablePayload,
   type OrderUnavailablePayload,
   type OrderAcceptedPayload,
-  type OrderRejectedPayload,
   type OrderCancelledPayload,
   type OrderCodCollectedPayload,
   type OrderStatusUpdatedPayload,
@@ -25,7 +24,7 @@ import { createSocketAuthMiddleware, isUserRole } from '../auth/socket-auth';
  * WebSocket Gateway untuk order events.
  *
  * Dua arah emit:
- * 1. Customer-targeted: order:accepted, order:rejected, order:cancelled
+ * 1. Customer-targeted: order:accepted, order:cancelled
  *    - room = customerId (customer socket joins own userId di handleConnection)
  * 2. Driver-targeted: order:available, order:unavailable
  *    - room = 'drivers:available' (driver socket joins di handleConnection)
@@ -65,7 +64,7 @@ export class OrdersGateway implements OnGatewayInit, OnGatewayConnection {
       client.join(OrdersGateway.DRIVERS_AVAILABLE_ROOM);
     }
 
-    // Customer joins own userId room (untuk order:accepted/rejected/cancelled events).
+    // Customer joins own userId room (untuk order:accepted/cancelled events).
     // Emit calls pake `this.server.to(customerId)` yang cuma delivers ke socket
     // di room dengan id == customerId, tanpa ini customer-targeted events
     // hilang diam-diam. HandleConnection dulu pernah tidak join customer ke
@@ -91,28 +90,6 @@ export class OrdersGateway implements OnGatewayInit, OnGatewayConnection {
   }
 
   /**
-   * Emit event ke customer saat order di-reject oleh driver.
-   *
-   * Status 'ASSIGNED' dipakai karena pool state adalah ASSIGNED + driverId null
-   * (lihat OrdersService.releaseToPool & create yang born ASSIGNED). Order
-   * yang di-reject kembali ke pool, jadi status yang benar untuk customer
-   * adalah 'ASSIGNED' (= "Mencari driver"), bukan 'CONFIRMED' (yang sebenarnya
-   * bukan pool state lagi).
-   *
-   * Payload sekarang di-type dari @delivery/shared (OrderRejectedPayload), jadi
-   * `status` di sini nggak bisa diam-diam balik ke status literal lain tanpa
-   * compile error di sisi mobile juga.
-   */
-  emitOrderRejected(customerId: string, orderId: string, newVersion: number): void {
-    const payload: OrderRejectedPayload = {
-      orderId,
-      status: 'ASSIGNED',
-      version: newVersion,
-    };
-    this.server.to(customerId).emit('order:rejected', payload);
-  }
-
-  /**
    * Mengabari customer saat driver membatalkan order atau saat customer
    * meminta driver lain.
    *
@@ -133,7 +110,7 @@ export class OrdersGateway implements OnGatewayInit, OnGatewayConnection {
   /**
    * Emit event ke customer saat driver collect COD (cash on delivery).
    *
-   * Beda dari accept/reject/cancel: order status TIDAK berubah saat COD
+   * Beda dari accept/cancel: order status TIDAK berubah saat COD
    * di-collect, jadi payload ini sengaja tidak punya `status`/`version`,
    * ini murni live confirmation pembayaran, bukan state-sync event. Lihat
    * PaymentsService.collectCod() (dipanggil hanya di successful-create

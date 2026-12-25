@@ -27,7 +27,6 @@ describe('DTO validation (e2e)', () => {
   // Order IDs yang dibuat oleh test ini, untuk cleanup.
   const testOrderIds = [
     'e2e00000-0000-4000-8000-000000000a01',
-    'e2e00000-0000-4000-8000-000000000a02',
     'e2e00000-0000-4000-8000-000000000a03',
     'e2e00000-0000-4000-8000-000000000a04',
     'e2e00000-0000-4000-8000-000000000a05',
@@ -112,32 +111,6 @@ describe('DTO validation (e2e)', () => {
 
       const res = await request(app.getHttpServer())
         .post(`/orders/${order.id}/accept`)
-        .set('Authorization', `Bearer ${driverToken}`)
-        .send({ version: '1' });
-
-      expect(res.status).toBe(400);
-    });
-  });
-
-  // POST /orders/:id/reject
-
-  describe('POST /orders/:id/reject', () => {
-    test('400: version string bukan int', async () => {
-      const order = await prisma.order.create({
-        data: {
-          id: 'e2e00000-0000-4000-8000-000000000a02',
-          customerId: customerUserId,
-          status: 'ASSIGNED',
-          itemsJson: [],
-          addressJson: {},
-          totalCents: 50000,
-          currency: 'IDR',
-          version: 1,
-        },
-      });
-
-      const res = await request(app.getHttpServer())
-        .post(`/orders/${order.id}/reject`)
         .set('Authorization', `Bearer ${driverToken}`)
         .send({ version: '1' });
 

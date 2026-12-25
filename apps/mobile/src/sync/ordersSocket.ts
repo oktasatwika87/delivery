@@ -59,10 +59,7 @@ const ORDERS_NAMESPACE = '/orders';
 /**
  * Payload types di-import dari @delivery/shared (packages/shared/src/order-events.ts)
  * dan di-re-export di sini supaya konsumen existing (import dari './ordersSocket')
- * nggak perlu berubah. Sebelumnya 5 interface ini didefinisikan lokal DAN
- * terpisah di orders.gateway.ts (backend), duplikasi itu yang bikin literal
- * status pool-state bisa drift tanpa ketahuan compiler, lihat riwayat
- * lengkap di order-events.ts.
+ * nggak perlu berubah.
  */
 export type {
   OrderAvailablePayload,

@@ -10,7 +10,7 @@ import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 
 import {
-  OrderAcceptRejectDto,
+  OrderVersionDto,
   CancelOrderDto,
   OrderItemDto,
 } from './orders.dto';
@@ -18,24 +18,24 @@ import { SendChatMessageDto } from '../chat/chat.dto';
 import { CollectCodDto, FlagOrphanedDto } from '../payments/payments.dto';
 
 describe('DTO class validation', () => {
-  // OrderAcceptRejectDto
+  // OrderVersionDto
 
-  describe('OrderAcceptRejectDto', () => {
+  describe('OrderVersionDto', () => {
     test('version integer positif, valid', async () => {
-      const dto = plainToInstance(OrderAcceptRejectDto, { version: 1 });
+      const dto = plainToInstance(OrderVersionDto, { version: 1 });
       const errors = await validate(dto);
       expect(errors.length).toBe(0);
     });
 
     test('version string, invalid', async () => {
-      const dto = plainToInstance(OrderAcceptRejectDto, { version: '1' });
+      const dto = plainToInstance(OrderVersionDto, { version: '1' });
       const errors = await validate(dto);
       expect(errors.length).toBeGreaterThan(0);
       expect(errors[0].property).toBe('version');
     });
 
     test('version 0, invalid', async () => {
-      const dto = plainToInstance(OrderAcceptRejectDto, { version: 0 });
+      const dto = plainToInstance(OrderVersionDto, { version: 0 });
       const errors = await validate(dto);
       expect(errors.length).toBeGreaterThan(0);
       expect(errors[0].property).toBe('version');

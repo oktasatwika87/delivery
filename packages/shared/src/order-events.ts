@@ -1,22 +1,12 @@
 /**
- * Order-related Socket.IO event payload types, shared between apps/backend
- * (OrdersGateway emit calls, apps/backend/src/orders/orders.gateway.ts) and
- * apps/mobile (OrdersSocketManager listeners, apps/mobile/src/sync/ordersSocket.ts).
+ * Bentuk isi kejadian Socket.IO untuk order, dipakai bersama oleh backend
+ * (OrdersGateway, apps/backend/src/orders/orders.gateway.ts) dan app
+ * (OrdersSocketManager, apps/mobile/src/sync/ordersSocket.ts).
  *
- * Why this file exists: before this, these 5 payload shapes were hand-
- * duplicated in both files with no shared source of truth. That's exactly
- * what let the reject status literal drift out of sync, backend emitted
- * 'CANCELLED', mobile independently declared the same 'CANCELLED' literal,
- * and when the backend was fixed to 'CONFIRMED' (rejectOrder() previously
- * had no ownership check AND transitioned to a terminal status, see
- * OrdersService.rejectOrder()'s doc comment for the full history), the
- * mobile side had to be manually caught and fixed in 3 separate follow-up
- * commits (cdc5363, e7118ad, f5bbabe) because nothing forced the two
- * declarations to stay in sync. Importing both sides from here instead
- * means a status-literal change on one side is a compile-time type error
- * on the other, not a silent runtime drift that only shows up as a UI bug.
+ * Kedua sisi mengimpor dari sini, jadi status yang berubah di satu sisi
+ * langsung menjadi galat tipe di sisi lain, bukan salah tampil di layar.
  *
- * Namespace: /orders (see OrdersGateway's @WebSocketGateway decorator).
+ * Namespace: /orders (lihat @WebSocketGateway di OrdersGateway).
  */
 
 /** order:available, driver-targeted (broadcast to the drivers:available room). */
@@ -43,19 +33,6 @@ export interface OrderAcceptedPayload {
   orderId: string;
   driverId: string;
   status: 'PREPARING';
-  version: number;
-}
-
-/**
- * order:rejected, customer-targeted. Status hardcoded 'ASSIGNED' by the
- * server: the order reverts to the pool state (ASSIGNED + driverId null),
- * NOT terminal CANCELLED, see OrdersGateway.emitOrderRejected and
- * OrdersService.rejectOrder() for why. Customer sees "Mencari driver"
- * lagi setelah reject, sama seperti order baru.
- */
-export interface OrderRejectedPayload {
-  orderId: string;
-  status: 'ASSIGNED';
   version: number;
 }
 

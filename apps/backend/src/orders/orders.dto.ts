@@ -145,7 +145,7 @@ export class CreateOrderDto {
  *
  * Status di sini adalah full OrderStatus enum (bukan hanya dua nilai yang
  * diizinkan), controller yang menyempitkan ke dua nilai, sehingga
- * respons 403 untuk target lain seragam dengan pola cancel/reject.
+ * respons 403 untuk target lain seragam dengan pola cancel.
  */
 export class UpdateOrderStatusDto {
   @IsEnum(OrderStatus, { message: 'status harus salah satu dari OrderStatus enum' })
@@ -156,8 +156,8 @@ export class UpdateOrderStatusDto {
   version!: number;
 }
 
-/** Request body untuk POST /orders/:id/accept, /reject, dan /request-new-driver. */
-export class OrderAcceptRejectDto {
+/** Request body untuk POST /orders/:id/accept dan /request-new-driver. */
+export class OrderVersionDto {
   @IsInt({ message: 'version harus bilangan bulat' })
   @Min(1, { message: 'version minimal 1' })
   version!: number;

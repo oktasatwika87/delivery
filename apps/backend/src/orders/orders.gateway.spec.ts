@@ -200,7 +200,7 @@ describe('OrdersGateway', () => {
     });
   });
 
-  // ===== emitOrderAccepted/Rejected/Cancelled (existing) =====
+  // ===== emitOrderAccepted/Cancelled (existing) =====
 
   describe('emitOrderAccepted', () => {
     test('broadcasts to customerId room', () => {
@@ -211,23 +211,6 @@ describe('OrdersGateway', () => {
         orderId: 'order-123',
         driverId: 'driver-uuid',
         status: 'PREPARING',
-        version: 2,
-      });
-    });
-  });
-
-  describe('emitOrderRejected', () => {
-    test('broadcasts to customerId room with ASSIGNED status (back to pool)', () => {
-      // Status 'ASSIGNED' dipakai karena single pool state, lihat
-      // order-events.ts OrderRejectedPayload. 'CONFIRMED' dulu dipakai
-      // sebagai transitional state; sekarang tidak ada gunanya lagi karena
-      // releaseToPool kembali ke ASSIGNED + driverId null.
-      gateway.emitOrderRejected('customer-uuid', 'order-123', 2);
-
-      expect(mockServer.to).toHaveBeenCalledWith('customer-uuid');
-      expect(mockServer.emit).toHaveBeenCalledWith('order:rejected', {
-        orderId: 'order-123',
-        status: 'ASSIGNED',
         version: 2,
       });
     });

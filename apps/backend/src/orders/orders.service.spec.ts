@@ -1,5 +1,5 @@
 /**
- * Unit tests untuk OrdersService.cancelOrder(), acceptOrder(), dan rejectOrder()
+ * Unit tests untuk OrdersService.cancelOrder() dan acceptOrder()
  *
  * Coverage:
  * 1. acceptOrder - driver berhasil accept order ASSIGNED
@@ -10,31 +10,25 @@
  * 6. acceptOrder - gagal: order tidak dalam status ASSIGNED (PREPARING) -> 409 ORDER_UNAVAILABLE
  * 7. acceptOrder - OCC conflict (version mismatch) -> 409 VERSION_CONFLICT
  * 8. acceptOrder - order tidak ditemukan -> 404 NotFound
- * 9. rejectOrder - driver berhasil reject order ASSIGNED
- * 10. rejectOrder - gagal: order tidak dalam status ASSIGNED -> 409 ORDER_NOT_CANCELLABLE
- * 11. rejectOrder - driver lain dengan versi beda -> 409 ORDER_REASSIGNED
- * 12. rejectOrder - bukan pemilik, versi sama -> 403 Forbidden
- * 13. rejectOrder - order tidak ditemukan -> 404 NotFound
- * 14. rejectOrder - konflik versi (OCC) -> 409 VERSION_CONFLICT
- * 15. cancelOrder - berhasil dari ASSIGNED, order kembali ke pool (ASSIGNED, driverId null,
+ * 9. cancelOrder - berhasil dari ASSIGNED, order kembali ke pool (ASSIGNED, driverId null,
  *     cancelledBy terisi)
- * 16. cancelOrder - berhasil dari PREPARING
- * 17. cancelOrder - berhasil dari OUT_FOR_DELIVERY
- * 18. cancelOrder - gagal: bukan pemilik, versi sama -> 403 Forbidden
- * 19. cancelOrder - gagal: order PREPARING milik driver lain dengan versi server lebih baru
+ * 10. cancelOrder - berhasil dari PREPARING
+ * 11. cancelOrder - berhasil dari OUT_FOR_DELIVERY
+ * 12. cancelOrder - gagal: bukan pemilik, versi sama -> 403 Forbidden
+ * 13. cancelOrder - gagal: order PREPARING milik driver lain dengan versi server lebih baru
  *     -> 409 ORDER_REASSIGNED
- * 20. cancelOrder - gagal: order pool (driver null, cancelledBy null) dengan versi server
+ * 14. cancelOrder - gagal: order pool (driver null, cancelledBy null) dengan versi server
  *     lebih baru -> 409 ORDER_REASSIGNED
- * 21. cancelOrder - kiriman ulang pembatalan yang sudah berhasil (order ASSIGNED, driver
+ * 15. cancelOrder - kiriman ulang pembatalan yang sudah berhasil (order ASSIGNED, driver
  *     null, cancelledBy = pemanggil, versi = kiriman + 1) -> order dikembalikan tanpa
  *     menulis dan tanpa event
- * 22. cancelOrder - cancelledBy = pemanggil tapi versi server bukan kiriman + 1
+ * 16. cancelOrder - cancelledBy = pemanggil tapi versi server bukan kiriman + 1
  *     -> 409 ORDER_REASSIGNED
- * 23. cancelOrder - gagal: status tidak bisa dibatalkan (PENDING) -> 409 ORDER_NOT_CANCELLABLE
- * 24. cancelOrder - gagal: status tidak bisa dibatalkan (DELIVERED) -> 409 ORDER_NOT_CANCELLABLE
- * 25. cancelOrder - order tidak ditemukan -> 404 NotFound
- * 26. cancelOrder - konflik versi (OCC) -> 409 VERSION_CONFLICT
- * 27. create - id dari app, kiriman ulang, dan id milik customer lain
+ * 17. cancelOrder - gagal: status tidak bisa dibatalkan (PENDING) -> 409 ORDER_NOT_CANCELLABLE
+ * 18. cancelOrder - gagal: status tidak bisa dibatalkan (DELIVERED) -> 409 ORDER_NOT_CANCELLABLE
+ * 19. cancelOrder - order tidak ditemukan -> 404 NotFound
+ * 20. cancelOrder - konflik versi (OCC) -> 409 VERSION_CONFLICT
+ * 21. create - id dari app, kiriman ulang, dan id milik customer lain
  */
 
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -66,7 +60,6 @@ describe('OrdersService', () => {
   };
   let mockGateway: {
     emitOrderAccepted: jest.Mock;
-    emitOrderRejected: jest.Mock;
     emitOrderCancelled: jest.Mock;
     emitOrderAvailable: jest.Mock;
     emitOrderUnavailable: jest.Mock;
@@ -112,7 +105,6 @@ describe('OrdersService', () => {
 
     mockGateway = {
       emitOrderAccepted: jest.fn(),
-      emitOrderRejected: jest.fn(),
       emitOrderCancelled: jest.fn(),
       emitOrderAvailable: jest.fn(),
       emitOrderUnavailable: jest.fn(),
@@ -611,231 +603,6 @@ describe('OrdersService', () => {
     });
   });
 
-  // ===== rejectOrder tests =====
-
-  describe('rejectOrder()', () => {
-    // FIX (2026-09): rejectOrder now requires ownership (driverId param) and
-    // transitions back to CONFIRMED (reassign-able), not terminal CANCELLED,
-    // see the method's own doc comment in orders.service.ts for the full
-    // rationale. mockOrderAssigned now has driverId set to the calling driver
-    // (not null) to reflect that reject only ever makes sense for an order
-    // actually assigned to that driver, a pool item (driverId: null) can
-    // never belong to anyone, so it can never legitimately be rejected.
-    const mockOrderAssigned = {
-      id: orderId,
-      customerId,
-      driverId,
-      status: OrderStatusDb.ASSIGNED,
-      itemsJson: [],
-      addressJson: {},
-      totalCents: 50000,
-      currency: 'IDR',
-      notes: null,
-      version,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-
-    test('berhasil reject order ASSIGNED yang di-assign ke driver ybs -> balik ke pool (ASSIGNED + driverId null)', async () => {
-      const updatedOrder = {
-        ...mockOrderAssigned,
-        status: OrderStatusDb.ASSIGNED,
-        driverId: null,
-        cancelledBy: null,
-        cancelReason: null,
-        version: version + 1,
-      };
-
-      mockPrisma.order.findUnique.mockResolvedValue(mockOrderAssigned);
-      mockPrisma.order.update.mockResolvedValue(updatedOrder);
-
-      const result = await service.rejectOrder(orderId, version, driverId);
-
-      // Balik ke pool = ASSIGNED + driverId null (bukan CONFIRMED).
-      expect(result.status).toBe('ASSIGNED');
-      expect(result.driverId).toBeUndefined();
-      expect(result.version).toBe(version + 1);
-      expect(mockGateway.emitOrderRejected).toHaveBeenCalledWith(
-        customerId,
-        orderId,
-        version + 1,
-      );
-      expect(mockPrisma.order.update).toHaveBeenCalledWith({
-        where: { id: orderId, version },
-        data: expect.objectContaining({
-          status: OrderStatusDb.ASSIGNED,
-          driverId: null,
-          cancelledBy: null,
-          cancelReason: null,
-          version: { increment: 1 },
-        }),
-      });
-      // Driver lama dikeluarkan dari ruang chat order ini
-      expect(mockChatGateway.keluarkanSelainCustomer).toHaveBeenCalledTimes(1);
-      expect(mockChatGateway.keluarkanSelainCustomer).toHaveBeenCalledWith(
-        orderId,
-        customerId,
-      );
-    });
-
-    test('gagal: driver bukan owner (403 Forbidden), termasuk order pool (driverId null)', async () => {
-      // Order pool: driverId null, tidak dimiliki siapa pun, jadi tidak
-      // reachable untuk direject oleh driver manapun. Ini kasus yang dulu
-      // jadi celah (siapa pun bisa reject order pool orang lain).
-      const orderPool = {
-        ...mockOrderAssigned,
-        driverId: null,
-      };
-
-      mockPrisma.order.findUnique.mockResolvedValue(orderPool);
-
-      await expect(
-        service.rejectOrder(orderId, version, driverId),
-      ).rejects.toThrow(ForbiddenException);
-      await expect(
-        service.rejectOrder(orderId, version, driverId),
-      ).rejects.toThrow('Order ini tidak ditugaskan ke Anda');
-      expect(mockPrisma.order.update).not.toHaveBeenCalled();
-    });
-
-    test('gagal: driver bukan owner (403 Forbidden), order milik driver lain', async () => {
-      const orderAssignedToOther = {
-        ...mockOrderAssigned,
-        driverId: anotherDriverId,
-      };
-
-      mockPrisma.order.findUnique.mockResolvedValue(orderAssignedToOther);
-
-      await expect(
-        service.rejectOrder(orderId, version, driverId),
-      ).rejects.toThrow(ForbiddenException);
-      expect(mockPrisma.order.update).not.toHaveBeenCalled();
-    });
-
-    test('gagal: order tidak dalam status ASSIGNED (PENDING)', async () => {
-      const orderPending = {
-        ...mockOrderAssigned,
-        status: OrderStatusDb.PENDING,
-      };
-
-      mockPrisma.order.findUnique.mockResolvedValue(orderPending);
-
-      // Pemanggil adalah pemilik order, jadi yang menolak adalah cek status (409).
-      await expect(service.rejectOrder(orderId, version, driverId)).rejects.toThrow(
-        ConflictException,
-      );
-      let caught: unknown;
-      try {
-        await service.rejectOrder(orderId, version, driverId);
-      } catch (err) {
-        caught = err;
-      }
-      const response = (caught as ConflictException).getResponse();
-      expect(response).toMatchObject({
-        code: 'ORDER_NOT_CANCELLABLE',
-        message: expect.stringContaining('Order berstatus PENDING tidak bisa ditolak, harus ASSIGNED.'),
-      });
-      expect(mockPrisma.order.update).not.toHaveBeenCalled();
-    });
-
-    // driver lain dan versi beda: order sudah berpindah, 409 ORDER_REASSIGNED (bukan 403).
-    test('gagal: driver lain dengan versi berbeda -> 409 ORDER_REASSIGNED', async () => {
-      const orderAssignedToOther = {
-        ...mockOrderAssigned,
-        driverId: anotherDriverId,
-        version: version + 2,
-      };
-      mockPrisma.order.findUnique.mockResolvedValue(orderAssignedToOther);
-
-      let caught: unknown;
-      try {
-        await service.rejectOrder(orderId, version, driverId);
-      } catch (err) {
-        caught = err;
-      }
-
-      expect(caught).toBeInstanceOf(ConflictException);
-      const response = (caught as ConflictException).getResponse();
-      expect(response).toMatchObject({
-        code: 'ORDER_REASSIGNED',
-        message: expect.stringContaining('Order ini sudah dipindahkan ke driver lain.'),
-      });
-      expect(mockPrisma.order.update).not.toHaveBeenCalled();
-    });
-
-    test('gagal: order tidak ditemukan', async () => {
-      mockPrisma.order.findUnique.mockResolvedValue(null);
-
-      await expect(service.rejectOrder(orderId, version, driverId)).rejects.toThrow(
-        NotFoundException,
-      );
-      await expect(
-        service.rejectOrder(orderId, version, driverId),
-      ).rejects.toThrow(`Order ${orderId} tidak ditemukan`);
-      expect(mockPrisma.order.update).not.toHaveBeenCalled();
-    });
-
-    test('OCC conflict: version mismatch -> 409 Conflict', async () => {
-      mockPrisma.order.findUnique.mockResolvedValue(mockOrderAssigned);
-      const prismaError = Object.assign(
-        new Error('Record to update not found.'),
-        { code: 'P2025', name: 'PrismaClientKnownRequestError' }
-      );
-      mockPrisma.order.update.mockRejectedValue(prismaError);
-
-      await expect(service.rejectOrder(orderId, version, driverId)).rejects.toThrow(
-        ConflictException,
-      );
-      await expect(
-        service.rejectOrder(orderId, version, driverId),
-      ).rejects.toThrow('Order sudah diubah oleh permintaan lain');
-    });
-
-    test('OCC conflict: response body memuat code VERSION_CONFLICT', async () => {
-      mockPrisma.order.findUnique.mockResolvedValue(mockOrderAssigned);
-      const prismaError = Object.assign(
-        new Error('Record to update not found.'),
-        { code: 'P2025', name: 'PrismaClientKnownRequestError' }
-      );
-      mockPrisma.order.update.mockRejectedValue(prismaError);
-
-      let caught: any;
-      try {
-        await service.rejectOrder(orderId, version, driverId);
-      } catch (err) {
-        caught = err;
-      }
-
-      expect(caught).toBeInstanceOf(ConflictException);
-      const response = caught.getResponse();
-      expect(response).toMatchObject({
-        code: 'VERSION_CONFLICT',
-        message: expect.stringContaining('Order sudah diubah oleh permintaan lain'),
-      });
-    });
-
-    test('reject bukan owner -> response body memuat code ORDER_NOT_ASSIGNED', async () => {
-      const orderAssignedToOther = {
-        ...mockOrderAssigned,
-        driverId: anotherDriverId,
-      };
-      mockPrisma.order.findUnique.mockResolvedValue(orderAssignedToOther);
-
-      let caught: any;
-      try {
-        await service.rejectOrder(orderId, version, driverId);
-      } catch (err) {
-        caught = err;
-      }
-
-      expect(caught).toBeInstanceOf(ForbiddenException);
-      const response = caught.getResponse();
-      expect(response).toMatchObject({
-        code: 'ORDER_NOT_ASSIGNED',
-      });
-    });
-  });
-
   // ===== cancelOrder tests =====
 
   describe('cancelOrder()', () => {
@@ -1246,7 +1013,7 @@ describe('OrdersService', () => {
   // ===== releaseToPool tests =====
 
   describe('releaseToPool()', () => {
-    // Helper terpusat untuk semua back-to-pool operations (reject, cancel,
+    // Helper terpusat untuk semua back-to-pool operations (cancel,
     // reassign). Menjamin shape konsisten: ASSIGNED + driverId null,
     // emitOrderAvailable ke pool, VERSION_CONFLICT untuk OCC miss.
 

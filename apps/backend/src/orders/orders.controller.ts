@@ -17,7 +17,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { OrdersService } from './orders.service';
 import { UserRole } from '@delivery/shared';
-import { CreateOrderDto, UpdateOrderStatusDto, OrderAcceptRejectDto, CancelOrderDto } from './orders.dto';
+import { CreateOrderDto, UpdateOrderStatusDto, OrderVersionDto, CancelOrderDto } from './orders.dto';
 
 @Controller('orders')
 @UseGuards(JwtAuthGuard)
@@ -73,7 +73,7 @@ export class OrdersController {
    * - Sisa cek (404/403/409) dilakukan di service
    *
    * POLA: throw ForbiddenException dengan kode generik ('Only drivers can
-   * update order status'), sama seperti handler cancel/reject, bukan
+   * update order status'), sama seperti handler cancel, bukan
    * bocor kode spesifik kenapa ditolak.
    */
   @Patch(':id/status')
@@ -98,7 +98,7 @@ export class OrdersController {
   @HttpCode(HttpStatus.OK)
   acceptOrder(
     @Param('id', new ParseUUIDPipe()) id: string,
-    @Body() body: OrderAcceptRejectDto,
+    @Body() body: OrderVersionDto,
     @CurrentUser('id') userId: string,
     @CurrentUser('role') role: string,
   ) {
@@ -138,7 +138,7 @@ export class OrdersController {
   @HttpCode(HttpStatus.OK)
   requestNewDriver(
     @Param('id', new ParseUUIDPipe()) id: string,
-    @Body() body: OrderAcceptRejectDto,
+    @Body() body: OrderVersionDto,
     @CurrentUser('id') userId: string,
     @CurrentUser('role') role: string,
   ) {
@@ -146,24 +146,5 @@ export class OrdersController {
       throw new ForbiddenException('Hanya customer yang bisa meminta driver lain');
     }
     return this.ordersService.requestNewDriver(id, body.version, userId);
-  }
-
-  /**
-   * Driver reject order.
-   * HANYA bisa diakses oleh user dengan role DRIVER.
-   * Order harus dalam status ASSIGNED.
-   */
-  @Post(':id/reject')
-  @HttpCode(HttpStatus.OK)
-  rejectOrder(
-    @Param('id', new ParseUUIDPipe()) id: string,
-    @Body() body: OrderAcceptRejectDto,
-    @CurrentUser('id') userId: string,
-    @CurrentUser('role') role: string,
-  ) {
-    if (role !== UserRole.DRIVER) {
-      throw new ForbiddenException('Hanya driver yang bisa menolak order');
-    }
-    return this.ordersService.rejectOrder(id, body.version, userId);
   }
 }
