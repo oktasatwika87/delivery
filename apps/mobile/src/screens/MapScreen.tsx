@@ -732,7 +732,10 @@ function MapScreenBase({
       };
     }
 
-    if (geometri && geometri.length >= 2) {
+    // Driver yang sudah di titik tujuan dapat rute tanpa garis, angkanya
+    // tetap benar. Simpanan seperti itu tidak dipakai, karena driver bisa
+    // sudah jauh dari situ.
+    if (geometri && (geometri.length >= 2 || ruteInfo?.dariSimpanan === false)) {
       const angka = judulAngka(ruteAngka.jarak, ruteAngka.durasi);
       const judul =
         angka ??
@@ -761,7 +764,7 @@ function MapScreenBase({
     }
 
     return {
-      judul: 'Mencari posisi GPS',
+      judul: geometri ? 'Rute belum bisa dihitung' : 'Mencari posisi GPS',
       ...(baris ? { keterangan: baris } : {}),
     };
   }, [orderAda, alamat, orderTitik, geometri, ruteAngka, ruteInfo, ruteGagal, ruteSedangDihitung]);

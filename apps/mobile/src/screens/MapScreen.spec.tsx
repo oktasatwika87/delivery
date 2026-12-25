@@ -973,6 +973,43 @@ describe('layar rute', () => {
       expect(getByTestId('kartu-rute-judul').props.children).toBe('4,2 km \u00b7 12 menit');
     });
 
+    test('rute langsung yang cuma satu titik tetap menulis angkanya', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([TITIK], false, { distanceMeters: 0, durationSeconds: 0 }),
+      );
+
+      const { getByTestId } = renderMapScreen();
+      act(() => {
+        gps.emit(TITIK[1], TITIK[0]);
+      });
+
+      await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(getByTestId('kartu-rute-judul').props.children).toBe('0 m \u00b7 1 menit'),
+      );
+      expect(getByTestId('kartu-rute-keterangan').props.children).toBe(
+        'Jl. Merdeka 10 \u00b7 Bandung 40115',
+      );
+    });
+
+    test('simpanan yang cuma satu titik ditulis belum bisa dihitung', async () => {
+      const gps = setupGps();
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult([TITIK], true, { distanceMeters: 0, durationSeconds: 0 }),
+      );
+
+      const { getByTestId } = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+
+      await waitFor(() => expect(mockGetRoute).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(getByTestId('kartu-rute-judul').props.children).toBe('Rute belum bisa dihitung'),
+      );
+    });
+
     test('posisi GPS belum ada menampilkan Mencari posisi GPS', async () => {
       const { getByTestId } = renderMapScreen();
 
