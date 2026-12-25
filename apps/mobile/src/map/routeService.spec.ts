@@ -594,4 +594,50 @@ describe('RouteService dengan simpanan di database', () => {
     expect(ambilNilai(hasil.route, 'distanceMeters')).toBeUndefined();
     expect(ambilNilai(hasil.route, 'durationSeconds')).toBeUndefined();
   });
+
+  /** Rute waktu driver sudah di titik tujuan, garisnya cuma satu titik. */
+  function ruteSatuTitik(): Route {
+    return {
+      origin: tujuan,
+      destination: tujuan,
+      geometry: [[tujuan.lng, tujuan.lat]],
+      distanceMeters: 0,
+      durationSeconds: 0,
+    };
+  }
+
+  test('rute satu titik tidak menutupi simpanan yang garisnya lengkap', async () => {
+    const status = jest.spyOn(networkMonitor, 'getStatus').mockReturnValue('online');
+    const jam = jest.spyOn(Date, 'now');
+    const lengkap = ruteDasar();
+    lengkap.distanceMeters = 4200;
+
+    jam.mockReturnValue(1_000);
+    await buatService(lengkap).getRoute(request);
+    jam.mockReturnValue(2_000);
+    const langsung = await buatService(ruteSatuTitik()).getRoute(request);
+
+    // Rute langsungnya tetap sampai ke layar apa adanya.
+    expect(langsung.isFromCache).toBe(false);
+    expect(langsung.route).toEqual(ruteSatuTitik());
+
+    status.mockReturnValue('offline');
+    const hasil = await buatService(ruteSatuTitik()).getRoute(request);
+
+    expect(hasil.isFromCache).toBe(true);
+    expect(hasil.fetchedAt).toBe(1_000);
+    expect(hasil.route.geometry).toEqual(lengkap.geometry);
+    expect(hasil.route.distanceMeters).toBe(4200);
+  });
+
+  test('rute satu titik tidak ikut disimpan', async () => {
+    const status = jest.spyOn(networkMonitor, 'getStatus').mockReturnValue('online');
+    const service = buatService(ruteSatuTitik());
+    await service.getRoute(request);
+
+    expect(await db.get<RouteSnapshotModel>('route_snapshots').query().fetchCount()).toBe(0);
+
+    status.mockReturnValue('offline');
+    await expect(service.getRoute(request)).rejects.toThrow(RouteUnavailableError);
+  });
 });

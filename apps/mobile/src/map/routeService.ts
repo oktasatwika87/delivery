@@ -219,8 +219,12 @@ export class RouteService {
    * Simpan rute ke snapshot. Tunggu sampai insert selesai, tapi kalau
    * insert menolak (mis. DB penuh), catat di log dan lanjut - getRoute
    * tetap mengembalikan rute live karena fetch sudah berhasil.
+   *
+   * Rute tanpa garis tidak disimpan. Itu terjadi misalnya waktu driver sudah
+   * di titik tujuan, dan kalau disimpan malah menutupi simpanan yang lengkap.
    */
   private async saveSnapshot(route: Route): Promise<void> {
+    if (route.geometry.length < 2) return;
     try {
       await routeSnapshotService.insertFromRoute(this.database, route);
     } catch (err) {
