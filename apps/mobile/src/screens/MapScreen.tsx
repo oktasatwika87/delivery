@@ -50,6 +50,12 @@ import type { AlamatBaris } from './orderRowRead';
 /** Jarak minimum GPS bergeser (meter) supaya getRoute dipanggil ulang. */
 export const ROUTE_RECALC_DISTANCE_METERS = 300;
 
+/** Jeda (milidetik) sebelum rute yang gagal dihitung dicoba lagi. */
+const JEDA_COBA_LAGI_MS = 30_000;
+
+/** Jeda coba lagi paling lama (milidetik), supaya jatah layanan rute tidak habis. */
+const JEDA_COBA_LAGI_MAKS_MS = 300_000;
+
 /** Jarak GPS bergeser (meter) yang menyalakan peta ikut posisi. */
 const AMBANG_GESER_METER = 50;
 
@@ -246,6 +252,10 @@ function MapScreenBase({
   } | null>(null);
   const [ruteGagal, setRuteGagal] = useState<boolean>(false);
   const [ruteSedangDihitung, setRuteSedangDihitung] = useState<boolean>(false);
+
+  // Berapa kali rute sudah dicoba lagi sejak terakhir berhasil. Naiknya
+  // memicu hitung ulang, nilainya menentukan jeda berikutnya.
+  const [cobaLagiKe, setCobaLagiKe] = useState<number>(0);
 
   // Tinggi kartu rute, dipakai buat menjauhkan garis rute dari kartu.
   const [tinggiKartu, setTinggiKartu] = useState<number>(0);
@@ -510,6 +520,7 @@ function MapScreenBase({
             waktu: result.fetchedAt,
           });
           setRuteGagal(false);
+          if (!result.isFromCache) setCobaLagiKe(0);
         }
       } catch (err) {
         // Pesan teknis hanya ke log, kartu cukup memakai kalimat biasa.
@@ -527,7 +538,22 @@ function MapScreenBase({
         }
       }
     })();
-  }, [currentLocation, orderTitik, routeService, nyalakanIkutOtomatis]);
+  }, [currentLocation, orderTitik, routeService, nyalakanIkutOtomatis, cobaLagiKe]);
+
+  // Rute yang gagal dihitung, atau yang terpaksa memakai simpanan padahal
+  // online, dicoba lagi walau driver diam. Jedanya makin panjang. Titik asal
+  // baru dikosongkan waktu jedanya habis, karena GPS datang tiap detik.
+  const perluCobaLagi =
+    isOnline && !ruteSedangDihitung && (ruteGagal || ruteInfo?.dariSimpanan === true);
+  useEffect(() => {
+    if (!perluCobaLagi) return;
+    const jeda = Math.min(JEDA_COBA_LAGI_MS * 2 ** cobaLagiKe, JEDA_COBA_LAGI_MAKS_MS);
+    const timer = setTimeout(() => {
+      lastRouteOriginRef.current = null;
+      setCobaLagiKe((ke) => ke + 1);
+    }, jeda);
+    return () => clearTimeout(timer);
+  }, [perluCobaLagi, cobaLagiKe]);
 
   // Peta ikut posisi otomatis kalau driver bergeser jauh dari posisi
   // pertama di layar ini. Pemicunya sekali saja per layar.

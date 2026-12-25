@@ -1764,6 +1764,192 @@ describe('layar rute', () => {
     });
   });
 
+  describe('rute yang gagal dicoba lagi', () => {
+    const DETIK = 1_000;
+    const GARIS: Array<[number, number]> = [
+      [106.827, -6.175],
+      [106.85, -6.2],
+    ];
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    /** Majukan waktu, lalu biarkan janji yang selesai diproses layar. */
+    async function majukan(ms: number): Promise<void> {
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ms);
+      });
+    }
+
+    /** Buka layar, lalu kirim satu posisi GPS saja. */
+    async function bukaDenganSatuPosisi(): Promise<{
+      hasil: HasilRender;
+      gps: ReturnType<typeof setupGps>;
+    }> {
+      const gps = setupGps();
+      const hasil = renderMapScreen();
+      act(() => {
+        gps.emit(-6.175, 106.8);
+      });
+      await majukan(0);
+      return { hasil, gps };
+    }
+
+    test('rute yang gagal diminta lagi sesudah 30 detik walau driver diam', async () => {
+      mockGetRoute.mockRejectedValueOnce(new Error('timeout'));
+      mockGetRoute.mockResolvedValue(
+        createMockRouteResult(GARIS, false, { distanceMeters: 4200, durationSeconds: 720 }),
+      );
+      const { hasil } = await bukaDenganSatuPosisi();
+      expect(hasil.getByTestId('kartu-rute-judul').props.children).toBe(
+        'Rute belum bisa dihitung',
+      );
+
+      await majukan(29 * DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(1);
+
+      await majukan(DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(2);
+      expect(mockGetRoute.mock.calls[1][0].origin).toEqual({ lng: 106.8, lat: -6.175 });
+      expect(String(hasil.getByTestId('kartu-rute-judul').props.children)).toContain('4,2 km');
+    });
+
+    test('posisi GPS yang datang tiap detik tidak mengubah jadwal coba lagi', async () => {
+      mockGetRoute.mockRejectedValue(new Error('timeout'));
+      const { gps } = await bukaDenganSatuPosisi();
+
+      for (let detik = 1; detik <= 29; detik += 1) {
+        await majukan(DETIK);
+        act(() => {
+          gps.emit(metersNorth(-6.175, detik), 106.8);
+        });
+      }
+      expect(mockGetRoute).toHaveBeenCalledTimes(1);
+
+      await majukan(DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(2);
+      expect(mockGetRoute.mock.calls[1][0].origin.lat).toBe(metersNorth(-6.175, 29));
+    });
+
+    test('jeda coba lagi makin panjang, paling lama lima menit', async () => {
+      mockGetRoute.mockRejectedValue(new Error('timeout'));
+      await bukaDenganSatuPosisi();
+
+      let panggilan = 1;
+      for (const jeda of [30, 60, 120, 240, 300, 300]) {
+        await majukan((jeda - 1) * DETIK);
+        expect(mockGetRoute).toHaveBeenCalledTimes(panggilan);
+        await majukan(DETIK);
+        panggilan += 1;
+        expect(mockGetRoute).toHaveBeenCalledTimes(panggilan);
+      }
+    });
+
+    test('rute dari simpanan waktu online diminta lagi tanpa menghapus garisnya', async () => {
+      mockGetRoute.mockResolvedValueOnce(createMockRouteResult(GARIS, true));
+      mockGetRoute.mockImplementation(() => new Promise(() => {}));
+      const { hasil } = await bukaDenganSatuPosisi();
+      expect(hasil.getByTestId('kartu-rute-judul').props.children).toBe('Rute tersimpan');
+
+      await majukan(30 * DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(2);
+      expect(hasil.getByTestId('kartu-rute-judul').props.children).toBe('Rute tersimpan');
+    });
+
+    test('jeda tetap makin panjang waktu yang didapat simpanan terus', async () => {
+      mockGetRoute.mockResolvedValue(createMockRouteResult(GARIS, true));
+      await bukaDenganSatuPosisi();
+
+      await majukan(30 * DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(2);
+      await majukan(59 * DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(2);
+      await majukan(DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(3);
+    });
+
+    test('waktu offline tidak dicoba lagi, baru dicoba sesudah online', async () => {
+      jest.mocked(networkMonitor.getStatus).mockReturnValue('offline');
+      const jaringan = setupNetwork();
+      mockGetRoute.mockRejectedValue(new Error('tidak ada koneksi'));
+      await bukaDenganSatuPosisi();
+
+      await majukan(600 * DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        jaringan.emit('online');
+      });
+      await majukan(30 * DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(2);
+    });
+
+    test('rute yang berhasil tidak diminta lagi', async () => {
+      mockGetRoute.mockResolvedValue(createMockRouteResult(GARIS));
+      await bukaDenganSatuPosisi();
+
+      await majukan(600 * DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(1);
+    });
+
+    test('selama rute masih dihitung tidak ada permintaan tambahan', async () => {
+      mockGetRoute.mockRejectedValueOnce(new Error('timeout'));
+      mockGetRoute.mockImplementation(() => new Promise(() => {}));
+      await bukaDenganSatuPosisi();
+
+      await majukan(30 * DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(2);
+      await majukan(600 * DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(2);
+    });
+
+    test('simpanan yang sedang dihitung ulang tidak diminta dobel', async () => {
+      mockGetRoute.mockResolvedValueOnce(createMockRouteResult(GARIS, true));
+      mockGetRoute.mockImplementation(() => new Promise(() => {}));
+      const { gps } = await bukaDenganSatuPosisi();
+
+      act(() => {
+        gps.emit(metersNorth(-6.175, 400), 106.8);
+      });
+      await majukan(600 * DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(2);
+    });
+
+    test('sesudah berhasil, jeda coba lagi kembali ke 30 detik', async () => {
+      mockGetRoute.mockRejectedValueOnce(new Error('timeout'));
+      mockGetRoute.mockRejectedValueOnce(new Error('timeout'));
+      mockGetRoute.mockResolvedValueOnce(createMockRouteResult(GARIS));
+      mockGetRoute.mockRejectedValue(new Error('timeout'));
+      const { gps } = await bukaDenganSatuPosisi();
+      await majukan(30 * DETIK);
+      await majukan(60 * DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(3);
+
+      act(() => {
+        gps.emit(metersNorth(-6.175, 400), 106.8);
+      });
+      await majukan(0);
+      expect(mockGetRoute).toHaveBeenCalledTimes(4);
+
+      await majukan(30 * DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(5);
+    });
+
+    test('layar yang ditutup tidak meminta rute lagi', async () => {
+      mockGetRoute.mockRejectedValue(new Error('timeout'));
+      const { hasil } = await bukaDenganSatuPosisi();
+
+      hasil.unmount();
+      await majukan(600 * DETIK);
+      expect(mockGetRoute).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('permintaan rute saat posisi GPS berubah', () => {
     test('GPS bergeser sedikit saat getRoute tertahan: permintaan tidak digandakan', async () => {
       const tertahan: Array<(value: RouteResult) => void> = [];
