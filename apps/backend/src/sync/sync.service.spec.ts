@@ -1070,6 +1070,112 @@ describe('SyncService.pullSince: chat lama order yang berubah', () => {
   });
 });
 
+// updatedAt diisi sebelum baris tersimpan, jadi baris yang tersimpan belakangan
+// bisa lebih tua dari baris yang sudah terambil.
+describe('SyncService.pullSince: perubahan yang tersimpan belakangan', () => {
+  const customer = 'customer-uuid';
+  const mulai = new Date('2026-12-01T10:00:00.000Z').getTime();
+
+  interface BarisWaktu {
+    id: string;
+    updatedAt: Date;
+    [kolom: string]: unknown;
+  }
+
+  let order: BarisWaktu[];
+  let chat: BarisWaktu[];
+  let service: SyncService;
+
+  // Tiruan tabel menyaring menurut waktu seperti database.
+  const cari =
+    (isi: () => BarisWaktu[]) =>
+    ({ where }: { where: { updatedAt?: { gt?: Date; lte?: Date } } }) => {
+      const { gt, lte } = where.updatedAt ?? {};
+      return Promise.resolve(
+        isi().filter((b) => (!gt || b.updatedAt > gt) && (!lte || b.updatedAt <= lte)),
+      );
+    };
+
+  function simpanOrder(id: string, detik: number) {
+    const updatedAt = new Date(mulai + detik * 1000);
+    order.push({ id, updatedAt, createdAt: updatedAt, customerId: customer, driverId: null, version: 2 });
+  }
+
+  function simpanChat(id: string, detik: number) {
+    const updatedAt = new Date(mulai + detik * 1000);
+    chat.push({ id, updatedAt, createdAt: updatedAt, clientCreatedAt: updatedAt, version: 1 });
+  }
+
+  async function tarik(detik: number, since: string | null) {
+    jest.setSystemTime(mulai + detik * 1000);
+    const hasil = await service.pullSince('device-a', customer, since);
+    return { ids: hasil.records.map((r) => r.id), kursor: hasil.nextCursor };
+  }
+
+  const jam = (detik: number) => new Date(mulai + detik * 1000).toISOString();
+
+  beforeEach(async () => {
+    order = [];
+    chat = [];
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        SyncService,
+        {
+          provide: PrismaClient,
+          useValue: {
+            order: { findMany: cari(() => order) },
+            payment: { findMany: cari(() => []) },
+            chatMessage: { findMany: cari(() => chat) },
+            syncCursor: { upsert: jest.fn() },
+            user: { updateMany: jest.fn() },
+          },
+        },
+        { provide: ChatService, useValue: { send: jest.fn() } },
+        { provide: ChatGateway, useValue: { emitNewMessage: jest.fn() } },
+      ],
+    }).compile();
+    service = module.get(SyncService);
+    jest.useFakeTimers({ now: mulai });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('order yang tersimpan sesudah pull tetap terkirim, walau lebih tua dari chat yang sudah terambil', async () => {
+    simpanChat('chat', 0);
+    const pertama = await tarik(1, jam(-60));
+    expect(pertama.ids).toEqual(['chat']);
+
+    // Waktunya diisi 14 detik sebelum chat, tapi baru tersimpan sekarang.
+    simpanOrder('order', -14);
+    const kedua = await tarik(31, pertama.kursor);
+    expect(kedua.ids).toContain('order');
+  });
+
+  it('perubahan baru dikirim sekali lagi di sinkron berikutnya, sesudah itu berhenti', async () => {
+    simpanOrder('order', 0);
+
+    const pertama = await tarik(1, jam(-60));
+    const kedua = await tarik(31, pertama.kursor);
+    const ketiga = await tarik(61, kedua.kursor);
+
+    expect([pertama.ids, kedua.ids, ketiga.ids]).toEqual([['order'], ['order'], []]);
+    expect(pertama.kursor).toBe(jam(-19));
+    expect(kedua.kursor).toBe(jam(0));
+    expect(ketiga.kursor).toBe(jam(0));
+  });
+
+  it('kursor tidak mundur dari yang dikirim HP', async () => {
+    simpanOrder('order', 0);
+
+    const { ids, kursor } = await tarik(1, jam(-5));
+
+    expect(ids).toEqual(['order']);
+    expect(kursor).toBe(jam(-5));
+  });
+});
+
 // parseHeldOrderIds: fungsi murni untuk pull. Mengubah query `heldOrderIds`
 // (id dipisah koma) jadi daftar id yang sah, tanpa pernah melempar galat.
 describe('parseHeldOrderIds', () => {

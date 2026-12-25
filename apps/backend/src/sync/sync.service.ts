@@ -22,6 +22,20 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 /** Batas jumlah id yang diterima dari satu kali pull. */
 const HELD_ORDER_IDS_MAX = 100;
 
+/**
+ * Kursor paling baru yang boleh diberikan, dihitung mundur dari awal pull.
+ *
+ * `updatedAt` diisi sebelum barisnya tersimpan, misalnya selagi menunggu kunci
+ * order. Baris yang baru tersimpan sesudah pull bisa lebih tua dari baris yang
+ * sudah terambil, dan kalau kursornya sudah lewat, baris itu tidak pernah
+ * terkirim. Jadi perubahan yang masih baru dikirim sekali lagi di pull
+ * berikutnya.
+ *
+ * 20 detik lebih lama dari antre koneksi (10 detik) ditambah satu transaksi
+ * (5 detik) di Prisma, dan lebih pendek dari jarak sinkron HP (30 detik).
+ */
+const TENGGANG_KURSOR_MS = 20_000;
+
 /** Data yang tidak bisa diubah lewat sinkron, dan alasan penolakannya. */
 const ALASAN_TOLAK_PUSH = new Map([
   ['order', 'Order hanya bisa diubah lewat endpoint order'],
@@ -76,6 +90,8 @@ export class SyncService {
     heldOrderIds: string[] = [],
   ): Promise<SyncPullResponse> {
     const sinceDate = since ? new Date(since) : new Date(0);
+    // Dihitung sebelum kueri pertama, supaya lamanya pull tidak mengurangi tenggang.
+    const batasKursor = new Date(Date.now() - TENGGANG_KURSOR_MS);
 
     // Dapatkan order IDs di mana user adalah customer ATAU driver
     // roomId di chat_messages merujuk ke orderId
@@ -171,12 +187,13 @@ export class SyncService {
       })),
     ];
 
-    // Update cursor (last seen updatedAt per device)
-    const lastUpdatedAt = records.reduce<Date | null>(
-      (acc, r) =>
-        !acc || new Date(r.serverChangedAt) > acc ? new Date(r.serverChangedAt) : acc,
-      sinceDate,
-    );
+    // Update cursor (last seen updatedAt per device). Berhenti di batasKursor,
+    // tapi tidak pernah mundur dari kursor yang dikirim HP.
+    const lastUpdatedAt = records.reduce<Date | null>((acc, r) => {
+      const berubah = new Date(r.serverChangedAt);
+      const calon = berubah > batasKursor ? batasKursor : berubah;
+      return !acc || calon > acc ? calon : acc;
+    }, sinceDate);
     if (lastUpdatedAt) {
       await this.prisma.syncCursor.upsert({
         where: { deviceId },

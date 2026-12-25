@@ -1858,8 +1858,65 @@ describe('Orders (e2e)', () => {
       expect(sesudahTerima.ids).toContain(chatPindahId);
       expect(sesudahTerima.ids).not.toContain(chatLainId);
 
+      // Order yang baru berubah dikirim sekali lagi, jadi waktunya dimundurkan
+      // seolah sudah semenit yang lalu.
+      await prisma.order.update({
+        where: { id: orderPindahId },
+        data: { updatedAt: new Date(Date.now() - 60_000) },
+      });
       const berikutnya = await tarik(sesudahTerima.kursor);
       expect(berikutnya.ids).toEqual([]);
+    });
+  });
+
+  describe('GET /sync/pull: perubahan yang tersimpan belakangan', () => {
+    const deviceId = 'e2e-device-tersimpan-belakangan';
+    const orderId = 'e2e00000-0000-4000-8000-0000000005a1';
+
+    async function tarik(since?: string) {
+      const kueri = since ? `&since=${encodeURIComponent(since)}` : '';
+      const resp = await request(app.getHttpServer())
+        .get(`/sync/pull?deviceId=${deviceId}${kueri}`)
+        .set('Authorization', `Bearer ${customer2Token}`)
+        .expect(200);
+      const records: SyncRecordPull[] = resp.body.records;
+      const kursor: string = resp.body.nextCursor;
+      return {
+        kursor,
+        jumlahChat: records.filter((r) => r.entityType === 'chat_message').length,
+        versiOrder: records.find((r) => r.id === orderId)?.serverVersion,
+      };
+    }
+
+    afterAll(async () => {
+      await prisma.syncCursor.deleteMany({ where: { deviceId } });
+      await prisma.chatMessage.deleteMany({ where: { roomId: orderId } });
+      await cleanupOrder(orderId);
+    });
+
+    test('order yang transaksinya selesai sesudah pull tetap sampai di pull berikutnya', async () => {
+      await createAssignedOrder(orderId, customer2UserId, driverUserId);
+      const awal = await tarik();
+
+      // Order diubah lebih dulu, tapi transaksinya baru selesai sesudah ada
+      // chat yang lebih baru dan customer sudah menarik data.
+      const diTengah = await prisma.$transaction(async (tx) => {
+        await tx.order.update({
+          where: { id: orderId },
+          data: { status: OrderStatusDb.PREPARING, version: { increment: 1 } },
+        });
+        await request(app.getHttpServer())
+          .post('/chat/messages')
+          .set('Authorization', `Bearer ${driverToken}`)
+          .send({ roomId: orderId, body: 'Saya jalan sekarang' })
+          .expect(201);
+        return tarik(awal.kursor);
+      });
+      expect(diTengah.jumlahChat).toBe(1);
+      expect(diTengah.versiOrder).not.toBe(2);
+
+      const sesudah = await tarik(diTengah.kursor);
+      expect(sesudah.versiOrder).toBe(2);
     });
   });
 
