@@ -10,7 +10,6 @@
 
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
-import * as nodemailer from 'nodemailer';
 
 import { EmailService } from './email.service';
 

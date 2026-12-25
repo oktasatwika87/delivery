@@ -794,7 +794,6 @@ describe('Orders (e2e)', () => {
     // ORDER_REASSIGNED, DB tidak berubah.
     test('409 ORDER_REASSIGNED: driver1 cancel PREPARING milik driver2 (versi server 3, kiriman 2), DB tidak berubah', async () => {
       const orderId = 'e2e00000-0000-0000-0000-000000000d04';
-      const driver2Token = generateToken(driver2UserId, UserRole.DRIVER);
       // driver1 menerima order dulu, jadi PREPARING dengan driverId = driver1
       await createAssignedOrder(orderId, customerUserId);
       try {

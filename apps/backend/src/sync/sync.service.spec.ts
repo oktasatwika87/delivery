@@ -1,7 +1,7 @@
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ForbiddenException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import type { ChatMessage } from '@delivery/shared';
+import type { ChatMessage, Order } from '@delivery/shared';
 
 import { SyncService, parseHeldOrderIds } from './sync.service';
 import { ChatService } from '../chat/chat.service';
@@ -10,8 +10,6 @@ import { ChatGateway } from '../chat/chat.gateway';
 describe('SyncService.applyOne', () => {
   let service: SyncService;
   let prisma: PrismaClient;
-  let chatService: ChatService;
-  let chatGateway: ChatGateway;
 
   // User IDs
   const userId = 'customer-uuid';
@@ -70,8 +68,6 @@ describe('SyncService.applyOne', () => {
 
     service = module.get<SyncService>(SyncService);
     prisma = module.get(PrismaClient);
-    chatService = module.get(ChatService);
-    chatGateway = module.get(ChatGateway);
   });
 
   afterEach(() => {
@@ -120,16 +116,18 @@ describe('SyncService.applyOne', () => {
   // ============ entityType tak dikenal: nack 'rejected' ============
 
   it('should reject unknown entityType with "Tipe data tidak dikenal"', async () => {
-    const record = {
-      entityType: 'inventory_item' as const,
-      id: 'unknown-uuid',
-      data: { id: 'unknown-uuid', name: 'Test' } as any,
-      op: 'create' as const,
-      clientChangedAt: new Date().toISOString(),
-      baseVersion: null,
-    };
-
-    const ack = await service.applyOne(record.entityType, record, userId);
+    const ack = await service.applyOne(
+      'inventory_item',
+      {
+        entityType: 'chat_message',
+        id: 'unknown-uuid',
+        data: isiChat,
+        op: 'create',
+        clientChangedAt: new Date().toISOString(),
+        baseVersion: null,
+      },
+      userId,
+    );
 
     expect(ack.status).toBe('rejected');
     expect(ack.reason).toBe('Tipe data tidak dikenal');
@@ -141,7 +139,7 @@ describe('SyncService.applyOne', () => {
 describe('SyncService.applyOne chat_message', () => {
   let service: SyncService;
   let prisma: PrismaClient;
-  let chatService: ChatService;
+  let chatService: { send: jest.Mock };
   let chatGateway: ChatGateway;
 
   const userId = 'customer-uuid';
@@ -939,7 +937,7 @@ describe('SyncService.pullSince', () => {
 
       const orderRecords = result.records.filter((r) => r.entityType === 'order');
       expect(orderRecords).toHaveLength(1);
-      const orderData = orderRecords[0].data;
+      const orderData = orderRecords[0].data as Order;
       expect(orderData.cancelledBy).toBe('SYSTEM');
       expect(orderData.cancelReason).toBe('system_timeout');
     });
@@ -956,7 +954,7 @@ describe('SyncService.pullSince', () => {
 
       const orderRecords = result.records.filter((r) => r.entityType === 'order');
       expect(orderRecords).toHaveLength(1);
-      const orderData = orderRecords[0].data;
+      const orderData = orderRecords[0].data as Order;
       expect(orderData.cancelledBy).toBeUndefined();
       expect(orderData.cancelReason).toBeUndefined();
     });
@@ -1387,7 +1385,7 @@ describe('SyncService.pullSince dengan heldOrderIds', () => {
     const result = await service.pullSince('device-held', driver1, null, held);
 
     expect(result.releasedOrders).toHaveLength(2);
-    expect(result.releasedOrders.map((r) => r.id).sort()).toEqual(
+    expect(result.releasedOrders?.map((r) => r.id).sort()).toEqual(
       [orderInPool.id, orderOwnedByOther.id].sort(),
     );
   });

@@ -11,10 +11,15 @@
  */
 
 import { Test, type TestingModule } from '@nestjs/testing';
-import { Server } from 'socket.io';
+import { Server, type Socket } from 'socket.io';
 import { ChatGateway } from './chat.gateway';
 import { ChatService } from './chat.service';
 import { JwtService } from '@nestjs/jwt';
+
+// Tiruan soket cukup berisi bagian yang dipakai gateway.
+function soket(isi: Partial<Socket>): Socket {
+  return isi as Socket;
+}
 
 describe('ChatGateway', () => {
   let gateway: ChatGateway;
@@ -62,7 +67,7 @@ describe('ChatGateway', () => {
 
     gateway = module.get<ChatGateway>(ChatGateway);
     // Override server yang di-assign NestJS dengan mock yang bisa kita akses
-    gateway.server = mockServer;
+    gateway.server = module.get<Server>(Server);
     // Simpan referensi ke fungsi asli sebelum dispy supaya bisa dipanggil
     // tanpa infinite recursion
     const realEmitNewMessage = gateway.emitNewMessage;
@@ -95,9 +100,7 @@ describe('ChatGateway', () => {
         join: jest.fn(),
       };
 
-      await gateway.handleConnection(
-        mockClient as Parameters<typeof gateway.handleConnection>[0],
-      );
+      await gateway.handleConnection(soket(mockClient));
 
       expect(mockClient.disconnect).not.toHaveBeenCalled();
       expect(mockClient.join).toHaveBeenCalledTimes(1);
@@ -112,9 +115,7 @@ describe('ChatGateway', () => {
         join: jest.fn(),
       };
 
-      await gateway.handleConnection(
-        mockClient as Parameters<typeof gateway.handleConnection>[0],
-      );
+      await gateway.handleConnection(soket(mockClient));
 
       expect(mockClient.disconnect).toHaveBeenCalled();
       expect(mockClient.join).not.toHaveBeenCalled();
@@ -128,9 +129,7 @@ describe('ChatGateway', () => {
         join: jest.fn(),
       };
 
-      await gateway.handleConnection(
-        mockClient as Parameters<typeof gateway.handleConnection>[0],
-      );
+      await gateway.handleConnection(soket(mockClient));
 
       expect(mockClient.disconnect).toHaveBeenCalled();
       expect(mockClient.join).not.toHaveBeenCalled();
@@ -152,10 +151,7 @@ describe('ChatGateway', () => {
       mockValidateRoomAccess.mockResolvedValue(undefined);
       const mockClient = makeClient();
 
-      const r = await gateway.handleJoinRoom(
-        mockClient as Parameters<typeof gateway.handleJoinRoom>[0],
-        { roomId },
-      );
+      const r = await gateway.handleJoinRoom(soket(mockClient), { roomId });
 
       expect(r).toEqual({ success: true });
       expect(mockValidateRoomAccess).toHaveBeenCalledTimes(2);
@@ -168,10 +164,7 @@ describe('ChatGateway', () => {
       mockValidateRoomAccess.mockRejectedValue(new Error('Order ini bukan milik Anda'));
       const mockClient = makeClient();
 
-      const r = await gateway.handleJoinRoom(
-        mockClient as Parameters<typeof gateway.handleJoinRoom>[0],
-        { roomId },
-      );
+      const r = await gateway.handleJoinRoom(soket(mockClient), { roomId });
 
       expect(r.success).toBe(false);
       expect(r.error).toBe('Order ini bukan milik Anda');
@@ -186,10 +179,7 @@ describe('ChatGateway', () => {
         .mockRejectedValueOnce(new Error('Order ini bukan milik Anda'));
       const mockClient = makeClient();
 
-      const r = await gateway.handleJoinRoom(
-        mockClient as Parameters<typeof gateway.handleJoinRoom>[0],
-        { roomId },
-      );
+      const r = await gateway.handleJoinRoom(soket(mockClient), { roomId });
 
       expect(r.success).toBe(false);
       expect(r.error).toBe('Order ini bukan milik Anda');
@@ -226,7 +216,7 @@ describe('ChatGateway', () => {
       mockSend.mockRejectedValue(new Error('Order ini bukan milik Anda'));
 
       const mockClient = { data: { userId }, join: jest.fn() };
-      const r = await gateway.handleSendMessage(mockClient as Parameters<typeof gateway.handleSendMessage>[0], {
+      const r = await gateway.handleSendMessage(soket(mockClient), {
         id: '33333333-3333-4333-8333-333333333333', roomId: orderId, body: 'Halo',
       });
 
@@ -236,7 +226,7 @@ describe('ChatGateway', () => {
 
     test('ack {success: false, error: Not authenticated} bila userId kosong', async () => {
       const mockClient = { data: {}, join: jest.fn() };
-      const r = await gateway.handleSendMessage(mockClient as Parameters<typeof gateway.handleSendMessage>[0], {
+      const r = await gateway.handleSendMessage(soket(mockClient), {
         id: '33333333-3333-4333-8333-333333333333', roomId: orderId, body: 'Halo',
       });
 
@@ -263,7 +253,7 @@ describe('ChatGateway', () => {
       mockSend.mockResolvedValue({ message: sentMessage, created: true });
 
       const mockClient = { data: { userId }, join: jest.fn() };
-      const r = await gateway.handleSendMessage(mockClient as Parameters<typeof gateway.handleSendMessage>[0], {
+      const r = await gateway.handleSendMessage(soket(mockClient), {
         id: '33333333-3333-4333-8333-333333333333', roomId: orderId, body: 'Halo',
       });
 
@@ -295,7 +285,7 @@ describe('ChatGateway', () => {
       mockSend.mockResolvedValue({ message: existingMessage, created: false });
 
       const mockClient = { data: { userId }, join: jest.fn() };
-      const r = await gateway.handleSendMessage(mockClient as Parameters<typeof gateway.handleSendMessage>[0], {
+      const r = await gateway.handleSendMessage(soket(mockClient), {
         id: '33333333-3333-4333-8333-333333333333', roomId: orderId, body: 'Halo',
       });
 
@@ -309,7 +299,7 @@ describe('ChatGateway', () => {
 
     test('ditolak dan chatService.send tidak dipanggil saat roomId bukan UUID', async () => {
       const mockClient = { data: { userId }, join: jest.fn() };
-      const r = await gateway.handleSendMessage(mockClient as Parameters<typeof gateway.handleSendMessage>[0], {
+      const r = await gateway.handleSendMessage(soket(mockClient), {
         id: '33333333-3333-4333-8333-333333333333', roomId: 'not-a-uuid', body: 'Halo',
       });
 
@@ -320,7 +310,7 @@ describe('ChatGateway', () => {
 
     test('ditolak dan chatService.send tidak dipanggil saat body kosong', async () => {
       const mockClient = { data: { userId }, join: jest.fn() };
-      const r = await gateway.handleSendMessage(mockClient as Parameters<typeof gateway.handleSendMessage>[0], {
+      const r = await gateway.handleSendMessage(soket(mockClient), {
         id: '33333333-3333-4333-8333-333333333333', roomId: orderId, body: '',
       });
 
@@ -331,7 +321,7 @@ describe('ChatGateway', () => {
 
     test('ditolak dan chatService.send tidak dipanggil saat ada field asing', async () => {
       const mockClient = { data: { userId }, join: jest.fn() };
-      const r = await gateway.handleSendMessage(mockClient as Parameters<typeof gateway.handleSendMessage>[0], {
+      const r = await gateway.handleSendMessage(soket(mockClient), {
         id: '33333333-3333-4333-8333-333333333333',
         roomId: orderId,
         body: 'Halo',
@@ -361,7 +351,7 @@ describe('ChatGateway', () => {
       mockSend.mockResolvedValue({ message: sentMessage, created: true });
 
       const mockClient = { data: { userId }, join: jest.fn() };
-      const r = await gateway.handleSendMessage(mockClient as Parameters<typeof gateway.handleSendMessage>[0], {
+      const r = await gateway.handleSendMessage(soket(mockClient), {
         id: '33333333-3333-4333-8333-333333333333',
         roomId: orderId,
         body: 'Halo',

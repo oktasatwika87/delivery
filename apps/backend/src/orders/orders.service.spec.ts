@@ -45,6 +45,7 @@ describe('OrdersService', () => {
     order: {
       findUnique: jest.Mock;
       findUniqueOrThrow: jest.Mock;
+      findMany: jest.Mock;
       update: jest.Mock;
       create: jest.Mock;
     };
@@ -81,6 +82,7 @@ describe('OrdersService', () => {
       order: {
         findUnique: jest.fn(),
         findUniqueOrThrow: jest.fn(),
+        findMany: jest.fn(),
         update: jest.fn(),
         create: jest.fn(),
       },
@@ -1482,7 +1484,7 @@ describe('OrdersService', () => {
       ['ASSIGNED'],
       ['PREPARING'],
       ['CANCELLED'],
-    ])('target %s jadi 403 Forbidden (bukan OUT_FOR_DELIVERY/DELIVERED)', async (target) => {
+    ] as const)('target %s jadi 403 Forbidden (bukan OUT_FOR_DELIVERY/DELIVERED)', async (target) => {
       const currentOrder = makeOrder(OrderStatusDb.PREPARING, driverId);
       mockPrisma.order.findUnique.mockResolvedValue(currentOrder);
 

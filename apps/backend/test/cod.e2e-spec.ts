@@ -20,7 +20,6 @@ import { UserRole } from '@delivery/shared';
 describe('collect-cod and flag-orphaned (e2e)', () => {
   let app: INestApplication;
   let driverToken: string;
-  let customerToken: string;
   let prisma: PrismaClient;
 
   const driverUserId = 'e2e00000-0000-4000-8000-0000000d0010';
@@ -78,7 +77,6 @@ describe('collect-cod and flag-orphaned (e2e)', () => {
     }
 
     driverToken = generateToken(driverUserId, UserRole.DRIVER);
-    customerToken = generateToken(customerUserId, UserRole.CUSTOMER);
   });
 
   afterAll(async () => {
