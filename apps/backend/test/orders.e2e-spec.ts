@@ -1040,6 +1040,7 @@ describe('Orders (e2e)', () => {
         // Cek hanya ada 1 payment record
         const payments = await prisma.payment.findMany({ where: { orderId } });
         expect(payments.length).toBe(1);
+        expect(resp2.body.id).toBe(payments[0].id);
       } finally {
         await prisma.payment.deleteMany({ where: { orderId } }).catch(() => {});
         await cleanupOrder(orderId);
