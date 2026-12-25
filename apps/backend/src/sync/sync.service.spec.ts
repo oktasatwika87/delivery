@@ -781,15 +781,36 @@ describe('SyncService.pullSince', () => {
   });
 
   describe('user isolation', () => {
+    interface SyaratPemilik {
+      OR?: { customerId?: string; driverId?: string }[];
+    }
+
+    const semuaOrder = [orderA, orderB];
+
+    function cocok(order: typeof orderA, { OR }: SyaratPemilik = {}) {
+      return !OR || OR.some((s) => s.customerId === order.customerId || s.driverId === order.driverId);
+    }
+
+    // Tabel berisi data kedua user dan menyaring seperti database. Kueri yang
+    // lupa menyaring pemilik ikut membawa data user B.
+    function isiTabel(payments: { orderId: string }[], chats: { roomId: string }[]) {
+      (prisma.order.findMany as jest.Mock).mockImplementation(({ where }: { where: SyaratPemilik }) =>
+        Promise.resolve(semuaOrder.filter((o) => cocok(o, where))),
+      );
+      (prisma.payment.findMany as jest.Mock).mockImplementation(
+        ({ where }: { where: { order?: SyaratPemilik } }) =>
+          Promise.resolve(
+            payments.filter((p) => semuaOrder.some((o) => o.id === p.orderId && cocok(o, where.order))),
+          ),
+      );
+      (prisma.chatMessage.findMany as jest.Mock).mockImplementation(
+        ({ where }: { where: { roomId?: { in: string[] } } }) =>
+          Promise.resolve(chats.filter((c) => !where.roomId || where.roomId.in.includes(c.roomId))),
+      );
+    }
+
     test('user A tidak bisa pull order user B yang tidak melibatkan dirinya', async () => {
-      // user A punya order A, user B punya order B
-      (prisma.order.findMany as jest.Mock)
-        // Pertama query untuk dapat userOrderIds (orders di mana A adalah customer/driver)
-        .mockResolvedValueOnce([orderA])
-        // Kedua query untuk pull data dengan filter ownership
-        .mockResolvedValueOnce([orderA]);
-      (prisma.payment.findMany as jest.Mock).mockResolvedValueOnce([]);
-      (prisma.chatMessage.findMany as jest.Mock).mockResolvedValueOnce([]);
+      isiTabel([], []);
 
       const result = await service.pullSince('device-a', userA, null);
 
@@ -831,12 +852,7 @@ describe('SyncService.pullSince', () => {
         updatedAt: new Date(),
       };
 
-      // user A punya payment A (terkait order A)
-      (prisma.order.findMany as jest.Mock)
-        .mockResolvedValueOnce([orderA])
-        .mockResolvedValueOnce([orderA]);
-      (prisma.payment.findMany as jest.Mock).mockResolvedValueOnce([paymentA]);
-      (prisma.chatMessage.findMany as jest.Mock).mockResolvedValueOnce([]);
+      isiTabel([paymentA, paymentB], []);
 
       const result = await service.pullSince('device-a', userA, null);
 
@@ -876,12 +892,7 @@ describe('SyncService.pullSince', () => {
         updatedAt: new Date(),
       };
 
-      (prisma.order.findMany as jest.Mock)
-        .mockResolvedValueOnce([orderA])
-        .mockResolvedValueOnce([orderA]);
-      (prisma.payment.findMany as jest.Mock).mockResolvedValueOnce([]);
-      // chat A terkait order A (milik user A), chat B terkait order B (milik user B)
-      (prisma.chatMessage.findMany as jest.Mock).mockResolvedValueOnce([chatA]);
+      isiTabel([], [chatA, chatB]);
 
       const result = await service.pullSince('device-a', userA, null);
 
