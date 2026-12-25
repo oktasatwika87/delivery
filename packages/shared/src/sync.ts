@@ -17,13 +17,16 @@ import type { ChatMessage } from './chat.js';
 /** Tipe entity yang dikenal sync layer. */
 export type SyncableEntityType = 'order' | 'payment' | 'chat_message';
 
-/** Satu record perubahan di client. */
+/**
+ * Satu record perubahan di client. Hanya pesan chat yang dikirim lewat sinkron;
+ * order dan payment berubah lewat endpoint-nya masing-masing.
+ */
 export interface SyncRecordPush {
-  entityType: SyncableEntityType;
+  entityType: 'chat_message';
   /** String id dari entity. Backend resolve ke row & lakukan upsert. */
   id: string;
   /** Full snapshot dari state yang client lihat. */
-  data: Order | Payment | ChatMessage;
+  data: ChatMessage;
   /** client-side op: create | update | delete */
   op: 'create' | 'update' | 'delete';
   /** Timestamp kapan client membuat perubahan ini. */
@@ -44,6 +47,7 @@ export interface SyncPushPayload {
 /** Hasil satu record dari server (satu baris per record push). */
 export interface SyncRecordAck {
   id: string;
+  /** Sama dengan kirimannya. Bisa order atau payment dari app versi lama. */
   entityType: SyncableEntityType;
   /**
    * Accepted / rejected / merged / conflict.
@@ -60,7 +64,7 @@ export interface SyncRecordAck {
   /** Server timestamp kapan record ini ter-update. */
   serverChangedAt: string;
   /** Data server terbaru, wajib ada kalau status = 'conflict'. */
-  serverData?: Order | Payment | ChatMessage;
+  serverData?: ChatMessage;
 }
 
 /** Satu record perubahan di server yang perlu di-pull. */

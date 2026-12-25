@@ -2,7 +2,6 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 
 import type {
-  ChatMessage,
   Payment,
   ReleasedOrder,
   SyncPullResponse,
@@ -22,6 +21,12 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 /** Batas jumlah id yang diterima dari satu kali pull. */
 const HELD_ORDER_IDS_MAX = 100;
+
+/** Data yang tidak bisa diubah lewat sinkron, dan alasan penolakannya. */
+const ALASAN_TOLAK_PUSH = new Map([
+  ['order', 'Order hanya bisa diubah lewat endpoint order'],
+  ['payment', 'Pembayaran hanya bisa diubah lewat endpoint pembayaran'],
+]);
 
 /**
  * Mengubah query `heldOrderIds` (id dipisah koma) jadi daftar id yang sah.
@@ -199,8 +204,13 @@ export class SyncService {
     };
   }
 
-  // ============ applyOne: order/payment ditolak, chat_message tidak berubah ============
-
+  /**
+   * Terapkan satu kiriman sinkron. Hanya pesan chat yang diterima.
+   *
+   * App sekarang tidak mengirim order dan payment, tapi app versi lama masih
+   * bisa. Keduanya ditolak tanpa membaca database, jadi balasannya tidak bisa
+   * dipakai untuk melihat data orang lain. HP mendapat data terbaru lewat pull.
+   */
   public async applyOne(
     entityType: string,
     record: SyncPushPayload['records'][number],
@@ -209,96 +219,20 @@ export class SyncService {
     const { id, data, baseVersion, op } = record;
     const now = new Date().toISOString();
 
-    // entityType tak dikenal - tolak segera
-    if (entityType !== 'order' && entityType !== 'payment' && entityType !== 'chat_message') {
-      return this.nack(id, entityType, 'rejected', 'Tipe data tidak dikenal', now);
+    if (entityType !== 'chat_message') {
+      const alasan = ALASAN_TOLAK_PUSH.get(entityType) ?? 'Tipe data tidak dikenal';
+      return this.nack(id, entityType, 'rejected', alasan, now);
     }
 
-    // Order: semua push ditolak. Update/delete cek pemilik dan OCC duluan.
-    if (entityType === 'order') {
-      if (op === 'create') {
-        // Create: langsung nack tanpa query DB
-        return this.nack(id, entityType, 'rejected',
-          'Order hanya bisa diubah lewat endpoint order', now);
-      }
-      // Update/delete: cek pemilik lebih dulu, supaya kiriman basi dari akun
-      // lain tidak bisa dipakai untuk membaca data order lewat balasan
-      // `conflict`. Sesudah itu OCC conflict tetap didahulukan dari penolakan
-      // di bawah, supaya HP yang mengirim baseVersion basi untuk order
-      // miliknya sendiri bisa pulih dengan data server.
-      const row = await this.prisma.order.findUnique({ where: { id } });
-      if (!row) {
-        return this.nack(id, entityType, 'rejected',
-          `Entity ${id} not found`, now);
-      }
-      if (row.customerId !== userId && row.driverId !== userId) {
-        return this.nack(id, entityType, 'rejected',
-          'Order ini bukan milik Anda', now);
-      }
-      if (row.version !== baseVersion) {
-        return {
-          id: row.id,
-          entityType: 'order',
-          status: 'conflict',
-          reason: `Version mismatch: base=${baseVersion}, server=${row.version}`,
-          serverVersion: row.version,
-          serverChangedAt: row.updatedAt.toISOString(),
-          serverData: orderKeDomain(row),
-        };
-      }
-      return this.nack(id, entityType, 'rejected',
-        'Order hanya bisa diubah lewat endpoint order', now, row.version);
-    }
-
-    // Payment: semua push ditolak. Update/delete cek pemilik dan OCC duluan.
-    if (entityType === 'payment') {
-      if (op === 'create') {
-        // Create: langsung nack tanpa query DB
-        return this.nack(id, entityType, 'rejected',
-          'Pembayaran hanya bisa diubah lewat endpoint pembayaran', now);
-      }
-      // Update/delete: cek pemilik lebih dulu, sebelum OCC. Pemilik
-      // pembayaran adalah customer atau driver ordernya. Tanpa cek ini,
-      // kiriman basi dari akun lain dibalas `conflict` dengan serverData,
-      // sehingga data pembayaran orang lain bisa terbaca.
-      const row = await this.prisma.payment.findUnique({
-        where: { id },
-        include: { order: { select: { customerId: true, driverId: true } } },
-      });
-      if (!row) {
-        return this.nack(id, entityType, 'rejected',
-          `Entity ${id} not found`, now);
-      }
-      if (row.order.customerId !== userId && row.order.driverId !== userId) {
-        return this.nack(id, entityType, 'rejected',
-          'Pembayaran ini bukan milik Anda', now);
-      }
-      if (row.version !== baseVersion) {
-        return {
-          id: row.id,
-          entityType: 'payment',
-          status: 'conflict',
-          reason: `Version mismatch: base=${baseVersion}, server=${row.version}`,
-          serverVersion: row.version,
-          serverChangedAt: row.updatedAt.toISOString(),
-          serverData: this.paymentToDomain(row),
-        };
-      }
-      return this.nack(id, entityType, 'rejected',
-        'Pembayaran hanya bisa diubah lewat endpoint pembayaran', now, row.version);
-    }
-
-    // Chat message
     if (op === 'create') {
-      const c = data as ChatMessage;
       try {
         const { message, created } = await this.chatService.send(
           {
             id,
-            roomId: c.roomId,
-            body: c.body,
-            attachment: c.attachment,
-            clientCreatedAt: c.clientCreatedAt,
+            roomId: data.roomId,
+            body: data.body,
+            attachment: data.attachment,
+            clientCreatedAt: data.clientCreatedAt,
           },
           userId,
         );
@@ -357,12 +291,11 @@ export class SyncService {
     }
 
     // op === 'update': hanya body & attachment; status dari klien diabaikan
-    const c = data as ChatMessage;
     const updated = await this.prisma.chatMessage.update({
       where: { id },
       data: {
-        body: c.body,
-        attachmentJson: c.attachment ?? undefined,
+        body: data.body,
+        attachmentJson: data.attachment ?? undefined,
         version: { increment: 1 },
       },
     });

@@ -1541,118 +1541,66 @@ describe('Orders (e2e)', () => {
       }
     });
 
-    test('push order update (versi cocok) jadi rejected', async () => {
-      // Buat order dulu via REST, lalu push update via sync
-      await prisma.order.upsert({
-        where: { id: orderId },
-        create: {
+    // Versi 3 cocok dengan server, versi 2 basi. Balasannya sama untuk pemilik
+    // dan bukan pemilik, jadi tidak bisa dipakai melihat order atau pembayaran
+    // orang lain.
+    test.each([
+      ['pemilik', 3],
+      ['pemilik', 2],
+      ['driver lain', 3],
+      ['driver lain', 2],
+    ])('push update dari %s dengan versi %d: ditolak tanpa data server, baris tidak berubah', async (siapa, baseVersion) => {
+      await cleanupOrder();
+      const userId = siapa === 'pemilik' ? driverUserId : driver2UserId;
+      const paymentId = 'e2e00000-0000-0000-0000-00000000e004';
+      const orderAwal = await prisma.order.create({
+        data: {
           id: orderId,
           customerId: customerUserId,
           driverId: driverUserId,
           status: OrderStatusDb.PREPARING,
           itemsJson: [],
-          addressJson: { recipientName: 'Budi', phone: '0812', street: 'Jl Merdeka', city: 'Jakarta', postalCode: '10110' },
+          addressJson: { street: 'Jl Merdeka', city: 'Denpasar' },
           totalCents: 50000,
           currency: 'IDR',
-          version: 1,
+          version: 3,
         },
-        update: {},
       });
+      const paymentAwal = await prisma.payment.create({
+        data: {
+          id: paymentId,
+          orderId,
+          idempotencyKey: 'e2e-push-update',
+          method: 'CASH',
+          status: 'PENDING',
+          amountCents: 50000,
+          currency: 'IDR',
+          kind: 'PAYMENT',
+          version: 3,
+        },
+      });
+      const kiriman = { op: 'update', baseVersion, clientChangedAt: new Date().toISOString() };
       try {
         const resp = await request(app.getHttpServer())
           .post('/sync/push')
-          .set('Authorization', `Bearer ${driverToken}`)
+          .set('Authorization', `Bearer ${generateToken(userId, UserRole.DRIVER)}`)
           .send({
             deviceId,
-            userId: driverUserId,
+            userId,
             sinceCursor: null,
-            records: [{
-              entityType: 'order',
-              id: orderId,
-              data: {
-                id: orderId,
-                customerId: customerUserId,
-                driverId: driverUserId,
-                status: 'OUT_FOR_DELIVERY',
-                items: [],
-                deliveryAddress: { recipientName: 'Budi', phone: '0812', street: 'Jl Merdeka', city: 'Jakarta', postalCode: '10110' },
-                totalCents: 50000,
-                currency: 'IDR',
-                notes: undefined,
-                version: 2,
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-              },
-              op: 'update',
-              clientChangedAt: new Date().toISOString(),
-              baseVersion: 1,
-            }],
-          });
-        // NestJS default POST status = 201
-        expect(resp.status).toBe(201);
-        expect(resp.body.acks).toHaveLength(1);
-        expect(resp.body.acks[0].status).toBe('rejected');
-        expect(resp.body.acks[0].reason).toBe('Order hanya bisa diubah lewat endpoint order');
-        // Versi order tidak berubah
-        const dbOrder = await prisma.order.findUnique({ where: { id: orderId } });
-        expect(dbOrder?.version).toBe(1);
-      } finally {
-        await cleanupOrder();
-      }
-    });
+            records: [
+              { ...kiriman, entityType: 'order', id: orderId, data: { status: 'DELIVERED', driverId: userId } },
+              { ...kiriman, entityType: 'payment', id: paymentId, data: { status: 'CAPTURED', amountCents: 1 } },
+            ],
+          })
+          .expect(201);
 
-    test('push order update mengubah driverId (versi cocok) jadi rejected', async () => {
-      await prisma.order.upsert({
-        where: { id: orderId },
-        create: {
-          id: orderId,
-          customerId: customerUserId,
-          driverId: driverUserId,
-          status: OrderStatusDb.PREPARING,
-          itemsJson: [],
-          addressJson: { recipientName: 'Budi', phone: '0812', street: 'Jl Merdeka', city: 'Jakarta', postalCode: '10110' },
-          totalCents: 50000,
-          currency: 'IDR',
-          version: 1,
-        },
-        update: {},
-      });
-      try {
-        const resp = await request(app.getHttpServer())
-          .post('/sync/push')
-          .set('Authorization', `Bearer ${driverToken}`)
-          .send({
-            deviceId,
-            userId: driverUserId,
-            sinceCursor: null,
-            records: [{
-              entityType: 'order',
-              id: orderId,
-              data: {
-                id: orderId,
-                customerId: customerUserId,
-                driverId: driver2UserId, // driver lain
-                status: 'PREPARING',
-                items: [],
-                deliveryAddress: { recipientName: 'Budi', phone: '0812', street: 'Jl Merdeka', city: 'Jakarta', postalCode: '10110' },
-                totalCents: 50000,
-                currency: 'IDR',
-                notes: undefined,
-                version: 2,
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-              },
-              op: 'update',
-              clientChangedAt: new Date().toISOString(),
-              baseVersion: 1,
-            }],
-          });
-        // NestJS default POST status = 201
-        expect(resp.status).toBe(201);
-        expect(resp.body.acks[0].status).toBe('rejected');
-        // driverId tidak berubah
-        const dbOrder = await prisma.order.findUnique({ where: { id: orderId } });
-        expect(dbOrder?.driverId).toBe(driverUserId);
+        expect(resp.body.acks).toEqual(
+          [orderId, paymentId].map((id) => expect.objectContaining({ id, status: 'rejected', serverVersion: 0 })),
+        );
+        expect(JSON.stringify(resp.body)).not.toContain('serverData');
+        expect(await prisma.order.findUnique({ where: { id: orderId } })).toEqual(orderAwal);
+        expect(await prisma.payment.findUnique({ where: { id: paymentId } })).toEqual(paymentAwal);
       } finally {
         await cleanupOrder();
       }
@@ -1912,144 +1860,6 @@ describe('Orders (e2e)', () => {
 
       const berikutnya = await tarik(sesudahTerima.kursor);
       expect(berikutnya.ids).toEqual([]);
-    });
-  });
-
-  // Push order basi dari bukan pemilik dibalas ack 'rejected' tanpa
-  // serverData, serverVersion 0. Pemilik dengan baseVersion basi tetap
-  // mendapat 'conflict' dengan serverData.
-  describe('sync push: order basi dari bukan pemilik', () => {
-    const deviceId = 'e2e-sync-nonowner';
-    const orderId = 'e2e00000-0000-0000-0000-00000000f001';
-
-    async function cleanupOrder() {
-      await prisma.payment.deleteMany({ where: { orderId } }).catch(() => {});
-      await prisma.order.deleteMany({ where: { id: orderId } }).catch(() => {});
-    }
-
-    afterAll(async () => {
-      await prisma.syncCursor.deleteMany({ where: { deviceId } }).catch(() => {});
-    });
-
-    test('driver2 push order milik driver1 dengan baseVersion basi: rejected tanpa serverData', async () => {
-      // Order PREPARING milik driver1, versi 3.
-      await prisma.order.upsert({
-        where: { id: orderId },
-        create: {
-          id: orderId,
-          customerId: customerUserId,
-          driverId: driverUserId,
-          status: OrderStatusDb.PREPARING,
-          itemsJson: [],
-          addressJson: { recipientName: 'Budi', phone: '0812', street: 'Jl Merdeka', city: 'Jakarta', postalCode: '10110' },
-          totalCents: 50000,
-          currency: 'IDR',
-          version: 3,
-        },
-        update: {},
-      });
-      const driver2Token = generateToken(driver2UserId, UserRole.DRIVER);
-      try {
-        const resp = await request(app.getHttpServer())
-          .post('/sync/push')
-          .set('Authorization', `Bearer ${driver2Token}`)
-          .send({
-            deviceId,
-            userId: driver2UserId,
-            sinceCursor: null,
-            records: [{
-              entityType: 'order',
-              id: orderId,
-              data: {
-                id: orderId,
-                customerId: customerUserId,
-                driverId: driver2UserId,
-                status: 'OUT_FOR_DELIVERY',
-                items: [],
-                deliveryAddress: { recipientName: 'Budi', phone: '0812', street: 'Jl Merdeka', city: 'Jakarta', postalCode: '10110' },
-                totalCents: 50000,
-                currency: 'IDR',
-                notes: undefined,
-                version: 4,
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-              },
-              op: 'update',
-              clientChangedAt: new Date().toISOString(),
-              baseVersion: 2, // basi
-            }],
-          });
-        // POST di NestJS membalas 201
-        expect(resp.status).toBe(201);
-        const ack = resp.body.acks[0];
-        expect(ack.status).toBe('rejected');
-        expect(ack.reason).toBe('Order ini bukan milik Anda');
-        expect(ack.serverData).toBeUndefined();
-        expect(ack.serverVersion).toBe(0);
-        // Versi order tidak berubah dan driverId tetap driver1
-        const dbOrder = await prisma.order.findUnique({ where: { id: orderId } });
-        expect(dbOrder?.version).toBe(3);
-        expect(dbOrder?.driverId).toBe(driverUserId);
-      } finally {
-        await cleanupOrder();
-      }
-    });
-
-    test('driver1 (pemilik) push order miliknya dengan baseVersion basi: conflict + serverData', async () => {
-      await prisma.order.upsert({
-        where: { id: orderId },
-        create: {
-          id: orderId,
-          customerId: customerUserId,
-          driverId: driverUserId,
-          status: OrderStatusDb.PREPARING,
-          itemsJson: [],
-          addressJson: { recipientName: 'Budi', phone: '0812', street: 'Jl Merdeka', city: 'Jakarta', postalCode: '10110' },
-          totalCents: 50000,
-          currency: 'IDR',
-          version: 3,
-        },
-        update: {},
-      });
-      try {
-        const resp = await request(app.getHttpServer())
-          .post('/sync/push')
-          .set('Authorization', `Bearer ${driverToken}`)
-          .send({
-            deviceId,
-            userId: driverUserId,
-            sinceCursor: null,
-            records: [{
-              entityType: 'order',
-              id: orderId,
-              data: {
-                id: orderId,
-                customerId: customerUserId,
-                driverId: driverUserId,
-                status: 'OUT_FOR_DELIVERY',
-                items: [],
-                deliveryAddress: { recipientName: 'Budi', phone: '0812', street: 'Jl Merdeka', city: 'Jakarta', postalCode: '10110' },
-                totalCents: 50000,
-                currency: 'IDR',
-                notes: undefined,
-                version: 4,
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-              },
-              op: 'update',
-              clientChangedAt: new Date().toISOString(),
-              baseVersion: 2, // basi
-            }],
-          });
-        expect(resp.status).toBe(201);
-        const ack = resp.body.acks[0];
-        expect(ack.status).toBe('conflict');
-        expect(ack.serverVersion).toBe(3);
-        expect(ack.serverData).toBeDefined();
-        expect(ack.serverData.id).toBe(orderId);
-      } finally {
-        await cleanupOrder();
-      }
     });
   });
 

@@ -36,8 +36,9 @@ Order itu hilang dari Order Saya driver lama, dan kalau balik ke Tersedia dia li
 driver lain.
 
 Status dan pemilik order cuma bisa berubah lewat endpoint REST (buat, terima, ubah status, batal,
-COD), masing-masing dicek peran dan versinya. Push sinkron dari app untuk order dan pembayaran
-ditolak server, dan jumlah COD diambil dari total order di server, bukan dari app.
+COD), masing-masing dicek peran dan versinya. Sinkron dari app cuma ngirim pesan chat, order dan
+pembayaran yang dikirim lewat situ ditolak server. Jumlah COD diambil dari total order di server,
+bukan dari app.
 
 Order baru langsung masuk daftar Tersedia. Order yang dibatalin driver dibalikin ke daftar itu, lalu
 driver lain dan customer dikabarin lewat socket. Order yang udah diterima nggak pernah diambil balik

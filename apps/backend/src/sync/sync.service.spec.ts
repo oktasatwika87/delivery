@@ -1,6 +1,7 @@
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ForbiddenException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import type { ChatMessage } from '@delivery/shared';
 
 import { SyncService, parseHeldOrderIds } from './sync.service';
 import { ChatService } from '../chat/chat.service';
@@ -15,29 +16,17 @@ describe('SyncService.applyOne', () => {
   // User IDs
   const userId = 'customer-uuid';
 
-  // Helper buat bikin record push
-  const makeRecord = (overrides: Partial<Parameters<typeof SyncService.prototype.applyOne>[1]> = {}) => ({
-    entityType: 'order' as const,
-    id: 'test-order-uuid',
-    data: {
-      id: 'test-order-uuid',
-      customerId: 'customer-uuid',
-      driverId: undefined,
-      status: 'PENDING',
-      items: [],
-      deliveryAddress: { recipientName: 'Test', phone: '0812', street: 'Jl Test', city: 'Jakarta', postalCode: '12345' },
-      totalCents: 50000,
-      currency: 'IDR',
-      notes: undefined,
-      version: 1,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    },
-    op: 'create' as const,
-    clientChangedAt: new Date().toISOString(),
-    baseVersion: null,
-    ...overrides,
-  });
+  const isiChat: ChatMessage = {
+    id: 'baris-1',
+    roomId: 'order-1',
+    senderId: userId,
+    body: 'pesan',
+    status: 'PENDING_SEND',
+    clientCreatedAt: '2026-12-01T00:00:00.000Z',
+    version: 1,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  };
 
   beforeEach(async () => {
     const mockPrisma = {
@@ -89,455 +78,43 @@ describe('SyncService.applyOne', () => {
     jest.clearAllMocks();
   });
 
-  // Order sync: semua push ditolak
+  // Order dan payment hanya berubah lewat endpoint-nya. App versi lama masih
+  // bisa mengirimnya lewat sinkron.
+  describe.each([
+    ['order', 'Order hanya bisa diubah lewat endpoint order'],
+    ['payment', 'Pembayaran hanya bisa diubah lewat endpoint pembayaran'],
+  ])('push %s', (entityType, alasan) => {
+    it.each(['create', 'update', 'delete'] as const)(
+      '%s ditolak tanpa membaca database dan tanpa data server',
+      async (op) => {
+        const ack = await service.applyOne(
+          entityType,
+          {
+            entityType: 'chat_message',
+            id: 'baris-1',
+            data: isiChat,
+            op,
+            clientChangedAt: '2026-12-01T00:00:00.000Z',
+            baseVersion: op === 'create' ? null : 1,
+          },
+          userId,
+        );
 
-  it('should reject order create via sync', async () => {
-    const record = makeRecord();
-
-    // Row belum ada di DB
-    (prisma.order.findUnique as jest.Mock).mockResolvedValue(null);
-    (prisma.order.upsert as jest.Mock).mockResolvedValue({
-      id: record.id,
-      version: 1,
-      updatedAt: new Date(),
-    });
-
-    const ack = await service.applyOne(record.entityType, record, userId);
-
-    expect(ack.status).toBe('rejected');
-    expect(ack.reason).toBe('Order hanya bisa diubah lewat endpoint order');
-    expect(prisma.order.upsert).not.toHaveBeenCalled();
-  });
-
-  // Update dengan baseVersion cocok: tetap ditolak
-
-  it('should reject order update via sync when baseVersion matches', async () => {
-    const record = makeRecord({
-      op: 'update',
-      baseVersion: 3,
-      data: {
-        ...makeRecord().data,
-        status: 'ASSIGNED',
+        expect(ack).toEqual({
+          id: 'baris-1',
+          entityType,
+          status: 'rejected',
+          reason: alasan,
+          serverVersion: 0,
+          serverChangedAt: expect.any(String),
+        });
+        for (const tabel of [prisma.order, prisma.payment]) {
+          expect(tabel.findUnique).not.toHaveBeenCalled();
+          expect(tabel.update).not.toHaveBeenCalled();
+          expect(tabel.upsert).not.toHaveBeenCalled();
+        }
       },
-    });
-
-    // Row di DB masih versi 3
-    (prisma.order.findUnique as jest.Mock).mockResolvedValue({
-      id: record.id,
-      customerId: 'customer-uuid',
-      driverId: null,
-      status: 'CONFIRMED',
-      itemsJson: [],
-      addressJson: { recipientName: 'Test', phone: '0812', street: 'Jl Test', city: 'Jakarta', postalCode: '12345' },
-      totalCents: 50000,
-      currency: 'IDR',
-      notes: null,
-      version: 3,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-    (prisma.order.upsert as jest.Mock).mockResolvedValue({
-      id: record.id,
-      version: 4,
-      updatedAt: new Date(),
-    });
-
-    const ack = await service.applyOne(record.entityType, record, userId);
-
-    // Order update via sync ditolak walaupun versi cocok.
-    expect(ack.status).toBe('rejected');
-    expect(ack.reason).toBe('Order hanya bisa diubah lewat endpoint order');
-    expect(ack.serverVersion).toBe(3);
-    expect(prisma.order.upsert).not.toHaveBeenCalled();
-  });
-
-  it('should return conflict when baseVersion does not match', async () => {
-    const record = makeRecord({
-      op: 'update',
-      baseVersion: 3, // client thinks versi 3, tapi...
-    });
-
-    // Row di DB sudah versi 4 (lebih baru dari client)
-    (prisma.order.findUnique as jest.Mock).mockResolvedValue({
-      id: record.id,
-      customerId: 'customer-uuid',
-      driverId: null,
-      status: 'CONFIRMED',
-      itemsJson: [],
-      addressJson: { recipientName: 'Test', phone: '0812', street: 'Jl Test', city: 'Jakarta', postalCode: '12345' },
-      totalCents: 60000,
-      currency: 'IDR',
-      notes: null,
-      version: 4, // SERVER LEBIH BARU
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    const ack = await service.applyOne(record.entityType, record, userId);
-
-    expect(ack.status).toBe('conflict');
-    expect(ack.serverVersion).toBe(4);
-    expect(ack.serverData).toBeDefined();
-    expect(ack.reason).toContain('Version mismatch');
-    expect(prisma.order.upsert).not.toHaveBeenCalled();
-  });
-
-  // Conflict ack membawa cancelledBy/cancelReason
-
-  it('should include cancelledBy and cancelReason in ack.serverData on conflict', async () => {
-    // Server punya order dengan data batal lama dari pelepasan otomatis - saat
-    // conflict, data ini harus ikut di serverData supaya client yang menarik
-    // row ini bisa melihat alasan pembatalan itu.
-    const record = makeRecord({
-      op: 'update',
-      baseVersion: 2,
-    });
-
-    (prisma.order.findUnique as jest.Mock).mockResolvedValue({
-      id: record.id,
-      customerId: 'customer-uuid',
-      driverId: null,
-      status: 'PENDING',
-      itemsJson: [],
-      addressJson: { recipientName: 'Test', phone: '0812', street: 'Jl Test', city: 'Jakarta', postalCode: '12345' },
-      totalCents: 50000,
-      currency: 'IDR',
-      notes: null,
-      cancelledBy: 'SYSTEM',
-      cancelReason: 'system_timeout',
-      version: 3, // SERVER LEBIH BARU
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    const ack = await service.applyOne(record.entityType, record, userId);
-
-    expect(ack.status).toBe('conflict');
-    expect(ack.serverData).toBeDefined();
-    expect(ack.serverData?.cancelledBy).toBe('SYSTEM');
-    expect(ack.serverData?.cancelReason).toBe('system_timeout');
-  });
-
-  it('should return conflict when updating a soft-deleted record with stale baseVersion', async () => {
-    // Client mencoba update record yang sudah di-delete oleh proses lain
-    const record = makeRecord({
-      op: 'update',
-      baseVersion: 2,
-    });
-
-    // Row di DB sudah di-delete (version naik ke 3)
-    (prisma.order.findUnique as jest.Mock).mockResolvedValue({
-      id: record.id,
-      customerId: 'customer-uuid',
-      driverId: null,
-      status: 'CANCELLED',
-      itemsJson: [],
-      addressJson: { recipientName: 'Test', phone: '0812', street: 'Jl Test', city: 'Jakarta', postalCode: '12345' },
-      totalCents: 50000,
-      currency: 'IDR',
-      notes: null,
-      deletedAt: new Date(),
-      version: 3,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    const ack = await service.applyOne(record.entityType, record, userId);
-
-    expect(ack.status).toBe('conflict');
-    expect(ack.serverVersion).toBe(3);
-    expect(ack.serverData).toBeDefined();
-    expect(ack.reason).toContain('Version mismatch');
-    expect(prisma.order.upsert).not.toHaveBeenCalled();
-  });
-
-  // Payment OCC: Update dengan baseVersion cocok
-
-  it('should reject payment update via sync when baseVersion matches', async () => {
-    const paymentRecord = {
-      entityType: 'payment' as const,
-      id: 'payment-uuid',
-      data: {
-        id: 'payment-uuid',
-        orderId: 'order-uuid',
-        idempotencyKey: 'idem-key-456',
-        method: 'CASH',
-        status: 'CAPTURED',
-        amountCents: 50000,
-        currency: 'IDR',
-        kind: 'PAYMENT',
-        externalRef: undefined,
-        version: 1,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      op: 'update' as const,
-      clientChangedAt: new Date().toISOString(),
-      baseVersion: 2,
-    };
-
-    (prisma.payment.findUnique as jest.Mock).mockResolvedValue({
-      id: 'payment-uuid',
-      orderId: 'order-uuid',
-      idempotencyKey: 'idem-key-456',
-      method: 'CASH',
-      status: 'PENDING',
-      amountCents: 50000,
-      currency: 'IDR',
-      kind: 'PAYMENT',
-      // Relasi order dipakai SyncService.applyOne untuk cek pemilik.
-      // customerId sama dengan userId tes ('customer-uuid'), jadi pemanggil
-      // tetap pemilik.
-      order: { customerId: 'customer-uuid', driverId: 'driver-uuid' },
-      externalRef: null,
-      version: 2,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-    (prisma.payment.upsert as jest.Mock).mockResolvedValue({
-      id: 'payment-uuid',
-      version: 3,
-      updatedAt: new Date(),
-    });
-
-    const ack = await service.applyOne('payment', paymentRecord, userId);
-
-    expect(ack.status).toBe('rejected');
-    expect(ack.reason).toBe('Pembayaran hanya bisa diubah lewat endpoint pembayaran');
-    expect(ack.serverVersion).toBe(2);
-    expect(prisma.payment.upsert).not.toHaveBeenCalled();
-  });
-
-  it('should return conflict when updating payment with stale baseVersion', async () => {
-    const paymentRecord = {
-      entityType: 'payment' as const,
-      id: 'payment-uuid',
-      data: {
-        id: 'payment-uuid',
-        orderId: 'order-uuid',
-        idempotencyKey: 'idem-key-456',
-        method: 'CASH',
-        status: 'CAPTURED',
-        amountCents: 50000,
-        currency: 'IDR',
-        kind: 'PAYMENT',
-        externalRef: undefined,
-        version: 1,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      op: 'update' as const,
-      clientChangedAt: new Date().toISOString(),
-      baseVersion: 2, // client thinks versi 2, tapi...
-    };
-
-    // Row di DB sudah versi 5 (server lebih baru)
-    (prisma.payment.findUnique as jest.Mock).mockResolvedValue({
-      id: 'payment-uuid',
-      orderId: 'order-uuid',
-      idempotencyKey: 'idem-key-456',
-      method: 'CARD',
-      status: 'REFUNDED',
-      amountCents: 50000,
-      currency: 'IDR',
-      kind: 'REFUND',
-      // customerId sama dengan userId tes, jadi pemanggil pemilik.
-      order: { customerId: 'customer-uuid', driverId: 'driver-uuid' },
-      externalRef: 'ref-123',
-      version: 5, // SERVER LEBIH BARU
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    const ack = await service.applyOne('payment', paymentRecord, userId);
-
-    expect(ack.status).toBe('conflict');
-    expect(ack.serverVersion).toBe(5);
-    expect(ack.serverData).toBeDefined();
-    expect(ack.reason).toContain('Version mismatch');
-    expect(prisma.payment.upsert).not.toHaveBeenCalled();
-  });
-
-  // Payment create ditolak langsung tanpa menyentuh DB
-
-  it('should reject payment create via sync', async () => {
-    const paymentRecord = {
-      entityType: 'payment' as const,
-      id: 'new-payment-id',
-      data: {
-        id: 'new-payment-id',
-        orderId: 'order-uuid',
-        idempotencyKey: 'idem-key-new',
-        method: 'CASH',
-        status: 'PENDING',
-        amountCents: 50000,
-        currency: 'IDR',
-        kind: 'PAYMENT',
-        externalRef: undefined,
-        version: 1,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      op: 'create' as const,
-      clientChangedAt: new Date().toISOString(),
-      baseVersion: null,
-    };
-
-    const ack = await service.applyOne('payment', paymentRecord, userId);
-
-    expect(ack.status).toBe('rejected');
-    expect(ack.reason).toBe('Pembayaran hanya bisa diubah lewat endpoint pembayaran');
-    expect(prisma.payment.findUnique).not.toHaveBeenCalled();
-    expect(prisma.payment.upsert).not.toHaveBeenCalled();
-  });
-
-  // Payment delete tetap ditolak
-
-  it('should reject payment delete with matching baseVersion', async () => {
-    const paymentRecord = {
-      entityType: 'payment' as const,
-      id: 'payment-uuid',
-      data: {
-        id: 'payment-uuid',
-        orderId: 'order-uuid',
-        idempotencyKey: 'idem-key-456',
-        method: 'CASH',
-        status: 'PENDING',
-        amountCents: 50000,
-        currency: 'IDR',
-        kind: 'PAYMENT',
-        externalRef: undefined,
-        version: 1,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      op: 'delete' as const,
-      clientChangedAt: new Date().toISOString(),
-      baseVersion: 2,
-    };
-
-    (prisma.payment.findUnique as jest.Mock).mockResolvedValue({
-      id: 'payment-uuid',
-      orderId: 'order-uuid',
-      idempotencyKey: 'idem-key-456',
-      method: 'CASH',
-      status: 'PENDING',
-      amountCents: 50000,
-      currency: 'IDR',
-      kind: 'PAYMENT',
-      // Relasi order: customerId sama dengan userId tes, jadi pemanggil pemilik.
-      order: { customerId: 'customer-uuid', driverId: 'driver-uuid' },
-      externalRef: null,
-      version: 2,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    const ack = await service.applyOne('payment', paymentRecord, userId);
-
-    expect(ack.status).toBe('rejected');
-    expect(ack.reason).toBe('Pembayaran hanya bisa diubah lewat endpoint pembayaran');
-    expect(ack.serverVersion).toBe(2);
-    expect(prisma.payment.update).not.toHaveBeenCalled();
-  });
-
-  // Push pembayaran basi dari bukan pemilik dibalas 'rejected' tanpa
-  // serverData, serverVersion 0. Pemilik pembayaran adalah customer atau
-  // driver ordernya (lihat relasi `order` di tiruan).
-
-  it('payment update basi oleh bukan pemilik: rejected tanpa serverData, serverVersion 0', async () => {
-    const paymentRecord = {
-      entityType: 'payment' as const,
-      id: 'payment-uuid',
-      data: {
-        id: 'payment-uuid',
-        orderId: 'order-uuid',
-        idempotencyKey: 'idem-key-456',
-        method: 'CASH',
-        status: 'CAPTURED',
-        amountCents: 50000,
-        currency: 'IDR',
-        kind: 'PAYMENT',
-        externalRef: undefined,
-        version: 1,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      op: 'update' as const,
-      clientChangedAt: new Date().toISOString(),
-      baseVersion: 2,
-    };
-
-    (prisma.payment.findUnique as jest.Mock).mockResolvedValue({
-      id: 'payment-uuid',
-      orderId: 'order-uuid',
-      idempotencyKey: 'idem-key-456',
-      method: 'CARD',
-      status: 'REFUNDED',
-      amountCents: 50000,
-      currency: 'IDR',
-      kind: 'REFUND',
-      externalRef: 'ref-123',
-      // Relasi order: bukan milik userId ('customer-uuid').
-      order: { customerId: 'other-customer-uuid', driverId: 'other-driver-uuid' },
-      version: 5,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    const ack = await service.applyOne('payment', paymentRecord, userId);
-
-    expect(ack.status).toBe('rejected');
-    expect(ack.reason).toBe('Pembayaran ini bukan milik Anda');
-    expect(ack.serverVersion).toBe(0);
-    expect(ack.serverData).toBeUndefined();
-  });
-
-  it('payment update basi oleh pemilik: conflict + serverData', async () => {
-    const paymentRecord = {
-      entityType: 'payment' as const,
-      id: 'payment-uuid',
-      data: {
-        id: 'payment-uuid',
-        orderId: 'order-uuid',
-        idempotencyKey: 'idem-key-456',
-        method: 'CASH',
-        status: 'CAPTURED',
-        amountCents: 50000,
-        currency: 'IDR',
-        kind: 'PAYMENT',
-        externalRef: undefined,
-        version: 1,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      op: 'update' as const,
-      clientChangedAt: new Date().toISOString(),
-      baseVersion: 2,
-    };
-
-    (prisma.payment.findUnique as jest.Mock).mockResolvedValue({
-      id: 'payment-uuid',
-      orderId: 'order-uuid',
-      idempotencyKey: 'idem-key-456',
-      method: 'CARD',
-      status: 'REFUNDED',
-      amountCents: 50000,
-      currency: 'IDR',
-      kind: 'REFUND',
-      externalRef: 'ref-123',
-      // Relasi order: customerId sama dengan userId, jadi pemanggil pemilik.
-      order: { customerId: 'customer-uuid', driverId: 'driver-uuid' },
-      version: 5,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    const ack = await service.applyOne('payment', paymentRecord, userId);
-
-    expect(ack.status).toBe('conflict');
-    expect(ack.serverVersion).toBe(5);
-    expect(ack.serverData).toBeDefined();
+    );
   });
 
   // ============ entityType tak dikenal: nack 'rejected' ============
@@ -674,7 +251,12 @@ describe('SyncService.applyOne chat_message', () => {
 
       expect(ack.status).toBe('accepted');
       expect(chatService.send).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'chat-uuid', roomId: orderId, body: 'Halo' }),
+        expect.objectContaining({
+          id: 'chat-uuid',
+          roomId: orderId,
+          body: 'Halo',
+          clientCreatedAt: chatRecord.data.clientCreatedAt,
+        }),
         userId,
       );
       expect(chatGateway.emitNewMessage).toHaveBeenCalledTimes(1);
@@ -1108,299 +690,6 @@ describe('SyncService.applyOne chat_message', () => {
         data: expect.objectContaining({ deletedAt: expect.any(Date) }),
       });
     });
-  });
-});
-
-// Order push via sync SELALU ditolak. Untuk update/delete, OCC conflict
-// masih didahulukan dari penolakan entity supaya mobile yang mengirim
-// baseVersion basi tetap bisa pulih dengan data server.
-describe('applyOne, order sync records (rejected)', () => {
-  let service: SyncService;
-  let prisma: PrismaClient;
-
-  const userId = 'customer-uuid';
-
-  // Helper untuk bikin order record dengan status tertentu
-  const makeOrderRecord = (overrides: Partial<Parameters<typeof SyncService.prototype.applyOne>[1]> = {}) => ({
-    entityType: 'order' as const,
-    id: 'order-validate-uuid',
-    data: {
-      id: 'order-validate-uuid',
-      customerId: 'customer-uuid',
-      driverId: 'driver-uuid',
-      status: 'PREPARING',
-      items: [],
-      deliveryAddress: { recipientName: 'Test', phone: '0812', street: 'Jl Test', city: 'Jakarta', postalCode: '12345' },
-      totalCents: 50000,
-      currency: 'IDR',
-      notes: undefined,
-      version: 1,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    },
-    op: 'update' as const,
-    clientChangedAt: new Date().toISOString(),
-    baseVersion: 5,
-    ...overrides,
-  });
-
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        SyncService,
-        {
-          provide: PrismaClient,
-          useValue: {
-            order: {
-              findUnique: jest.fn(),
-              upsert: jest.fn(),
-              update: jest.fn(),
-            },
-            payment: {
-              findUnique: jest.fn(),
-              findFirst: jest.fn(),
-              upsert: jest.fn(),
-              update: jest.fn(),
-            },
-            chatMessage: {
-              findUnique: jest.fn(),
-              upsert: jest.fn(),
-              update: jest.fn(),
-            },
-            user: {
-              updateMany: jest.fn(),
-            },
-          },
-        },
-        { provide: ChatService, useValue: { send: jest.fn() } },
-        { provide: ChatGateway, useValue: { emitNewMessage: jest.fn() } },
-      ],
-    }).compile();
-
-    service = module.get<SyncService>(SyncService);
-    prisma = module.get(PrismaClient);
-  });
-
-  afterEach(() => {
-    jest.clearAllMocks();
-  });
-
-  // Order update lewat sync SELALU ditolak, tanpa melihat status
-  // transisi, ownership, atau Rule 1/2/3B apapun.
-
-  it('rejects order update with matching baseVersion (regardless of transition)', async () => {
-    (prisma.order.findUnique as jest.Mock).mockResolvedValue({
-      id: 'order-validate-uuid',
-      customerId: 'customer-uuid',
-      driverId: 'driver-uuid',
-      status: 'PREPARING',
-      itemsJson: [],
-      addressJson: { recipientName: 'Test', phone: '0812', street: 'Jl Test', city: 'Jakarta', postalCode: '12345' },
-      totalCents: 50000,
-      currency: 'IDR',
-      notes: null,
-      version: 5,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    const record = makeOrderRecord({ baseVersion: 5, data: { ...makeOrderRecord().data, status: 'OUT_FOR_DELIVERY' } });
-    const ack = await service.applyOne(record.entityType, record, userId);
-
-    expect(ack.status).toBe('rejected');
-    expect(ack.reason).toBe('Order hanya bisa diubah lewat endpoint order');
-    expect(ack.serverVersion).toBe(5);
-    expect(prisma.order.upsert).not.toHaveBeenCalled();
-  });
-
-  // OCC conflict HARUS didahulukan dari penolakan entity. Client yang
-  // mengirim baseVersion basi untuk order update harus mendapat 'conflict'
-  // + serverData supaya bisa pulih. Kalau kita letakkan penolakan entity
-  // sebelum OCC, mobile tidak akan pernah bisa reconciliation.
-
-  it('returns conflict for order update with stale baseVersion (OCC fires first)', async () => {
-    (prisma.order.findUnique as jest.Mock).mockResolvedValue({
-      id: 'order-validate-uuid',
-      customerId: 'customer-uuid',
-      driverId: 'driver-uuid',
-      status: 'OUT_FOR_DELIVERY',
-      itemsJson: [],
-      addressJson: { recipientName: 'Test', phone: '0812', street: 'Jl Test', city: 'Jakarta', postalCode: '12345' },
-      totalCents: 50000,
-      currency: 'IDR',
-      notes: null,
-      version: 7,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    // baseVersion stale: client kirim 5, server sudah 7
-    const record = makeOrderRecord({ baseVersion: 5 });
-    const ack = await service.applyOne(record.entityType, record, userId);
-
-    expect(ack.status).toBe('conflict');
-    expect(ack.serverVersion).toBe(7);
-    expect(ack.serverData).toBeDefined();
-    expect(ack.reason).toContain('Version mismatch');
-    expect(prisma.order.upsert).not.toHaveBeenCalled();
-  });
-
-  it('rejects order update when entity not found (existing behavior preserved)', async () => {
-    (prisma.order.findUnique as jest.Mock).mockResolvedValue(null);
-
-    const record = makeOrderRecord({ baseVersion: 1 });
-    const ack = await service.applyOne(record.entityType, record, userId);
-
-    expect(ack.status).toBe('rejected');
-    expect(ack.reason).toContain('not found');
-    expect(prisma.order.upsert).not.toHaveBeenCalled();
-  });
-
-  it('rejects order create via sync (no OCC check)', async () => {
-    (prisma.order.findUnique as jest.Mock).mockResolvedValue(null);
-    (prisma.order.upsert as jest.Mock).mockResolvedValue({
-      id: 'order-validate-uuid',
-      version: 1,
-      updatedAt: new Date(),
-    });
-
-    const record = makeOrderRecord({ op: 'create', baseVersion: null });
-    const ack = await service.applyOne(record.entityType, record, userId);
-
-    expect(ack.status).toBe('rejected');
-    expect(ack.reason).toBe('Order hanya bisa diubah lewat endpoint order');
-    expect(prisma.order.upsert).not.toHaveBeenCalled();
-  });
-
-  it('rejects order delete with matching baseVersion', async () => {
-    (prisma.order.findUnique as jest.Mock).mockResolvedValue({
-      id: 'order-validate-uuid',
-      customerId: 'customer-uuid',
-      driverId: 'driver-uuid',
-      status: 'PREPARING',
-      itemsJson: [],
-      addressJson: { recipientName: 'Test', phone: '0812', street: 'Jl Test', city: 'Jakarta', postalCode: '12345' },
-      totalCents: 50000,
-      currency: 'IDR',
-      notes: null,
-      version: 5,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    const record = makeOrderRecord({ op: 'delete', baseVersion: 5 });
-    const ack = await service.applyOne(record.entityType, record, userId);
-
-    expect(ack.status).toBe('rejected');
-    expect(ack.reason).toBe('Order hanya bisa diubah lewat endpoint order');
-    expect(ack.serverVersion).toBe(5);
-    expect(prisma.order.update).not.toHaveBeenCalled();
-  });
-
-  it('returns conflict for order delete with stale baseVersion', async () => {
-    (prisma.order.findUnique as jest.Mock).mockResolvedValue({
-      id: 'order-validate-uuid',
-      customerId: 'customer-uuid',
-      driverId: 'driver-uuid',
-      status: 'DELIVERED',
-      itemsJson: [],
-      addressJson: { recipientName: 'Test', phone: '0812', street: 'Jl Test', city: 'Jakarta', postalCode: '12345' },
-      totalCents: 50000,
-      currency: 'IDR',
-      notes: null,
-      version: 9,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    const record = makeOrderRecord({ op: 'delete', baseVersion: 5 });
-    const ack = await service.applyOne(record.entityType, record, userId);
-
-    expect(ack.status).toBe('conflict');
-    expect(ack.serverVersion).toBe(9);
-    expect(ack.serverData).toBeDefined();
-    expect(prisma.order.update).not.toHaveBeenCalled();
-  });
-
-  // Push basi dari bukan pemilik dibalas 'rejected' tanpa serverData,
-  // serverVersion 0. Tanpa ini, HP yang memegang orderId orang lain bisa
-  // membaca data order itu lewat kiriman basi.
-
-  it('order update basi oleh bukan pemilik: rejected tanpa serverData, serverVersion 0', async () => {
-    (prisma.order.findUnique as jest.Mock).mockResolvedValue({
-      id: 'order-validate-uuid',
-      customerId: 'other-customer-uuid',
-      driverId: 'other-driver-uuid',
-      status: 'PREPARING',
-      itemsJson: [],
-      addressJson: { recipientName: 'Test', phone: '0812', street: 'Jl Test', city: 'Jakarta', postalCode: '12345' },
-      totalCents: 50000,
-      currency: 'IDR',
-      notes: null,
-      version: 7,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    const record = makeOrderRecord({ baseVersion: 5 });
-    const ack = await service.applyOne(record.entityType, record, userId);
-
-    expect(ack.status).toBe('rejected');
-    expect(ack.reason).toBe('Order ini bukan milik Anda');
-    expect(ack.serverVersion).toBe(0);
-    expect(ack.serverData).toBeUndefined();
-    expect(prisma.order.upsert).not.toHaveBeenCalled();
-  });
-
-  it('order update basi oleh customer pemilik: conflict + serverData', async () => {
-    (prisma.order.findUnique as jest.Mock).mockResolvedValue({
-      id: 'order-validate-uuid',
-      customerId: 'customer-uuid',
-      driverId: 'driver-uuid',
-      status: 'OUT_FOR_DELIVERY',
-      itemsJson: [],
-      addressJson: { recipientName: 'Test', phone: '0812', street: 'Jl Test', city: 'Jakarta', postalCode: '12345' },
-      totalCents: 50000,
-      currency: 'IDR',
-      notes: null,
-      version: 7,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    const record = makeOrderRecord({ baseVersion: 5 });
-    const ack = await service.applyOne(record.entityType, record, userId);
-
-    expect(ack.status).toBe('conflict');
-    expect(ack.serverVersion).toBe(7);
-    expect(ack.serverData).toBeDefined();
-  });
-
-  it('order update basi oleh driver pemilik: conflict + serverData', async () => {
-    // userId diganti supaya kasus pemanggil sebagai driver, bukan customer,
-    // ikut teruji. customerId milik akun lain, driverId milik pemanggil.
-    const driverUser = 'driver-uuid';
-    (prisma.order.findUnique as jest.Mock).mockResolvedValue({
-      id: 'order-validate-uuid',
-      customerId: 'other-customer-uuid',
-      driverId: driverUser,
-      status: 'PREPARING',
-      itemsJson: [],
-      addressJson: { recipientName: 'Test', phone: '0812', street: 'Jl Test', city: 'Jakarta', postalCode: '12345' },
-      totalCents: 50000,
-      currency: 'IDR',
-      notes: null,
-      version: 7,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    const record = makeOrderRecord({ baseVersion: 5 });
-    const ack = await service.applyOne(record.entityType, record, driverUser);
-
-    expect(ack.status).toBe('conflict');
-    expect(ack.serverVersion).toBe(7);
-    expect(ack.serverData).toBeDefined();
   });
 });
 
