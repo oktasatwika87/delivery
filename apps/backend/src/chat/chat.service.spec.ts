@@ -209,9 +209,9 @@ describe('ChatService.send()', () => {
     });
 
     test('send ulang id sendiri di room berbeda: Forbidden', async () => {
-      const mockOrderCustomer = { id: orderId, customerId, driverId };
+      // Dua-duanya order milik customer yang sama, jadi yang salah cuma ruangnya.
       const otherOrderId = 'order-uuid-456';
-      const mockOrderOther = { id: otherOrderId, customerId: 'other-customer', driverId };
+      const mockOrderOther = { id: otherOrderId, customerId, driverId };
       const existingRow = {
         id: 'my-id',
         roomId: orderId,
@@ -226,13 +226,14 @@ describe('ChatService.send()', () => {
         updatedAt: new Date(),
       };
 
-      (prisma.order.findUnique as jest.Mock)
-        .mockResolvedValueOnce(mockOrderOther)
-        .mockResolvedValueOnce(mockOrderCustomer);
+      (prisma.order.findUnique as jest.Mock).mockResolvedValue(mockOrderOther);
       (prisma.chatMessage.findUnique as jest.Mock).mockResolvedValue(existingRow);
 
       const input = { ...chatInput, id: 'my-id', roomId: otherOrderId };
-      await expect(service.send(input, customerId)).rejects.toThrow(ForbiddenException);
+      const kirim = service.send(input, customerId);
+      await expect(kirim).rejects.toThrow(ForbiddenException);
+      await expect(kirim).rejects.toThrow('Pesan ini bukan milik Anda di room ini');
+      expect(prisma.chatMessage.create).not.toHaveBeenCalled();
     });
 
     test('create lempar P2002 untuk id yang sudah ada: kalau baris milik pengirim sama, created false', async () => {
@@ -302,6 +303,40 @@ describe('ChatService.send()', () => {
 
       const input = { ...chatInput, id: 'race-id', roomId: orderId };
       await expect(service.send(input, customerId)).rejects.toThrow(ForbiddenException);
+      expect(prisma.chatMessage.create).toHaveBeenCalledTimes(1);
+    });
+
+    test('create lempar P2002 untuk id yang sudah ada: kalau baris sendiri tapi di room lain, Forbidden', async () => {
+      const mockOrder = { id: orderId, customerId, driverId };
+      const existingRow = {
+        id: 'race-id',
+        roomId: 'order-uuid-456',
+        senderId: customerId,
+        body: 'Pesan di room lain',
+        attachmentJson: null,
+        status: 'SENT',
+        clientCreatedAt: new Date(),
+        serverCreatedAt: new Date(),
+        version: 1,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      const p2002Error = new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+        code: 'P2002',
+        clientVersion: '5',
+      });
+
+      (prisma.order.findUnique as jest.Mock).mockResolvedValue(mockOrder);
+      (prisma.chatMessage.create as jest.Mock).mockRejectedValue(p2002Error);
+      // Belum ada waktu dicek, baru ada sesudah create gagal.
+      (prisma.chatMessage.findUnique as jest.Mock)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(existingRow);
+
+      const kirim = service.send({ ...chatInput, id: 'race-id' }, customerId);
+      await expect(kirim).rejects.toThrow(ForbiddenException);
+      await expect(kirim).rejects.toThrow('Pesan ini bukan milik Anda di room ini');
       expect(prisma.chatMessage.create).toHaveBeenCalledTimes(1);
     });
 
