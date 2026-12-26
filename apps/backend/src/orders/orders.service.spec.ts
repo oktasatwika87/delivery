@@ -2413,7 +2413,7 @@ describe('OrdersService', () => {
 
     // ===== hasMore tests =====
 
-    test('hasMore=true when rows.length > take', async () => {
+    test('hasMore=false kalau baris yang terambil pas sebanyak take', async () => {
       // exactly take rows returned: no more data beyond this page
       const orders = Array.from({ length: 50 }, (_, i) =>
         makeAvailableOrder(`order-${i}`, new Date(1000 + i))
@@ -2453,7 +2453,7 @@ describe('OrdersService', () => {
       expect(result.items).toHaveLength(3);
     });
 
-    test('hasMore=false when rows.length equals take+1 and take=1', async () => {
+    test('hasMore=true kalau take 1 dan baris yang terambil 2', async () => {
       // boundary case: take=1, 2 rows returned -> exactly 1 extra row
       const orders = [
         makeAvailableOrder('order-0', new Date(1000)),
