@@ -1,7 +1,7 @@
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ForbiddenException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import type { ChatMessage, Order } from '@delivery/shared';
+import type { ChatMessage, Order, Payment } from '@delivery/shared';
 
 import { SyncService, parseHeldOrderIds } from './sync.service';
 import { ChatService } from '../chat/chat.service';
@@ -900,6 +900,77 @@ describe('SyncService.pullSince', () => {
         .map((r) => r.id);
       expect(chatIds).toContain('chat-a-uuid');
       expect(chatIds).not.toContain('chat-b-uuid');
+    });
+  });
+
+  describe('isi payment', () => {
+    const dibuat = new Date('2026-12-01T08:00:00.000Z');
+    const diubah = new Date('2026-12-01T09:00:00.000Z');
+
+    // Nilainya sengaja bukan yang paling umum, supaya kolom yang diisi nilai
+    // tetap ketahuan.
+    const barisPayment = {
+      id: 'payment-a-uuid',
+      orderId: 'order-a-uuid',
+      idempotencyKey: 'idem-a',
+      method: 'EWALLET',
+      status: 'CAPTURED',
+      amountCents: 75000,
+      currency: 'USD',
+      kind: 'TIP',
+      externalRef: 'ref-1',
+      orphanedAt: null,
+      version: 3,
+      createdAt: dibuat,
+      updatedAt: diubah,
+      deletedAt: null as Date | null,
+    };
+
+    async function tarikPayment(baris: Record<string, unknown>) {
+      (prisma.order.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.payment.findMany as jest.Mock).mockResolvedValue([baris]);
+      (prisma.chatMessage.findMany as jest.Mock).mockResolvedValue([]);
+      const { records } = await service.pullSince('device-a', userA, null);
+      return records;
+    }
+
+    test('semua kolom payment sampai ke HP apa adanya', async () => {
+      const records = await tarikPayment(barisPayment);
+
+      expect(records).toEqual([
+        {
+          entityType: 'payment',
+          id: 'payment-a-uuid',
+          deleted: false,
+          serverChangedAt: diubah.toISOString(),
+          serverVersion: 3,
+          data: {
+            id: 'payment-a-uuid',
+            orderId: 'order-a-uuid',
+            idempotencyKey: 'idem-a',
+            method: 'EWALLET',
+            status: 'CAPTURED',
+            amountCents: 75000,
+            currency: 'USD',
+            kind: 'TIP',
+            externalRef: 'ref-1',
+            version: 3,
+            createdAt: dibuat.toISOString(),
+            updatedAt: diubah.toISOString(),
+          },
+        },
+      ]);
+    });
+
+    test('payment terhapus ditandai, externalRef kosong tidak dikirim sebagai null', async () => {
+      const [record] = await tarikPayment({
+        ...barisPayment,
+        externalRef: null,
+        deletedAt: diubah,
+      });
+
+      expect(record.deleted).toBe(true);
+      expect((record.data as Payment).externalRef).toBeUndefined();
     });
   });
 
