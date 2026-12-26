@@ -657,27 +657,27 @@ describe('outbox', () => {
     // setelah dibatalkan tanpa sinyal.
     test('cancel success, tulis baris lokal (ASSIGNED + cancelledBy/cancelReason dari response)', async () => {
       const order = {
-        id: 'order-k15-cancel',
-        _raw: { id: 'order-k15-cancel', _status: 'synced' },
+        id: 'order-batal',
+        _raw: { id: 'order-batal', _status: 'synced' },
         status: 'PREPARING',
         serverVersion: 5,
         driverId: 'driver-123',
       };
-      mockState.orders.set('order-k15-cancel', order);
+      mockState.orders.set('order-batal', order);
 
       const action = makeRecord({
         actionType: 'cancel',
-        targetOrderId: 'order-k15-cancel',
+        targetOrderId: 'order-batal',
         expectedVersion: 5,
         payloadJson: { reason: 'Customer tidak ada di lokasi' },
       });
-      mockState.records.set('k15-cancel-action', action);
+      mockState.records.set('aksi-batal', action);
       attachMethods(action);
 
       // Server response: status ASSIGNED (pool state), driverId null,
       // version incremented, cancelledBy + cancelReason diset oleh server
       mockCancelOrder.mockResolvedValue({
-        id: 'order-k15-cancel',
+        id: 'order-batal',
         status: 'ASSIGNED',
         driverId: null,
         version: 6,
@@ -687,9 +687,9 @@ describe('outbox', () => {
 
       await drainPendingActions();
 
-      expect(mockState.records.has('k15-cancel-action')).toBe(false);
+      expect(mockState.records.has('aksi-batal')).toBe(false);
 
-      const updatedOrder = mockState.orders.get('order-k15-cancel')!;
+      const updatedOrder = mockState.orders.get('order-batal')!;
       expect(updatedOrder._raw.status).toBe('ASSIGNED');
       expect(updatedOrder._raw.driver_id).toBeNull();
       expect(updatedOrder._raw.server_version).toBe(6);
@@ -699,7 +699,7 @@ describe('outbox', () => {
 
       expect(syncEvents.emit).toHaveBeenCalledWith(
         'pool-refresh',
-        expect.objectContaining({ orderId: 'order-k15-cancel' }),
+        expect.objectContaining({ orderId: 'order-batal' }),
       );
     });
 
@@ -712,7 +712,7 @@ describe('outbox', () => {
         targetOrderId: 'order-not-local',
         expectedVersion: 1,
       });
-      mockState.records.set('k15-orphan-action', action);
+      mockState.records.set('aksi-batal-tanpa-order', action);
       attachMethods(action);
 
       mockCancelOrder.mockResolvedValue({
@@ -726,7 +726,7 @@ describe('outbox', () => {
       expect(results[0].status).toBe('success');
 
       // Pending action tetap ter-delete
-      expect(mockState.records.has('k15-orphan-action')).toBe(false);
+      expect(mockState.records.has('aksi-batal-tanpa-order')).toBe(false);
 
       // pool-refresh tetap ter-emit, server tahu order ada lagi
       expect(syncEvents.emit).toHaveBeenCalledWith(

@@ -1015,7 +1015,7 @@ describe('SyncService.pullSince', () => {
     });
   });
 
-  describe('cancelledBy/cancelReason propagation (Temuan 14)', () => {
+  describe('cancelledBy/cancelReason propagation', () => {
     test('pullSince membawa cancelledBy & cancelReason untuk order yang punya nilai', async () => {
       // Order dengan data pembatalan lama (mis. dari pelepasan otomatis). Saat
       // customer melakukan pull, kedua field ini harus ikut agar OrderTrackingScreen
