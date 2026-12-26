@@ -12,8 +12,8 @@
  * 7. collectCod: COD tercatat dengan kunci lain -> 409 COD_ALREADY_CAPTURED, body
  *    membawa payment yang lama
  * 8. collectCod: kunci sama di order lain -> 409 IDEMPOTENCY_KEY_CONFLICT
- * 9. collectCod: payment CASH PENDING (yatim) di order yang sama tidak menghalangi
- *    COD baru
+ * 9. collectCod: payment yatim, bukan tunai, tip, terhapus, atau milik order lain
+ *    tidak menghalangi COD baru
  * 10. collectCod: $queryRaw (kunci baris) dipanggil sebelum payment.create
  * 11. collectCod: $queryRaw dipanggil sebelum order.findUnique
  * 12. collectCod: pemilik dicek di dalam kunci; order yang dilepas tepat sebelum
@@ -211,6 +211,27 @@ describe('PaymentsService', () => {
       mockTxInner.order.findUnique.mockResolvedValue(order);
     };
 
+    // COD yang sudah tercatat di order ini dengan kunci lain.
+    const codTercatat = {
+      ...mockPayment,
+      id: 'payment-existing',
+      idempotencyKey: 'other-key-0000-4000-a000-000000000000',
+      deletedAt: null,
+    };
+
+    // findFirst menyaring baris ini menurut `where`, seperti database. Kalau
+    // selalu mengembalikan nilai tetap, syarat yang hilang tidak ketahuan.
+    const isiPaymentTersimpan = (baris: Record<string, unknown>) => {
+      mockTxInner.payment.findFirst.mockImplementation(
+        ({ where }: { where: Record<string, unknown> }) =>
+          Promise.resolve(
+            Object.entries(where).every(([kolom, nilai]) => baris[kolom] === nilai)
+              ? baris
+              : null,
+          ),
+      );
+    };
+
     test('berhasil collect COD, payment CASH CAPTURED, amount dari order', async () => {
       setupOrderOwnedByCaller();
       mockTxInner.payment.create.mockResolvedValue(mockPayment);
@@ -300,13 +321,8 @@ describe('PaymentsService', () => {
     });
 
     test('COD tercatat dengan kunci lain -> 409 COD_ALREADY_CAPTURED, payment.create dan emit tidak dipanggil', async () => {
-      const existingPayment = {
-        ...mockPayment,
-        id: 'payment-existing',
-        idempotencyKey: 'other-key-0000-4000-a000-000000000000',
-      };
       setupOrderOwnedByCaller();
-      mockTxInner.payment.findFirst.mockResolvedValue(existingPayment);
+      isiPaymentTersimpan(codTercatat);
 
       let caught: unknown;
       try {
@@ -323,7 +339,7 @@ describe('PaymentsService', () => {
       });
       // body membawa payment yang lama
       expect(response).toMatchObject({
-        payment: expect.objectContaining({ id: existingPayment.id }),
+        payment: expect.objectContaining({ id: codTercatat.id }),
       });
       expect(mockTxInner.payment.create).not.toHaveBeenCalled();
       expect(mockOrdersGateway.emitOrderCodCollected).not.toHaveBeenCalled();
@@ -354,9 +370,15 @@ describe('PaymentsService', () => {
       expect(mockOrdersGateway.emitOrderCodCollected).not.toHaveBeenCalled();
     });
 
-    test('payment CASH PENDING (yatim) tidak menghalangi COD baru', async () => {
+    test.each([
+      ['CASH PENDING (yatim)', { status: 'PENDING', orphanedAt: new Date() }],
+      ['bukan tunai', { method: 'CARD' }],
+      ['bukan pembayaran order (tip)', { kind: 'TIP' }],
+      ['sudah dihapus', { deletedAt: new Date() }],
+      ['milik order lain', { orderId: 'other-order-uuid' }],
+    ])('payment %s tidak menghalangi COD baru', async (_nama, beda) => {
       setupOrderOwnedByCaller();
-      // findFirst bawaan null (belum ada CAPTURED)
+      isiPaymentTersimpan({ ...codTercatat, ...beda });
       mockTxInner.payment.create.mockResolvedValue(mockPayment);
 
       const result = await service.collectCod(orderId, driverId, idempotencyKey);
