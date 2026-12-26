@@ -428,6 +428,47 @@ describe('SyncService.applyOne chat_message', () => {
       expect(chatGateway.emitNewMessage).toHaveBeenCalledTimes(1);
       expect(chatGateway.emitNewMessage).toHaveBeenCalledWith(newMessage);
     });
+
+    test('push create dengan lampiran: lampirannya ikut diteruskan', async () => {
+      const waktu = new Date().toISOString();
+      const pesan: ChatMessage = {
+        id: 'chat-uuid',
+        roomId: orderId,
+        senderId: userId,
+        body: 'Foto pagar',
+        attachment: { kind: 'image', url: 'https://example.com/pagar.png' },
+        status: 'PENDING_SEND',
+        clientCreatedAt: waktu,
+        version: 1,
+        createdAt: waktu,
+        updatedAt: waktu,
+      };
+      chatService.send.mockResolvedValue({ message: pesan, created: true });
+
+      await service.applyOne(
+        'chat_message',
+        {
+          entityType: 'chat_message',
+          id: pesan.id,
+          data: pesan,
+          op: 'create',
+          clientChangedAt: waktu,
+          baseVersion: null,
+        },
+        userId,
+      );
+
+      expect(chatService.send).toHaveBeenCalledWith(
+        {
+          id: 'chat-uuid',
+          roomId: orderId,
+          body: 'Foto pagar',
+          attachment: { kind: 'image', url: 'https://example.com/pagar.png' },
+          clientCreatedAt: waktu,
+        },
+        userId,
+      );
+    });
   });
 
   describe('update', () => {

@@ -369,6 +369,39 @@ describe('ChatService.send()', () => {
       );
     });
 
+    test('isi, lampiran, dan waktu server disimpan, lampirannya ikut di balasan', async () => {
+      const attachment = { kind: 'image', url: 'https://example.com/pagar.png' };
+      const dikirim = new Date(Date.now() - 60000);
+      (prisma.order.findUnique as jest.Mock).mockResolvedValue({ id: orderId, customerId, driverId });
+      // Baris yang dikembalikan dibangun dari yang disimpan, seperti database.
+      (prisma.chatMessage.create as jest.Mock).mockImplementation(
+        ({ data }: { data: Record<string, unknown> }) =>
+          Promise.resolve({ ...data, version: 1, createdAt: new Date(), updatedAt: new Date() }),
+      );
+
+      const sebelum = Date.now();
+      const result = await service.send(
+        { ...chatInput, id: 'pesan-lampiran', attachment, clientCreatedAt: dikirim.toISOString() },
+        customerId,
+      );
+
+      expect(prisma.chatMessage.create).toHaveBeenCalledWith({
+        data: {
+          id: 'pesan-lampiran',
+          roomId: orderId,
+          senderId: customerId,
+          body: chatInput.body,
+          attachmentJson: attachment,
+          status: 'SENT',
+          clientCreatedAt: dikirim,
+          serverCreatedAt: expect.any(Date),
+        },
+      });
+      expect(result.message.attachment).toEqual(attachment);
+      // Waktu server bukan waktu kiriman HP.
+      expect(Date.parse(result.message.serverCreatedAt ?? '')).toBeGreaterThanOrEqual(sebelum);
+    });
+
     test('clientCreatedAt dari input dipakai bila valid; masa depan diganti waktu server', async () => {
       const mockOrder = { id: orderId, customerId, driverId };
       const now = new Date();
