@@ -657,11 +657,16 @@ describe('PaymentsService', () => {
     });
 
     test('gagal karena driver tidak ditemukan, 404', async () => {
+      // Ordernya ada, jadi yang menolak pasti cek driver.
       mockPrisma.user.findUnique.mockResolvedValue(null);
+      mockPrisma.order.findUnique.mockResolvedValue(mockOrder);
+      mockPrisma.payment.findUnique.mockResolvedValue(null);
+      mockPrisma.payment.create.mockResolvedValue(mockOrphanedPayment);
 
-      await expect(
-        service.flagOrphanedCod(orderId, driverId, idempotencyKey),
-      ).rejects.toThrow(NotFoundException);
+      const lapor = service.flagOrphanedCod(orderId, driverId, idempotencyKey);
+
+      await expect(lapor).rejects.toThrow(NotFoundException);
+      await expect(lapor).rejects.toThrow('Driver tidak ditemukan');
       expect(mockPrisma.payment.create).not.toHaveBeenCalled();
       expect(mockEmailService.sendOrphanedCodNotification).not.toHaveBeenCalled();
     });
