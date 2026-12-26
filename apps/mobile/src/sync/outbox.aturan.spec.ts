@@ -197,6 +197,22 @@ describe('aturan bersama outbox', () => {
     });
   });
 
+  it('update_status untuk order yang tidak ada di HP: gagal, antrean lanjut', async () => {
+    mockKirim.update_status.mockResolvedValue({ status: 'OUT_FOR_DELIVERY', version: 4 });
+    await seedAksi('tanpa-order', 'update_status', { orderId: 'order-hilang' });
+    await seedAksi('berikutnya', 'update_status', { dibuat: 2000 });
+
+    const hasil = await drainPendingActions(db);
+
+    expect(hasil).toEqual([
+      { pendingActionId: 'tanpa-order', status: 'failed', error: 'Order not found' },
+      { pendingActionId: 'berikutnya', status: 'success' },
+    ]);
+    expect(await sisaAksi()).toEqual({ 'tanpa-order': 'failed' });
+    expect(mockKirim.update_status).toHaveBeenCalledTimes(1);
+    expect(mockKirim.update_status).toHaveBeenCalledWith('order-1', 'OUT_FOR_DELIVERY', 3);
+  });
+
   describe('selesai diantar menunggu COD tercatat', () => {
     /** Antrekan Selesai diantar untuk order-1 yang sudah punya satu payment. */
     async function seedSelesai(beda: Record<string, string>): Promise<void> {
