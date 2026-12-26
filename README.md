@@ -8,14 +8,15 @@ sendiri begitu sinyal balik.
 React Native (Android), NestJS, PostgreSQL + Prisma, WatermelonDB, socket.io, MapLibre.
 
 <p>
-  <img src="docs/demo-dua-perangkat.gif" height="480" alt="customer dan driver di dua perangkat">
-  <img src="docs/demo-offline.gif" height="480" alt="driver membatalkan order tanpa sinyal">
+  <img src="docs/demo-dua-perangkat.gif" width="49%" alt="customer bikin order, driver nganter sampai selesai">
+  <img src="docs/demo-offline.gif" width="49%" alt="driver nganter order sampai selesai tanpa sinyal">
 </p>
 
-Kiri: customer (emulator) bikin order, driver (HP) terima, mulai antar, terima uang tunai, selesai.
-Status di layar customer berubah sendiri tanpa dimuat ulang. Kanan: driver batalin order pas Wi-Fi
-dan data mati, pembatalannya nunggu di antrean, lalu terkirim sendiri begitu Wi-Fi nyala dan order
-balik ke Tersedia.
+Di tiap GIF, kiri customer (emulator), kanan driver (HP). Yang pertama: customer bikin order, driver
+terima, mulai antar, terima uang tunai, selesai. Status di layar customer berubah sendiri tanpa
+dimuat ulang. Yang kedua: Wi-Fi dan data HP driver mati, tapi dia tetap bisa mulai antar, terima
+uang tunai, sampai selesai. Layar customer belum berubah selama itu. Begitu sinyalnya balik, tiga
+perubahan tadi terkirim berurutan sendiri.
 
 ## Cara kerjanya
 
