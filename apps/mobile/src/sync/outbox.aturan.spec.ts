@@ -94,7 +94,7 @@ describe('aturan bersama outbox', () => {
   async function seedAksi(
     id: string,
     jenis: ActionType,
-    isi: { status?: string; orderId?: string; dibuat?: number } = {},
+    isi: { status?: string; orderId?: string; dibuat?: number; payload?: string } = {},
   ): Promise<void> {
     await db.write(async () => {
       await db.batch(
@@ -106,7 +106,7 @@ describe('aturan bersama outbox', () => {
           target_order_id: isi.orderId ?? 'order-1',
           expected_version: 3,
           idempotency_key: `kunci:${id}`,
-          payload_json: PAYLOAD[jenis],
+          payload_json: isi.payload ?? PAYLOAD[jenis],
           status: isi.status ?? 'pending',
           created_at: isi.dibuat ?? 1000,
           updated_at: isi.dibuat ?? 1000,
@@ -194,6 +194,59 @@ describe('aturan bersama outbox', () => {
       aksi: 'orphaned_reported',
       'lain-collect_cod': 'failed',
       'order-lain': 'failed',
+    });
+  });
+
+  describe('selesai diantar menunggu COD tercatat', () => {
+    /** Antrekan Selesai diantar untuk order-1 yang sudah punya satu payment. */
+    async function seedSelesai(beda: Record<string, string>): Promise<void> {
+      await db.write(async () => {
+        await db.batch(
+          db.get<PaymentModel>('payments').prepareCreateFromDirtyRaw({
+            id: 'pay-1',
+            _status: 'synced',
+            _changed: '',
+            order_id: 'order-1',
+            idempotency_key: 'cod:satu',
+            method: 'CASH',
+            status: 'CAPTURED',
+            amount_cents: 25000,
+            currency: 'IDR',
+            kind: 'PAYMENT',
+            server_version: 1,
+            created_at: 1,
+            updated_at: 1,
+            ...beda,
+          }),
+        );
+      });
+      await seedAksi('selesai', 'update_status', { payload: '{"status":"DELIVERED"}' });
+    }
+
+    it.each([
+      ['belum tercatat', { status: 'PENDING' }],
+      ['bukan tunai', { method: 'EWALLET' }],
+      ['milik order lain', { order_id: 'order-2' }],
+    ])('payment %s: tidak dikirim', async (_nama, beda) => {
+      await seedSelesai(beda);
+
+      const hasil = await drainPendingActions(db);
+
+      expect(hasil).toEqual([
+        { pendingActionId: 'selesai', status: 'waiting', error: 'COD belum tercatat' },
+      ]);
+      expect(mockKirim.update_status).not.toHaveBeenCalled();
+      expect(await sisaAksi()).toEqual({ selesai: 'pending' });
+    });
+
+    it('COD order ini sudah tercatat: dikirim', async () => {
+      mockKirim.update_status.mockResolvedValue({ status: 'DELIVERED', version: 4 });
+      await seedSelesai({});
+
+      await drainPendingActions(db);
+
+      expect(mockKirim.update_status).toHaveBeenCalledWith('order-1', 'DELIVERED', 3);
+      expect(await sisaAksi()).toEqual({});
     });
   });
 
