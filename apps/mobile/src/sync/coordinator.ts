@@ -729,7 +729,6 @@ export class SyncCoordinator implements Coordinator {
     // WatermelonDB internal _status (pada row._raw._status, BUKAN row._status):
     // 'created' = baru dibuat lokal, blm pernah sync
     // 'updated' = dimodifikasi lokal, blm sync
-    // 'deleted' = ditandai hapus lokal
     // null / undefined = synced
     const dirty = await db
       .get<ChatMessageModel>('chat_messages')
@@ -737,7 +736,6 @@ export class SyncCoordinator implements Coordinator {
         Q.or(
           Q.where('_status', 'created'),
           Q.where('_status', 'updated'),
-          Q.where('_status', 'deleted'),
         ),
       )
       .fetch();
@@ -771,7 +769,6 @@ export class SyncCoordinator implements Coordinator {
    * _raw._status mapping:
    * - 'created' -> op: 'create', baseVersion: null
    * - 'updated' -> op: 'update', baseVersion: row.serverVersion
-   * - 'deleted' -> op: 'delete', baseVersion: row.serverVersion
    *
    * PENTING: baca dari row._raw._status, BUKAN row._status. Model-model
    * WatermelonDB tidak expose `_status` sebagai getter, jadi
@@ -781,12 +778,7 @@ export class SyncCoordinator implements Coordinator {
   private localRowToSyncRecord(row: ChatMessageModel): SyncRecordPush {
     const status = row._raw._status;
     const baseVersion = status === 'created' ? null : row.serverVersion;
-
-    // Determine op
-    let op: 'create' | 'update' | 'delete';
-    if (status === 'created') op = 'create';
-    else if (status === 'deleted') op = 'delete';
-    else op = 'update';
+    const op = status === 'created' ? 'create' : 'update';
 
     const data: ChatMessage = {
       id: row.id,

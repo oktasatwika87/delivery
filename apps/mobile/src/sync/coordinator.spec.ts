@@ -962,11 +962,8 @@ describe('SyncCoordinator', () => {
       expect(record.id).toBe('chat-new-offline');
     });
 
-    test.each([
-      ['updated', 'update'],
-      ['deleted', 'delete'],
-    ])('record dengan _raw._status="%s" menghasilkan op="%s" dan baseVersion=serverVersion', (status, op) => {
-      const row = createMockRow('chat-lama', status);
+    test('record dengan _raw._status="updated" menghasilkan op="update" dan baseVersion=serverVersion', () => {
+      const row = createMockRow('chat-lama', 'updated');
       Object.assign(row, {
         serverVersion: 3,
         createdAt: now,
@@ -981,7 +978,7 @@ describe('SyncCoordinator', () => {
       // @ts-expect-error - accessing private method for testing
       const record = coordinator.localRowToSyncRecord(row);
 
-      expect(record.op).toBe(op);
+      expect(record.op).toBe('update');
       expect(record.baseVersion).toBe(3);
     });
   });
