@@ -6,6 +6,7 @@
  * 2. flag-orphaned: order tidak ada, hasilnya 404
  * 3. flag-orphaned: idempotencyKey conflict, orderId berbeda, hasilnya 409 IDEMPOTENCY_KEY_CONFLICT
  * 4. flag-orphaned: jumlah di email dan payment sama dengan data server
+ * 5. flag-orphaned: driver lama melapor, driver yang sekarang tetap bisa mencatat COD
  */
 
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -20,9 +21,11 @@ import { UserRole } from '@delivery/shared';
 describe('collect-cod and flag-orphaned (e2e)', () => {
   let app: INestApplication;
   let driverToken: string;
+  let driverBaruToken: string;
   let prisma: PrismaClient;
 
   const driverUserId = 'e2e00000-0000-4000-8000-0000000d0010';
+  const driverBaruUserId = 'e2e00000-0000-4000-8000-0000000d0011';
   const customerUserId = 'e2e00000-0000-4000-8000-0000000c0010';
 
   // Order IDs yang dibuat oleh test ini, untuk cleanup.
@@ -31,6 +34,7 @@ describe('collect-cod and flag-orphaned (e2e)', () => {
     'e2e00000-0000-4000-8000-00000000c003',
     'e2e00000-0000-4000-8000-00000000c004',
     'e2e00000-0000-4000-8000-00000000c005',
+    'e2e00000-0000-4000-8000-00000000c006',
     'e2e00000-0000-4000-8000-00000000c010',
     'e2e00000-0000-4000-8000-00000000c011',
   ];
@@ -61,6 +65,7 @@ describe('collect-cod and flag-orphaned (e2e)', () => {
     const testUsers = [
       { id: driverUserId, role: 'DRIVER' as const, name: 'E2E Driver COD', phone: '+628000020001' },
       { id: customerUserId, role: 'CUSTOMER' as const, name: 'E2E Customer COD', phone: '+628000020002' },
+      { id: driverBaruUserId, role: 'DRIVER' as const, name: 'E2E Driver COD Baru', phone: '+628000020003' },
     ];
     for (const user of testUsers) {
       await prisma.user.upsert({
@@ -77,6 +82,7 @@ describe('collect-cod and flag-orphaned (e2e)', () => {
     }
 
     driverToken = generateToken(driverUserId, UserRole.DRIVER);
+    driverBaruToken = generateToken(driverBaruUserId, UserRole.DRIVER);
   });
 
   afterAll(async () => {
@@ -84,7 +90,7 @@ describe('collect-cod and flag-orphaned (e2e)', () => {
       await prisma.payment.deleteMany({ where: { orderId: id } }).catch(() => {});
       await prisma.order.deleteMany({ where: { id } }).catch(() => {});
     }
-    await prisma.user.deleteMany({ where: { id: { in: [driverUserId, customerUserId] } } });
+    await prisma.user.deleteMany({ where: { id: { in: [driverUserId, driverBaruUserId, customerUserId] } } });
     await prisma.$disconnect();
     await app.close();
   });
@@ -226,6 +232,43 @@ describe('collect-cod and flag-orphaned (e2e)', () => {
         .send({ idempotencyKey: 'cod:d1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d' });
       expect(ulang.status).toBe(201);
       expect(ulang.body).toEqual(res.body);
+    });
+  });
+
+  // flag-orphaned: yang melapor driver lama, ordernya sudah pindah
+
+  describe('flag-orphaned dari driver lama', () => {
+    test('laporan diterima, driver yang sekarang tetap bisa mencatat COD', async () => {
+      const orderId = 'e2e00000-0000-4000-8000-00000000c006';
+      await prisma.order.create({
+        data: {
+          id: orderId,
+          customerId: customerUserId,
+          driverId: driverBaruUserId,
+          status: 'OUT_FOR_DELIVERY',
+          itemsJson: [],
+          addressJson: {},
+          totalCents: 70000,
+          currency: 'IDR',
+          version: 1,
+        },
+      });
+
+      const laporan = await request(app.getHttpServer())
+        .post(`/payments/${orderId}/flag-orphaned`)
+        .set('Authorization', `Bearer ${driverToken}`)
+        .send({ idempotencyKey: 'cod:e1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d' });
+      expect(laporan.status).toBe(201);
+      expect(laporan.body.status).toBe('PENDING');
+      expect(laporan.body.orphanedAt).toBeDefined();
+
+      const cod = await request(app.getHttpServer())
+        .post(`/payments/${orderId}/collect-cod`)
+        .set('Authorization', `Bearer ${driverBaruToken}`)
+        .send({ idempotencyKey: 'cod:f1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d' });
+      expect(cod.status).toBe(201);
+      expect(cod.body.status).toBe('CAPTURED');
+      expect(cod.body.id).not.toBe(laporan.body.id);
     });
   });
 

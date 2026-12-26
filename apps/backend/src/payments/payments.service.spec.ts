@@ -29,6 +29,7 @@
  * 20. flagOrphanedCod: kunci milik order lain -> 409
  * 21. flagOrphanedCod: laporan yang sama dikirim ulang -> payment yang ada, tanpa
  *     email kedua
+ * 22. flagOrphanedCod: driver yang ordernya sudah lepas tetap bisa melapor
  */
 
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -617,6 +618,27 @@ describe('PaymentsService', () => {
         }),
       });
       expect(mockEmailService.sendOrphanedCodNotification).toHaveBeenCalled();
+    });
+
+    // Yang melapor justru driver yang ordernya sudah lepas, jadi pemegang
+    // order sengaja tidak dicek di sini.
+    test.each([
+      ['sudah kembali ke pool', null],
+      ['sudah dipegang driver lain', anotherDriverId],
+    ])('driver lama tetap bisa melapor: order %s', async (_nama, pemegang) => {
+      mockPrisma.user.findUnique.mockResolvedValue(mockDriver);
+      mockPrisma.order.findUnique.mockResolvedValue({ ...mockOrder, driverId: pemegang });
+      mockPrisma.payment.findUnique.mockResolvedValue(null);
+      mockPrisma.payment.create.mockResolvedValue(mockOrphanedPayment);
+
+      const result = await service.flagOrphanedCod(orderId, driverId, idempotencyKey);
+
+      expect(result.id).toBe(mockOrphanedPayment.id);
+      expect(mockPrisma.payment.create).toHaveBeenCalledTimes(1);
+      // Yang ditulis di email si pelapor, bukan pemegang order sekarang.
+      expect(mockEmailService.sendOrphanedCodNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ orderId, driverId, driverName: mockDriver.name }),
+      );
     });
 
     test('laporan yang sama dikirim ulang: payment dikembalikan, tanpa ubah dan tanpa email', async () => {
