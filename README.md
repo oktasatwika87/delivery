@@ -31,10 +31,14 @@ setelah COD-nya tercatat, dan server juga nolak order selesai tanpa COD. Terima 
 online, karena itu rebutan sama driver lain. Kalau ikut diantre, dua driver bisa sama-sama ngira
 dapet order yang sama.
 
-Aksi yang ditolak server berhenti diulang dan ditampilkan ke driver. Tiap sinkron HP juga ngirim
-daftar order yang menurutnya masih dipegang driver, lalu server balas mana yang udah bukan miliknya.
-Order itu hilang dari Order Saya driver lama, dan kalau balik ke Tersedia dia lihat di sana kayak
-driver lain.
+Aksi yang ditolak server berhenti diulang dan ditampilkan ke driver. Kalau driver udah nyatet COD
+tanpa sinyal tapi ordernya ternyata udah pindah ke driver lain, HP ngirim laporannya terus sampai
+keterima server, lalu server ngabarin support lewat email. Ordernya tetap kelihatan di HP sampai
+driver nandain uangnya udah diserahkan.
+
+Tiap sinkron HP juga ngirim daftar order yang menurutnya masih dipegang driver, lalu server balas
+mana yang udah bukan miliknya. Order itu hilang dari Order Saya driver lama, dan kalau balik ke
+Tersedia dia lihat di sana kayak driver lain.
 
 Status dan pemilik order cuma bisa berubah lewat endpoint REST (buat, terima, ubah status, batal,
 COD), masing-masing dicek peran dan versinya. Sinkron dari app cuma ngirim pesan chat, order dan
@@ -48,11 +52,11 @@ lebih dari 30 menit nggak nyambung dan barangnya belum diambil, customer bisa mi
 layar status order. Order yang COD-nya udah tercatat nggak pernah dibalikin, biar uang tunainya
 nggak bisa ditagih dua kali.
 
-Data di HP cuma punya satu pemilik. Keluar ngosongin database lokal kalau semua udah terkirim. Kalau
-masih ada yang antre, datanya tetap disimpan dan akun lain nggak bisa masuk di HP itu sampai akun
-pemiliknya masuk lagi dan datanya terkirim. Token yang ditolak server, lewat REST maupun socket,
-bikin app balik ke layar Masuk tanpa ngehapus apa-apa, dan login lagi langsung nyambungin sinkron
-dan socket.
+Data di HP cuma punya satu pemilik. Keluar ngosongin database lokal kalau semua udah terkirim dan
+nggak ada uang COD yang belum beres. Kalau masih ada yang antre, datanya tetap disimpan dan akun
+lain nggak bisa masuk di HP itu sampai akun pemiliknya masuk lagi dan datanya terkirim. Token yang
+ditolak server, lewat REST maupun socket, bikin app balik ke layar Masuk tanpa ngehapus apa-apa, dan
+login lagi langsung nyambungin sinkron dan socket.
 
 Event order ke customer dan chat lewat socket.io. Socket nyoba nyambung lagi terus tanpa batas, dan
 tiap nyambung daftar Tersedia diambil ulang. Pesan chat yang ditulis tanpa sinyal ikut sinkron
@@ -130,34 +134,26 @@ Tes: `pnpm --filter @delivery/backend test`, `pnpm --filter @delivery/mobile tes
 `pnpm typecheck`. Tes e2e backend (`test:e2e`) pakai database dari `.env` yang sama, jadi jangan
 dijalankan ke database yang datanya penting.
 
-## Yang lagi dikerjakan
-
-- Tampilan baru buat semua layar. Sekarang masih seadanya, fungsi dulu.
-
 ## Yang belum beres
 
 - Belum di-deploy. Backend dan tile server jalan di PC, HP nyambung lewat Tailscale pas demo.
-- iOS baru dicoba di simulator, belum di iPhone asli. Header nabrak status bar, bundle id sama ikon
-  masih bawaan templat.
+- iOS baru dicoba di simulator, belum di iPhone asli. Bundle id masih bawaan templat, ikonnya belum
+  ada.
 - Titik antar selalu posisi GPS HP customer pas order dibuat, belum bisa dipilih di peta. Alamat
   diketik manual.
 - Customer belum bisa batalin order.
-- Layar status order customer nggak dapet info pembayaran dari server. Kalau driver nerima tunai pas
-  layarnya ketutup atau socketnya lagi putus, kotaknya tetap "Siapkan uang tunai" sampai order
-  terkirim.
 - Wi-Fi putus baru ketahuan socket sekitar 45 detik. Chat yang dikirim di jeda itu nunggu sinkron
   berikutnya, tetap terkirim sekali.
 - Belum ada notifikasi chat di luar layar chat.
 - Banyak jalan kecil di luar kota nggak ada namanya di peta, soalnya di data OSM juga kosong.
-- Kadang ubin baru gagal dimuat setelah offline lalu online sampai app ditutup, ubin yang udah
-  tersimpan tetap tampil.
+- Kalau cuma tile server yang mati, bagian peta yang gagal dimuat baru muncul setelah layar Rute
+  dibuka ulang.
 - Order yang COD-nya udah tercatat lalu drivernya hilang tetap punya driver itu, nggak dibalikin
   ke Tersedia. Belum ada alat buat support nyelesaiin order kayak gitu.
 - Kalau ada COD yang terus ditolak server, HP itu nggak bisa dipakai akun lain sampai urusannya
   beres lewat support.
-- COD yang dicatat buat order yang ternyata udah pindah driver dilaporin ke support lewat email.
-  Laporannya nggak dikirim ulang kalau koneksi putus pas itu, dan catatannya di HP ikut kehapus
-  pas data lokal dibersihin.
+- Email ke support soal COD yang ordernya udah pindah driver cuma dicoba sekali. Kalau gagal,
+  catatannya ada di database tapi belum ada layar buat ngeliatnya.
 - Kunci GraphHopper ikut di APK. Harusnya rute lewat backend.
 - Daftar jadi driver terbuka buat siapa aja, token berlaku 30 hari tanpa diperpanjang otomatis,
   dan percobaan login belum dibatasi.
