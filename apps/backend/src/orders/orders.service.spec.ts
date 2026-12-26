@@ -2062,6 +2062,22 @@ describe('OrdersService', () => {
       expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
     });
 
+    test.each([
+      ['customer lain', driverId, 'customer-lain'],
+      ['driver lain', driverId, anotherDriverId],
+      ['driver, order belum ada yang pegang', null, anotherDriverId],
+    ])('bukan pemilik (%s): 403, payment tidak dibaca', async (_nama, pemegang, pembuka) => {
+      mockPrisma.order.findUnique.mockResolvedValue(
+        makeOrderWith(OrderStatusDb.ASSIGNED, pemegang, menitLalu(5)),
+      );
+
+      const buka = service.findById(orderId, pembuka);
+
+      await expect(buka).rejects.toThrow(ForbiddenException);
+      await expect(buka).rejects.toThrow('Order ini bukan milik Anda');
+      expect(mockPrisma.payment.findFirst).not.toHaveBeenCalled();
+    });
+
     describe('payment customer', () => {
       test('tanpa baris payment, payment null', async () => {
         mockPrisma.order.findUnique.mockResolvedValue(
