@@ -2170,6 +2170,47 @@ describe('OrdersService', () => {
         expect(result.payment).toBeNull();
       });
 
+      test('payment order lain tidak ikut terbaca', async () => {
+        const punyaOrderIni = {
+          orderId,
+          method: 'CASH',
+          status: 'CAPTURED',
+          kind: 'PAYMENT',
+          orphanedAt: null,
+          deletedAt: null,
+          createdAt: new Date('2026-09-02T08:00:00.000Z'),
+        };
+        // Lebih baru, jadi baris ini yang terambil kalau ordernya tidak disaring.
+        const punyaOrderLain = {
+          ...punyaOrderIni,
+          orderId: 'order-uuid-lain',
+          status: 'PENDING',
+          createdAt: new Date('2026-09-02T09:00:00.000Z'),
+        };
+        const tabel: Record<string, unknown>[] = [punyaOrderLain, punyaOrderIni];
+        mockPrisma.order.findUnique.mockResolvedValue(
+          makeOrderWith(OrderStatusDb.OUT_FOR_DELIVERY, driverId, menitLalu(10)),
+        );
+        // Tiruan menyaring menurut `where` seperti database. Isi tabelnya sudah
+        // urut dari yang terbaru.
+        mockPrisma.payment.findFirst.mockImplementation(
+          ({ where }: { where: Record<string, unknown> }) =>
+            Promise.resolve(
+              tabel.find((baris) =>
+                Object.entries(where).every(([kolom, nilai]) => baris[kolom] === nilai),
+              ) ?? null,
+            ),
+        );
+
+        const result = await service.findById(orderId, customerId);
+
+        expect(result.payment).toEqual({
+          method: 'CASH',
+          status: 'CAPTURED',
+          collectedAt: '2026-09-02T08:00:00.000Z',
+        });
+      });
+
       test('dua baris payment, yang paling baru dipakai', async () => {
         mockPrisma.order.findUnique.mockResolvedValue(
           makeOrderWith(OrderStatusDb.OUT_FOR_DELIVERY, driverId, menitLalu(10)),
