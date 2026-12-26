@@ -1034,6 +1034,29 @@ describe('OrdersService', () => {
       updatedAt: new Date(),
     };
 
+    const codTercatat = {
+      id: 'payment-captured',
+      orderId,
+      method: 'CASH',
+      kind: 'PAYMENT',
+      status: 'CAPTURED',
+      orphanedAt: null,
+      deletedAt: null,
+    };
+
+    // findFirst menyaring baris ini menurut `where`, seperti database. Kalau
+    // selalu mengembalikan nilai tetap, syarat yang hilang tidak ketahuan.
+    const isiPaymentTersimpan = (baris: Record<string, unknown>) => {
+      mockPrisma.payment.findFirst.mockImplementation(
+        ({ where }: { where: Record<string, unknown> }) =>
+          Promise.resolve(
+            Object.entries(where).every(([kolom, nilai]) => baris[kolom] === nilai)
+              ? baris
+              : null,
+          ),
+      );
+    };
+
     test('success: order kembali ke pool (ASSIGNED + driverId null) + emitOrderAvailable', async () => {
       const releasedOrder = {
         ...mockAssignedOrder,
@@ -1149,14 +1172,7 @@ describe('OrdersService', () => {
     // order punya COD tercatat (payment CASH PAYMENT CAPTURED) -> 409
     // COD_ALREADY_CAPTURED, order.update dan emitOrderAvailable tidak dipanggil.
     test('COD tercatat -> 409 COD_ALREADY_CAPTURED, tanpa update & emit', async () => {
-      mockPrisma.payment.findFirst.mockResolvedValue({
-        id: 'payment-captured',
-        orderId,
-        method: 'CASH',
-        kind: 'PAYMENT',
-        status: 'CAPTURED',
-        deletedAt: null,
-      });
+      isiPaymentTersimpan(codTercatat);
 
       let caught: unknown;
       try {
@@ -1174,6 +1190,28 @@ describe('OrdersService', () => {
       expect(mockPrisma.order.update).not.toHaveBeenCalled();
       expect(mockGateway.emitOrderAvailable).not.toHaveBeenCalled();
       expect(mockChatGateway.keluarkanSelainCustomer).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['CASH PENDING (yatim)', { status: 'PENDING', orphanedAt: new Date() }],
+      ['bukan tunai', { method: 'CARD' }],
+      ['bukan pembayaran order (tip)', { kind: 'TIP' }],
+      ['sudah dihapus', { deletedAt: new Date() }],
+      ['milik order lain', { orderId: 'other-order-uuid' }],
+    ])('payment %s tidak menghalangi order dilepas', async (_nama, beda) => {
+      isiPaymentTersimpan({ ...codTercatat, ...beda });
+      mockPrisma.order.update.mockResolvedValue({
+        ...mockAssignedOrder,
+        status: OrderStatusDb.ASSIGNED,
+        driverId: null,
+        version: version + 1,
+      });
+
+      const result = await service.releaseToPool({ orderId, expectedVersion: version });
+
+      expect(result.status).toBe('ASSIGNED');
+      expect(mockPrisma.order.update).toHaveBeenCalledTimes(1);
+      expect(mockGateway.emitOrderAvailable).toHaveBeenCalledTimes(1);
     });
 
     // tanpa COD tercatat: baris order dikunci ($queryRaw) sebelum order.update.
