@@ -1,7 +1,7 @@
 /**
  * Aturan outbox yang berlaku untuk beberapa jenis aksi sekaligus: gangguan
- * sementara, aksi lain yang ikut dibuang waktu order lepas, dan isi baris
- * payment dari server. Memakai database Loki sungguhan.
+ * sementara, sesi berakhir, aksi lain yang ikut dibuang waktu order lepas, dan
+ * isi baris payment dari server. Memakai database Loki sungguhan.
  */
 
 import { Database } from '@nozbe/watermelondb';
@@ -30,7 +30,7 @@ jest.mock('./session', () => ({ getCurrentUserId: () => Promise.resolve('driver-
 jest.mock('./coordinator', () => ({ syncCoordinator: { pullNow: () => Promise.resolve(null) } }));
 jest.mock('../db', () => ({ database: {} })); // adapter SQLite tidak bisa dimuat di Jest.
 
-import { ApiError } from './client';
+import { ApiError, UnauthorizedError } from './client';
 import { drainPendingActions } from './outbox';
 
 const JENIS: ActionType[] = ['cancel', 'collect_cod', 'update_status'];
@@ -130,6 +130,20 @@ describe('aturan bersama outbox', () => {
 
       expect(hasil).toEqual([{ pendingActionId: 'aksi', status: 'failed', error: 'gagal' }]);
       expect(await sisaAksi()).toEqual({ aksi: 'pending' });
+    });
+
+    it('401: balik pending, antrean berhenti', async () => {
+      mockKirim[jenis].mockRejectedValue(new UnauthorizedError('sesi berakhir'));
+      await seedAksi('aksi', jenis);
+      await seedAksi('berikutnya', jenis, { orderId: 'order-2', dibuat: 2000 });
+
+      const hasil = await drainPendingActions(db);
+
+      expect(hasil).toEqual([
+        { pendingActionId: 'aksi', status: 'failed', error: 'sesi berakhir', stopDrain: true },
+      ]);
+      expect(await sisaAksi()).toEqual({ aksi: 'pending', berikutnya: 'pending' });
+      expect(mockKirim[jenis]).toHaveBeenCalledTimes(1);
     });
 
     it('400: gagal, tidak dikirim lagi', async () => {
