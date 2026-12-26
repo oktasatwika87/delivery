@@ -86,7 +86,9 @@ describe('ChatService.send()', () => {
         where: { id: orderId },
         select: { id: true, customerId: true, driverId: true },
       });
-      expect(prisma.chatMessage.create).toHaveBeenCalled();
+      expect(prisma.chatMessage.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ roomId: orderId, senderId: customerId }),
+      });
     });
 
     test('berhasil ketika user adalah driver dari order', async () => {
@@ -116,7 +118,9 @@ describe('ChatService.send()', () => {
 
       expect(result.created).toBe(true);
       expect(result.message.senderId).toBe(driverId);
-      expect(prisma.chatMessage.create).toHaveBeenCalled();
+      expect(prisma.chatMessage.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ roomId: orderId, senderId: driverId }),
+      });
     });
 
     test('gagal ketika user tidak terlibat di order (outsider)', async () => {
