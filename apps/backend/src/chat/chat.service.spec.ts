@@ -1,5 +1,5 @@
 /**
- * Unit tests untuk ChatService.send()
+ * Unit tests untuk ChatService.send() dan listByRoom()
  */
 
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -402,5 +402,74 @@ describe('ChatService.send()', () => {
       expect(resultFuture.created).toBe(true);
       expect(new Date(resultFuture.message.clientCreatedAt).getTime()).toBeLessThanOrEqual(Date.now());
     });
+  });
+});
+
+describe('ChatService.listByRoom()', () => {
+  const roomId = 'order-uuid-123';
+  const jam = (menit: number) => new Date(Date.UTC(2026, 11, 1, 10, menit));
+
+  function buatPesan(id: string, menit: number, ubahan: Record<string, unknown> = {}) {
+    return {
+      id,
+      roomId,
+      senderId: 'customer-uuid',
+      body: `isi ${id}`,
+      attachmentJson: null,
+      status: 'SENT',
+      clientCreatedAt: jam(menit),
+      serverCreatedAt: jam(menit),
+      version: 1,
+      createdAt: jam(menit),
+      updatedAt: jam(menit),
+      deletedAt: null,
+      ...ubahan,
+    };
+  }
+
+  // Tabel tiruan menyaring dan mengurutkan seperti database, jadi yang
+  // diperiksa isi balasannya, bukan bentuk kuerinya.
+  async function daftar(tabel: Record<string, unknown>[]) {
+    const findMany = jest.fn(
+      ({ where, orderBy }: {
+        where: Record<string, unknown>;
+        orderBy?: { createdAt: 'asc' | 'desc' };
+      }) => {
+        const hasil = tabel.filter((baris) =>
+          Object.entries(where).every(([kolom, nilai]) => baris[kolom] === nilai),
+        );
+        if (orderBy) {
+          const arah = orderBy.createdAt === 'asc' ? 1 : -1;
+          hasil.sort((a, b) => arah * (Number(a.createdAt) - Number(b.createdAt)));
+        }
+        return Promise.resolve(hasil);
+      },
+    );
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        ChatService,
+        { provide: PrismaClient, useValue: { chatMessage: { findMany } } },
+      ],
+    }).compile();
+    const pesan = await module.get(ChatService).listByRoom(roomId);
+    return pesan.map((p) => p.id);
+  }
+
+  test('pesan yang sudah dihapus tidak ikut', async () => {
+    expect(
+      await daftar([buatPesan('ada', 1), buatPesan('terhapus', 2, { deletedAt: jam(3) })]),
+    ).toEqual(['ada']);
+  });
+
+  test('pesan ruang lain tidak ikut', async () => {
+    expect(
+      await daftar([buatPesan('sini', 1), buatPesan('sana', 2, { roomId: 'order-uuid-456' })]),
+    ).toEqual(['sini']);
+  });
+
+  test('urut dari yang paling lama', async () => {
+    expect(
+      await daftar([buatPesan('kedua', 2), buatPesan('ketiga', 3), buatPesan('pertama', 1)]),
+    ).toEqual(['pertama', 'kedua', 'ketiga']);
   });
 });
